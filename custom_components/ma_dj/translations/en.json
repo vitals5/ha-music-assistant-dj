@@ -1,0 +1,99 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Music Assistant DJ Desk",
+        "description": "Connect to your local Music Assistant server (build/ha-dj-mode). Use a Long-Lived Access Token belonging to an Admin user so DJ settings can be saved.",
+        "data": {
+          "ma_url": "Music Assistant Server URL",
+          "ma_token": "Long-Lived Access Token (Admin)"
+        }
+      },
+      "player": {
+        "title": "Select Default DJ Player",
+        "description": "Choose the default player/queue that supports Flow Mode or Crossfade.",
+        "data": {
+          "default_player": "Default Player"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Please enter a valid http:// or https:// Music Assistant URL.",
+      "invalid_auth": "Authentication failed. Please check the access token and ensure the user has Admin rights.",
+      "cannot_connect": "Cannot connect to Music Assistant server. Please check the URL and network.",
+      "unknown": "Unexpected error while connecting to Music Assistant."
+    },
+    "abort": {
+      "already_configured": "This Music Assistant server is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DJ Desk Options",
+        "description": "Update the default DJ player or connection credentials.",
+        "data": {
+          "default_player": "Default Player",
+          "ma_url": "Music Assistant Server URL",
+          "ma_token": "Long-Lived Access Token (Admin)"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Please enter a valid http:// or https:// Music Assistant URL.",
+      "invalid_auth": "Authentication failed. Please check the access token and ensure the user has Admin rights.",
+      "cannot_connect": "Cannot connect to Music Assistant server. Please check the URL and network.",
+      "unknown": "Unexpected error while connecting to Music Assistant."
+    }
+  },
+  "entity": {
+    "switch": {
+      "dj_mode": {
+        "name": "DJ Mode"
+      },
+      "master_limiter": {
+        "name": "Flow Master Limiter"
+      }
+    },
+    "select": {
+      "transition_preset": {
+        "name": "Transition Preset",
+        "state": {
+          "standard": "Standard",
+          "club_bass_swap": "Bass Swap",
+          "quick_cut": "Quick Cut",
+          "echo_out": "Echo Out"
+        }
+      },
+      "intro_skip_mode": {
+        "name": "Intro Skip Mode",
+        "state": {
+          "off": "Off",
+          "silence": "Silence",
+          "quiet_intro": "Quiet Intro",
+          "aggressive": "Aggressive",
+          "drum_beat": "Drum Beat"
+        }
+      },
+      "outro_trim_mode": {
+        "name": "Outro Trim Mode",
+        "state": {
+          "off": "Off",
+          "silence": "Silence",
+          "energy_drop": "Energy Drop"
+        }
+      }
+    },
+    "sensor": {
+      "active_bpm": {
+        "name": "Active BPM"
+      },
+      "active_preset": {
+        "name": "Active Preset"
+      },
+      "queue_status": {
+        "name": "Queue Status"
+      }
+    }
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Music Assistant DJ Desk",
+        "description": "Verbinde deinen lokalen Music-Assistant-Server (build/ha-dj-mode). Verwende ein Long-Lived Access Token eines Admin-Benutzers, damit DJ-Einstellungen gespeichert werden können.",
+        "data": {
+          "ma_url": "Music-Assistant-Server-URL",
+          "ma_token": "Long-Lived Access Token (Admin)"
+        }
+      },
+      "player": {
+        "title": "Standard-DJ-Player wählen",
+        "description": "Wähle den Standard-Player bzw. die Standard-Queue mit Flow-Mode- oder Crossfade-Unterstützung.",
+        "data": {
+          "default_player": "Standard-Player"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Bitte gib eine gültige http://- oder https://-URL für Music Assistant ein.",
+      "invalid_auth": "Authentifizierung fehlgeschlagen. Bitte Token prüfen und sicherstellen, dass der Benutzer Admin-Rechte besitzt.",
+      "cannot_connect": "Verbindung zum Music-Assistant-Server fehlgeschlagen. Bitte URL und Netzwerk prüfen.",
+      "unknown": "Unerwarteter Fehler beim Verbinden mit Music Assistant."
+    },
+    "abort": {
+      "already_configured": "Dieser Music-Assistant-Server ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DJ-Desk-Optionen",
+        "description": "Standard-Player oder Zugangsdaten für Music Assistant aktualisieren.",
+        "data": {
+          "default_player": "Standard-Player",
+          "ma_url": "Music-Assistant-Server-URL",
+          "ma_token": "Long-Lived Access Token (Admin)"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Bitte gib eine gültige http://- oder https://-URL für Music Assistant ein.",
+      "invalid_auth": "Authentifizierung fehlgeschlagen. Bitte Token prüfen und sicherstellen, dass der Benutzer Admin-Rechte besitzt.",
+      "cannot_connect": "Verbindung zum Music-Assistant-Server fehlgeschlagen. Bitte URL und Netzwerk prüfen.",
+      "unknown": "Unerwarteter Fehler beim Verbinden mit Music Assistant."
+    }
+  },
+  "entity": {
+    "switch": {
+      "dj_mode": {
+        "name": "DJ-Modus"
+      },
+      "master_limiter": {
+        "name": "Flow-Master-Limiter"
+      }
+    },
+    "select": {
+      "transition_preset": {
+        "name": "Übergangs-Preset",
+        "state": {
+          "standard": "Standard",
+          "club_bass_swap": "Bass-Swap",
+          "quick_cut": "Quick-Cut",
+          "echo_out": "Echo-Out"
+        }
+      },
+      "intro_skip_mode": {
+        "name": "Intro-Skip-Modus",
+        "state": {
+          "off": "Aus",
+          "silence": "Stille",
+          "quiet_intro": "Leises Intro",
+          "aggressive": "Aggressiv",
+          "drum_beat": "Drum-Beat"
+        }
+      },
+      "outro_trim_mode": {
+        "name": "Outro-Trim-Modus",
+        "state": {
+          "off": "Aus",
+          "silence": "Stille",
+          "energy_drop": "Energieabfall"
+        }
+      }
+    },
+    "sensor": {
+      "active_bpm": {
+        "name": "Aktiver BPM"
+      },
+      "active_preset": {
+        "name": "Aktives Preset"
+      },
+      "queue_status": {
+        "name": "Queue-Status"
+      }
+    }
+  }
+}

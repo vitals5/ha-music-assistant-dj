@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Frontend build deps (compiled bundle in custom_components/ma_dj/frontend/ IS committed for HACS)
+frontend_src/node_modules/
+frontend_src/*.tsbuildinfo
+
+# OS / Editor
+.DS_Store
+*.swp
+.vscode/
+.idea/

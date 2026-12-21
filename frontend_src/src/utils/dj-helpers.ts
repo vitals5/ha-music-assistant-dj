@@ -1,0 +1,195 @@
+import type { BpmCompatibility, MaDjDeckA, MaDjQueueItem, MaDjState } from '../types';
+
+export const MIN_CROSSFADE_SECONDS = 3;
+export const MAX_CROSSFADE_SECONDS = 15;
+export const WARNING_REMAINING_SECONDS = 15;
+
+export function clampCrossfadeDuration(value: number): number {
+  if (!Number.isFinite(value)) return 8;
+  return Math.max(MIN_CROSSFADE_SECONDS, Math.min(MAX_CROSSFADE_SECONDS, Math.round(value)));
+}
+
+export function formatMediaTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
+    return '--:--';
+  }
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatRemainingTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
+    return '--:--';
+  }
+  const safe = Math.max(0, Math.ceil(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `-${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatCuePoint(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
+    return '--:--.-';
+  }
+  const clamped = Math.max(0, Math.round(seconds * 10) / 10);
+  const mins = Math.floor(clamped / 60);
+  const secs = Math.floor(clamped % 60);
+  const tenths = Math.round((clamped - Math.floor(clamped)) * 10);
+  if (tenths === 10) {
+    return `${mins}:${String(secs + 1).padStart(2, '0')}.0`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
+export function adjustCuePosition(
+  currentCue: number,
+  delta: number,
+  duration: number | null | undefined,
+): number {
+  const maxCue =
+    duration !== null && duration !== undefined && Number.isFinite(duration) && duration > 1
+      ? duration - 1
+      : Math.max(0, currentCue + Math.max(0, delta));
+  const next = Math.max(0, Math.min(maxCue, currentCue + delta));
+  return Math.round(next * 10) / 10;
+}
+
+/**
+ * Computes BPM compatibility using the exact normalization and thresholds from
+ * vitals5/server (music_assistant/controllers/streams/smart_fades/dj.py).
+ */
+export function computeBpmCompatibility(
+  bpmA: number | null | undefined,
+  bpmB: number | null | undefined,
+): BpmCompatibility {
+  if (
+    bpmA === null ||
+    bpmA === undefined ||
+    bpmB === null ||
+    bpmB === undefined ||
+    !Number.isFinite(bpmA) ||
+    !Number.isFinite(bpmB) ||
+    bpmA <= 0 ||
+    bpmB <= 0
+  ) {
+    return {
+      tier: 'neutral',
+      deltaPct: null,
+      formattedDelta: 'N/A',
+      recommendedPreset: null,
+      label: 'BPM fehlt',
+      syncCapable: false,
+      normalizedBpmB: null,
+    };
+  }
+
+  const candidates = [bpmB, bpmB * 2, bpmB / 2];
+  let normalized = candidates[0];
+  let bestDiff = Math.abs(bpmA - normalized);
+  for (const candidate of candidates.slice(1)) {
+    const d = Math.abs(bpmA - candidate);
+    if (d < bestDiff) {
+      bestDiff = d;
+      normalized = candidate;
+    }
+  }
+
+  const signedPct = ((normalized - bpmA) / bpmA) * 100;
+  const absRatio = Math.abs(normalized - bpmA) / bpmA;
+  const roundedPct = Math.round(signedPct * 10) / 10;
+  const sign = roundedPct > 0 ? '+' : '';
+  const formattedDelta = `${sign}${roundedPct.toFixed(1)}%`;
+
+  if (absRatio <= 0.12) {
+    return {
+      tier: 'green',
+      deltaPct: roundedPct,
+      formattedDelta,
+      recommendedPreset: 'club_bass_swap',
+      label: 'Bass-Swap',
+      syncCapable: absRatio <= 0.06,
+      normalizedBpmB: normalized,
+    };
+  }
+
+  if (absRatio <= 0.2) {
+    return {
+      tier: 'yellow',
+      deltaPct: roundedPct,
+      formattedDelta,
+      recommendedPreset: 'echo_out',
+      label: 'Echo-Out',
+      syncCapable: false,
+      normalizedBpmB: normalized,
+    };
+  }
+
+  return {
+    tier: 'red',
+    deltaPct: roundedPct,
+    formattedDelta,
+    recommendedPreset: 'quick_cut',
+    label: 'Quick-Cut',
+    syncCapable: false,
+    normalizedBpmB: normalized,
+  };
+}
+
+export function computeLiveElapsed(deckA: MaDjDeckA | null, nowMs: number = Date.now()): number {
+  if (!deckA) return 0;
+  const base = Number.isFinite(deckA.elapsed_time) ? deckA.elapsed_time : 0;
+  if (deckA.state !== 'playing') {
+    return Math.max(0, base);
+  }
+  const lastUpdatedMs = (deckA.elapsed_time_last_updated || nowMs / 1000) * 1000;
+  const deltaSec = Math.max(0, (nowMs - lastUpdatedMs) / 1000);
+  const speed = Number.isFinite(deckA.playback_speed) && deckA.playback_speed > 0 ? deckA.playback_speed : 1;
+  const elapsed = base + deltaSec * speed;
+  if (deckA.duration && deckA.duration > 0) {
+    return Math.min(deckA.duration, Math.max(0, elapsed));
+  }
+  return Math.max(0, elapsed);
+}
+
+export function isWarningRemaining(
+  remainingSeconds: number | null | undefined,
+  state: string | undefined,
+): boolean {
+  return (
+    state === 'playing' &&
+    remainingSeconds !== null &&
+    remainingSeconds !== undefined &&
+    Number.isFinite(remainingSeconds) &&
+    remainingSeconds <= WARNING_REMAINING_SECONDS
+  );
+}
+
+export function isTrackSeekable(item: Partial<MaDjQueueItem> | null | undefined): boolean {
+  if (!item) return false;
+  if (item.is_seekable === false) return false;
+  return item.duration !== null && item.duration !== undefined && item.duration > 0;
+}
+
+export function resolveDeckBTrack(
+  state: MaDjState | null,
+  manualQueueItemId: string | null,
+): MaDjQueueItem | null {
+  if (!state) return null;
+  if (manualQueueItemId) {
+    const match = state.queue_items.find((item) => item.queue_item_id === manualQueueItemId);
+    if (match) return match;
+    if (state.deck_b_default?.queue_item_id === manualQueueItemId) {
+      return state.deck_b_default;
+    }
+  }
+  return state.deck_b_default ?? state.queue_items[0] ?? null;
+}
+
+export function formatBpm(bpm: number | null | undefined): string {
+  if (bpm === null || bpm === undefined || !Number.isFinite(bpm) || bpm <= 0) {
+    return '-- BPM';
+  }
+  return `${bpm.toFixed(1)} BPM`;
+}

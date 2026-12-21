@@ -1,0 +1,66 @@
+# Music Assistant DJ Desk (`ma_dj`)
+
+Eigenständige, HACS-kompatible Home-Assistant-Integration für den DJ-Modus aus dem Music-Assistant-Fork (`vitals5/server`, Branch `build/ha-dj-mode`). Registriert ein Traktor-inspiriertes 2-Deck-Seitenleisten-Panel (**DJ Desk**) – 100 % lokal, Zero-CORS, ohne externe CDNs.
+
+## Features
+
+- **2-Deck-Workflow (`DJ Desk` Side-Panel)**
+  - **Deck A (ON AIR / LIVE):** Cover, BPM/Camelot-Key, große Restzeitanzeige (`-01:24`, blinkt in den letzten 15 s rot), Outro-/Crossfade-Zone und Status-Pills (`INTRO SKIPPED`, `OUTRO ARMED`, `FLOW ACTIVE`).
+  - **Zentraler Mixer:** `TRANSITION NOW` (1,5 s Debounce mit Puffer-Anzeige, löst `play_index` mit `fade_in=False` und optionaler `seek_position` aus), 4 Preset-Pads (`standard`, `club_bass_swap`, `quick_cut`, `echo_out`), Smart-Toggles (`Adaptive BPM`, `BPM Sync`), Intro-Skip (`off`, `silence`, `quiet_intro`, `aggressive`, `drum_beat`), Outro-Trim (`off`, `silence`, `energy_drop`), Master-Volume-Fader & Mute.
+  - **Deck B (CUE / PREVIEW):** Automatisch nächstes Queue-Item oder manuell geladen; BPM-Differenz mit Half-/Double-Time-Normalisierung (Grün = Bass-Swap, Gelb = Echo-Out, Rot = Quick-Cut); lokales Browser-Vorhören über `/api/ma_dj/preview` (Range-fähig, stoppt automatisch bei `TRANSITION NOW`); interaktive Waveform-Scrub-Leiste und Cue-Point-Feintuning (`SET CUE`, `-1s`, `-0.2s`, `+0.2s`, `+1s`, `JUMP CUE`, `CLEAR CUE`).
+  - **Queue & Track-Browser:** Warteschlange mit Drag-&-Drop-Sortierung, „In Deck B laden“, „Als Nächstes“ und Entfernen sowie Suche & Playlists über alle Music-Assistant-Provider.
+- **Zero-CORS & volle Sicherheit:** Authentifizierte Proxies `/api/ma_dj/preview` und `/api/ma_dj/image` (SSRF-gesichert auf den konfigurierten MA-Server), URL-Signierung via `auth/sign_path`, keine MA-Credentials im Browser.
+- **Home-Assistant-Entitäten (z. B. für WLED / Licht-Sync):**
+  - `switch.music_assistant_dj_desk_dj_mode` (`dj_mode_enabled`)
+  - `switch.music_assistant_dj_desk_flow_master_limiter` (`flow_master_limiter`)
+  - `select.music_assistant_dj_desk_transition_preset`
+  - `select.music_assistant_dj_desk_intro_skip_mode`
+  - `select.music_assistant_dj_desk_outro_trim_mode`
+  - `sensor.music_assistant_dj_desk_active_bpm`
+  - `sensor.music_assistant_dj_desk_active_preset`
+  - `sensor.music_assistant_dj_desk_queue_status`
+
+## Installation über HACS
+
+1. In Home Assistant **HACS → Integrationen → ⋮ → Benutzerdefinierte Repositories** öffnen.
+2. Repository-URL `https://github.com/vitals5/ha-music-assistant-dj` mit Kategorie **Integration** hinzufügen.
+3. **Music Assistant DJ Desk** installieren und Home Assistant neu starten.
+4. Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** nach **Music Assistant DJ Desk** suchen.
+5. **Music-Assistant-Server-URL** (z. B. `http://192.168.1.10:8095`) und ein **Long-Lived Access Token eines Admin-Benutzers** angeben (erforderlich, da `config/core/save` in Music Assistant Admin-Rechte benötigt).
+6. Standard-Player mit Flow-Mode-/Crossfade-Unterstützung auswählen. Das Panel **DJ Desk** erscheint anschließend in der Seitenleiste.
+
+## Beispiel-Automation (WLED-Sync)
+
+```yaml
+alias: DJ Desk BPM -> WLED Effekt
+trigger:
+  - platform: state
+    entity_id: sensor.music_assistant_dj_desk_active_bpm
+condition:
+  - condition: state
+    entity_id: switch.music_assistant_dj_desk_dj_mode
+    state: "on"
+action:
+  - service: number.set_value
+    target:
+      entity_id: number.wled_speed
+    data:
+      value: "{{ [255, ((states('sensor.music_assistant_dj_desk_active_bpm') | float(120)) * 1.4) | round(0)] | min }}"
+```
+
+## Entwicklung & Tests
+
+### Backend (Python)
+```bash
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python pytest pytest-asyncio aiohttp voluptuous
+.venv/bin/pytest -v
+ruff check custom_components tests
+```
+
+### Frontend (Lit + TypeScript + Vite)
+```bash
+cd frontend_src
+npm install
+npm run check   # eslint + tsc --noEmit + vitest + vite build -> custom_components/ma_dj/frontend/ma-dj-panel.js
+```

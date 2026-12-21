@@ -1,0 +1,359 @@
+import { LitElement, css, html, nothing } from 'lit';
+import { customElement, property } from 'lit/decorators.js';
+import type { MaDjDeckA } from '../types';
+import {
+  computeLiveElapsed,
+  formatBpm,
+  formatMediaTime,
+  formatRemainingTime,
+  isWarningRemaining,
+} from '../utils/dj-helpers';
+import { traktorThemeStyles } from '../styles/traktor-theme';
+
+@customElement('ma-dj-deck-live')
+export class MaDjDeckLive extends LitElement {
+  static styles = [
+    traktorThemeStyles,
+    css`
+      :host {
+        display: block;
+        min-height: 0;
+      }
+
+      .deck-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .deck-label {
+        font-family: var(--dj-mono);
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: var(--dj-deck-a);
+      }
+
+      .track-header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .track-meta {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .track-title {
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .track-artist {
+        font-size: 13px;
+        color: var(--dj-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .badges-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-top: 2px;
+      }
+
+      .bpm-badge {
+        font-family: var(--dj-mono);
+        font-size: 12px;
+        font-weight: 800;
+        color: var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+        border: 1px solid var(--dj-deck-a);
+        border-radius: 5px;
+        padding: 2px 7px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .key-badge {
+        font-family: var(--dj-mono);
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--dj-text);
+        background: var(--dj-surface-elevated);
+        border: 1px solid var(--dj-border-strong);
+        border-radius: 5px;
+        padding: 2px 6px;
+      }
+
+      .time-display {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--dj-surface-elevated);
+        border: 1px solid var(--dj-border);
+        border-radius: 10px;
+        padding: 12px 14px;
+      }
+
+      .remaining {
+        font-family: var(--dj-mono);
+        font-size: 40px;
+        font-weight: 900;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        color: var(--dj-text);
+      }
+
+      .remaining.warning {
+        animation: blink-red 0.75s ease-in-out infinite;
+      }
+
+      .elapsed-block {
+        text-align: right;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .elapsed-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--dj-text-muted);
+      }
+
+      .elapsed-val {
+        font-family: var(--dj-mono);
+        font-size: 16px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: var(--dj-deck-a);
+      }
+
+      .offset-note {
+        font-family: var(--dj-mono);
+        font-size: 10px;
+        color: var(--dj-yellow);
+      }
+
+      .phase-bar-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .phase-bar {
+        position: relative;
+        height: 22px;
+        border-radius: 6px;
+        background: #0d121a;
+        border: 1px solid var(--dj-border-strong);
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        background: linear-gradient(90deg, rgba(0, 210, 255, 0.25), rgba(0, 210, 255, 0.65));
+        transition: width 220ms linear;
+      }
+
+      .outro-zone {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        background: repeating-linear-gradient(
+          -45deg,
+          rgba(255, 59, 48, 0.22),
+          rgba(255, 59, 48, 0.22) 6px,
+          rgba(255, 149, 0, 0.22) 6px,
+          rgba(255, 149, 0, 0.22) 12px
+        );
+        border-left: 2px solid var(--dj-red);
+      }
+
+      .playhead {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: #fff;
+        box-shadow: 0 0 6px #fff;
+      }
+
+      .phase-legend {
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--dj-mono);
+        font-size: 10px;
+        color: var(--dj-text-muted);
+      }
+
+      .status-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: auto;
+      }
+
+      .transport-btn {
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+        color: var(--dj-deck-a);
+        font-family: var(--dj-mono);
+        font-size: 11px;
+        font-weight: 800;
+        cursor: pointer;
+        letter-spacing: 0.05em;
+      }
+
+      .empty-state {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 180px;
+        color: var(--dj-text-muted);
+        font-size: 14px;
+        background: var(--dj-surface-elevated);
+        border: 1px dashed var(--dj-border-strong);
+        border-radius: 10px;
+      }
+    `,
+  ];
+
+  @property({ type: Object }) deck: MaDjDeckA | null = null;
+  @property({ type: String }) imageUrl: string | null = null;
+  @property({ type: Number }) crossfadeDuration = 8;
+  @property({ type: Number }) nowMs = Date.now();
+
+  private _onPlayPause(): void {
+    this.dispatchEvent(new CustomEvent('transport', { detail: 'play_pause', bubbles: true, composed: true }));
+  }
+
+  render() {
+    const deck = this.deck;
+    if (!deck) {
+      return html`
+        <section class="deck-card deck-a">
+          <div class="deck-top">
+            <span class="deck-label">DECK A · LIVE</span>
+            <span class="pill">IDLE</span>
+          </div>
+          <div class="empty-state">Kein aktiver Track auf Deck A</div>
+        </section>
+      `;
+    }
+
+    const liveElapsed = computeLiveElapsed(deck, this.nowMs);
+    const duration = deck.duration && deck.duration > 0 ? deck.duration : null;
+    const remaining = duration !== null ? Math.max(0, duration - liveElapsed) : null;
+    const warning = isWarningRemaining(remaining, deck.state);
+    const progressPct = duration !== null ? Math.min(100, (liveElapsed / duration) * 100) : 0;
+    const outroZonePct =
+      duration !== null && deck.is_seekable
+        ? Math.min(40, (this.crossfadeDuration / duration) * 100)
+        : 0;
+    const isPlaying = deck.state === 'playing';
+    const coverSrc = this.imageUrl ?? deck.image_url;
+
+    return html`
+      <section class="deck-card deck-a">
+        <div class="deck-top">
+          <span class="deck-label">DECK A · ON AIR / LIVE</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="pill ${isPlaying ? 'on-air' : ''}">
+              ${isPlaying ? '● ON AIR' : deck.state.toUpperCase()}
+            </span>
+            <button class="transport-btn" @click=${this._onPlayPause} title="Play / Pause">
+              ${isPlaying ? '❚❚' : '▶'}
+            </button>
+          </div>
+        </div>
+
+        <div class="track-header">
+          <div class="cover">
+            ${coverSrc ? html`<img src=${coverSrc} alt=${deck.title} />` : '♫'}
+          </div>
+          <div class="track-meta">
+            <div class="track-title" title=${deck.title}>${deck.title}</div>
+            <div class="track-artist" title=${deck.artist}>${deck.artist || 'Unbekannter Interpret'}</div>
+            <div class="badges-row">
+              <span class="bpm-badge">${formatBpm(deck.bpm)}</span>
+              ${deck.camelot_key ? html`<span class="key-badge">${deck.camelot_key}</span>` : nothing}
+              ${!deck.is_seekable ? html`<span class="pill active-amber">LIVE STREAM</span>` : nothing}
+            </div>
+          </div>
+        </div>
+
+        <div class="time-display">
+          <div>
+            <div class="elapsed-label">Restzeit</div>
+            <div class="remaining ${warning ? 'warning' : ''}">
+              ${formatRemainingTime(remaining)}
+            </div>
+          </div>
+          <div class="elapsed-block">
+            <span class="elapsed-label">Medienzeit</span>
+            <span class="elapsed-val">
+              ${formatMediaTime(liveElapsed)} / ${formatMediaTime(duration)}
+            </span>
+            ${deck.seek_offset > 0.5
+              ? html`<span class="offset-note">Offset +${deck.seek_offset.toFixed(1)}s</span>`
+              : nothing}
+          </div>
+        </div>
+
+        <div class="phase-bar-wrap">
+          <div class="phase-bar" aria-label="Fortschritt und Outro-Zone">
+            <div class="progress-fill" style="width: ${progressPct.toFixed(2)}%"></div>
+            ${outroZonePct > 0
+              ? html`<div
+                  class="outro-zone"
+                  style="width: ${outroZonePct.toFixed(2)}%"
+                  title="Crossfade / Outro-Zone (${this.crossfadeDuration}s)"
+                ></div>`
+              : nothing}
+            <div class="playhead" style="left: ${progressPct.toFixed(2)}%"></div>
+          </div>
+          <div class="phase-legend">
+            <span>START</span>
+            <span>${outroZonePct > 0 ? `OUTRO-ZONE (${this.crossfadeDuration}s)` : 'LIVE'}</span>
+          </div>
+        </div>
+
+        <div class="status-pills">
+          <span class="pill ${deck.intro_skipped ? 'active-yellow' : ''}">INTRO SKIPPED</span>
+          <span class="pill ${deck.outro_armed ? 'active-amber' : ''}">OUTRO ARMED</span>
+          <span class="pill ${deck.flow_active ? 'active-green' : ''}">FLOW ACTIVE</span>
+        </div>
+      </section>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'ma-dj-deck-live': MaDjDeckLive;
+  }
+}

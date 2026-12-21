@@ -1,0 +1,1233 @@
+"""Coordinator managing the Music Assistant WebSocket client and DJ state."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import math
+import time
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import quote, urlparse
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+
+from .const import (
+    ALLOWED_DJ_CONFIG_KEYS,
+    BPM_FETCH_CONCURRENCY,
+    CONF_CROSSFADE_DURATION,
+    CONF_CROSSFADE_ON_SKIP,
+    CONF_DJ_ADAPTIVE_TRANSITIONS,
+    CONF_DJ_BPM_SYNC,
+    CONF_DJ_INTRO_SKIP_MAX_SECONDS,
+    CONF_DJ_INTRO_SKIP_MODE,
+    CONF_DJ_MODE_ENABLED,
+    CONF_DJ_OUTRO_TRIM_MODE,
+    CONF_DJ_TRANSITION_PRESET,
+    CONF_FLOW_MASTER_LIMITER,
+    DEFAULT_DJ_CONFIG,
+    DJ_INTRO_SKIP_MODES,
+    DJ_OUTRO_TRIM_MODES,
+    DJ_TRANSITION_PRESETS,
+    DOMAIN,
+    IMAGE_PROXY_URL,
+    INTRO_SKIP_OFFSET_THRESHOLD,
+    MA_CORE_DOMAIN_PLAYER_QUEUES,
+    MAX_CROSSFADE_DURATION,
+    MAX_INTRO_SKIP_MAX_SECONDS,
+    MIN_CROSSFADE_DURATION,
+    MIN_INTRO_SKIP_MAX_SECONDS,
+    NON_SEEKABLE_MEDIA_TYPES,
+    OUTRO_ARMED_WINDOW_SECONDS,
+    RECONNECT_INITIAL_DELAY,
+    RECONNECT_MAX_DELAY,
+    WAVEFORM_DEFAULT_BINS,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+_BOOL_CONFIG_KEYS: frozenset[str] = frozenset(
+    {
+        CONF_DJ_MODE_ENABLED,
+        CONF_FLOW_MASTER_LIMITER,
+        CONF_CROSSFADE_ON_SKIP,
+        CONF_DJ_ADAPTIVE_TRANSITIONS,
+        CONF_DJ_BPM_SYNC,
+    }
+)
+
+
+def _get_field(obj: Any, key: str, default: Any = None) -> Any:
+    """Safely read an attribute or dictionary key."""
+    if obj is None:
+        return default
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _enum_str(val: Any, default: str = "") -> str:
+    """Convert an enum or string value into a lowercase string."""
+    if val is None:
+        return default
+    raw = getattr(val, "value", val)
+    return str(raw) if raw is not None else default
+
+
+def _float_or_none(val: Any) -> float | None:
+    """Convert a finite numeric value to float, else return None."""
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def parse_track_uri(uri: str | None) -> tuple[str | None, str | None]:
+    """Parse a Music Assistant URI (`provider://media_type/item_id`) into `(provider, item_id)`."""
+    if not uri or "://" not in uri:
+        return None, None
+    provider, rest = uri.split("://", 1)
+    parts = rest.split("/", 1)
+    if len(parts) == 2 and provider and parts[1]:
+        return provider, parts[1]
+    return None, None
+
+
+def extract_config_values(raw_config: Any) -> dict[str, Any]:
+    """Normalize a MA CoreConfig object or dictionary into plain DJ config values."""
+    result = dict(DEFAULT_DJ_CONFIG)
+    values = _get_field(raw_config, "values", raw_config)
+    if not isinstance(values, dict):
+        return result
+    for key in ALLOWED_DJ_CONFIG_KEYS:
+        if key not in values:
+            continue
+        raw_entry = values[key]
+        val = _get_field(raw_entry, "value", raw_entry) if not isinstance(raw_entry, (bool, int, float, str, type(None))) else raw_entry
+        if key in _BOOL_CONFIG_KEYS:
+            result[key] = bool(val)
+        elif key == CONF_CROSSFADE_DURATION:
+            num = _float_or_none(val)
+            if num is not None:
+                result[key] = max(MIN_CROSSFADE_DURATION, min(MAX_CROSSFADE_DURATION, round(num)))
+        elif key == CONF_DJ_INTRO_SKIP_MAX_SECONDS:
+            num = _float_or_none(val)
+            if num is not None:
+                result[key] = max(
+                    MIN_INTRO_SKIP_MAX_SECONDS, min(MAX_INTRO_SKIP_MAX_SECONDS, round(num))
+                )
+        elif (
+            (key == CONF_DJ_TRANSITION_PRESET and isinstance(val, str) and val in DJ_TRANSITION_PRESETS)
+            or (key == CONF_DJ_INTRO_SKIP_MODE and isinstance(val, str) and val in DJ_INTRO_SKIP_MODES)
+            or (key == CONF_DJ_OUTRO_TRIM_MODE and isinstance(val, str) and val in DJ_OUTRO_TRIM_MODES)
+        ):
+            result[key] = val
+    return result
+
+
+def validate_dj_config_updates(values: dict[str, Any]) -> dict[str, Any]:
+    """Validate and coerce DJ configuration updates before sending to MA."""
+    if not isinstance(values, dict) or not values:
+        raise ValueError("Configuration update must be a non-empty dict")
+    cleaned: dict[str, Any] = {}
+    for key, val in values.items():
+        if key not in ALLOWED_DJ_CONFIG_KEYS:
+            raise ValueError(f"Unsupported DJ config key: {key}")
+        if key in _BOOL_CONFIG_KEYS:
+            if not isinstance(val, bool):
+                raise ValueError(f"'{key}' must be a boolean")
+            cleaned[key] = val
+        elif key == CONF_CROSSFADE_DURATION:
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise ValueError(f"'{key}' must be an integer")
+            int_val = round(val)
+            if not (MIN_CROSSFADE_DURATION <= int_val <= MAX_CROSSFADE_DURATION):
+                raise ValueError(
+                    f"'{key}' must be between {MIN_CROSSFADE_DURATION} and {MAX_CROSSFADE_DURATION}"
+                )
+            cleaned[key] = int_val
+        elif key == CONF_DJ_INTRO_SKIP_MAX_SECONDS:
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise ValueError(f"'{key}' must be an integer")
+            int_val = round(val)
+            if not (MIN_INTRO_SKIP_MAX_SECONDS <= int_val <= MAX_INTRO_SKIP_MAX_SECONDS):
+                raise ValueError(
+                    f"'{key}' must be between {MIN_INTRO_SKIP_MAX_SECONDS} and {MAX_INTRO_SKIP_MAX_SECONDS}"
+                )
+            cleaned[key] = int_val
+        elif key == CONF_DJ_TRANSITION_PRESET:
+            if val not in DJ_TRANSITION_PRESETS:
+                raise ValueError(f"Invalid transition preset: {val}")
+            cleaned[key] = str(val)
+        elif key == CONF_DJ_INTRO_SKIP_MODE:
+            if val not in DJ_INTRO_SKIP_MODES:
+                raise ValueError(f"Invalid intro skip mode: {val}")
+            cleaned[key] = str(val)
+        elif key == CONF_DJ_OUTRO_TRIM_MODE:
+            if val not in DJ_OUTRO_TRIM_MODES:
+                raise ValueError(f"Invalid outro trim mode: {val}")
+            cleaned[key] = str(val)
+    return cleaned
+
+
+def downsample_waveform(samples: list[float] | None, bins: int = WAVEFORM_DEFAULT_BINS) -> list[float] | None:
+    """Downsample a waveform array to `bins` normalized values in `[0.0, 1.0]`."""
+    if not samples or bins <= 0:
+        return None
+    n = len(samples)
+    if n <= bins:
+        return [round(max(0.0, min(1.0, float(s))), 3) for s in samples]
+    bucket_size = n / bins
+    out: list[float] = []
+    for i in range(bins):
+        start = int(i * bucket_size)
+        end = max(start + 1, int((i + 1) * bucket_size))
+        window = samples[start:end]
+        peak = max(float(v) for v in window) if window else 0.0
+        out.append(round(max(0.0, min(1.0, peak)), 3))
+    return out
+
+
+def _split_title_artist(item: Any) -> tuple[str, str, str | None]:
+    """Extract `(title, artist, album)` from a QueueItem or MediaItem."""
+    media_item = _get_field(item, "media_item")
+    raw_name = str(_get_field(item, "name", "") or "")
+    title = str(_get_field(media_item, "name", "") or "") or raw_name
+    artist = ""
+    album: str | None = None
+
+    if media_item is not None:
+        artists = _get_field(media_item, "artists") or []
+        if isinstance(artists, (list, tuple)):
+            names = [str(_get_field(a, "name", "")) for a in artists if _get_field(a, "name")]
+            artist = ", ".join(names)
+        if not artist:
+            artist = str(_get_field(media_item, "artist_str", "") or "")
+        alb = _get_field(media_item, "album")
+        if alb is not None:
+            alb_name = _get_field(alb, "name")
+            if alb_name:
+                album = str(alb_name)
+
+    if not artist and " - " in raw_name:
+        parts = raw_name.split(" - ", 1)
+        artist, parsed_title = parts[0].strip(), parts[1].strip()
+        if not _get_field(media_item, "name"):
+            title = parsed_title
+
+    return title, artist, album
+
+
+def _extract_provider_item_id(item: Any) -> tuple[str | None, str | None]:
+    """Resolve `(provider, item_id)` from a QueueItem/MediaItem."""
+    media_item = _get_field(item, "media_item")
+    target = media_item if media_item is not None else item
+
+    provider = _get_field(target, "provider")
+    item_id = _get_field(target, "item_id")
+    if provider and item_id:
+        return str(provider), str(item_id)
+
+    mappings = _get_field(target, "provider_mappings") or []
+    for mapping in mappings:
+        mp = _get_field(mapping, "provider_instance") or _get_field(mapping, "provider_domain")
+        mid = _get_field(mapping, "item_id")
+        if mp and mid:
+            return str(mp), str(mid)
+
+    streamdetails = _get_field(item, "streamdetails")
+    if streamdetails is not None:
+        sp = _get_field(streamdetails, "provider")
+        sid = _get_field(streamdetails, "item_id")
+        if sp and sid:
+            return str(sp), str(sid)
+
+    uri = _get_field(media_item, "uri") or _get_field(item, "uri")
+    return parse_track_uri(str(uri) if uri else None)
+
+
+def _is_item_seekable(item: Any) -> bool:
+    """Return False for live radio, live audio sources, realtime streams, or unknown duration."""
+    if item is None:
+        return False
+    media_item = _get_field(item, "media_item")
+    streamdetails = _get_field(item, "streamdetails")
+    media_type = _enum_str(
+        _get_field(media_item, "media_type")
+        or _get_field(streamdetails, "media_type")
+        or _get_field(item, "media_type")
+    ).lower()
+    if media_type in NON_SEEKABLE_MEDIA_TYPES:
+        return False
+    if bool(_get_field(streamdetails, "is_realtime", False)):
+        return False
+    duration = _float_or_none(
+        _get_field(item, "duration")
+        or _get_field(media_item, "duration")
+        or _get_field(streamdetails, "duration")
+    )
+    return duration is not None and duration > 0
+
+
+def _build_proxy_image_url(item: Any, ma_url: str, size: int = 256) -> str | None:
+    """Construct a local HA-proxied image URL for MA-hosted images."""
+    media_item = _get_field(item, "media_item")
+    image = _get_field(item, "image") or _get_field(media_item, "image")
+    if image is None and media_item is not None:
+        album = _get_field(media_item, "album")
+        image = _get_field(album, "image")
+    if image is None and media_item is not None:
+        meta = _get_field(media_item, "metadata")
+        images = _get_field(meta, "images") or []
+        if images:
+            image = images[0]
+    if image is None:
+        return None
+
+    path = _get_field(image, "path")
+    proxy_id = _get_field(image, "proxy_id")
+    provider = _get_field(image, "provider")
+    remotely_accessible = bool(_get_field(image, "remotely_accessible", False))
+
+    raw_url: str | None = None
+    if proxy_id:
+        raw_url = f"{ma_url}/imageproxy/{quote(str(proxy_id), safe='')}?size={size}"
+    elif path:
+        path_str = str(path)
+        if remotely_accessible and path_str.startswith(("http://", "https://")):
+            return path_str
+        if path_str.startswith("/"):
+            raw_url = f"{ma_url}{path_str}"
+        elif provider:
+            encoded = quote(quote(path_str, safe=""), safe="")
+            raw_url = f"{ma_url}/imageproxy?path={encoded}&provider={quote(str(provider), safe='')}&size={size}"
+        elif path_str.startswith(("http://", "https://")):
+            raw_url = path_str
+
+    if not raw_url:
+        return None
+
+    base = urlparse(ma_url)
+    target = urlparse(raw_url)
+    if target.scheme == base.scheme and (target.hostname or "").lower() == (base.hostname or "").lower():
+        return f"{IMAGE_PROXY_URL}?url={quote(raw_url, safe='')}"
+    return raw_url
+
+
+class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Coordinates live Music Assistant state, DJ config, BPM cache, and actions."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        ma_url: str,
+        ma_token: str | None = None,
+        default_player: str | None = None,
+        client_factory: Callable[..., Any] | None = None,
+    ) -> None:
+        """Initialize the coordinator."""
+        super().__init__(hass, _LOGGER, name=DOMAIN)
+        self.ma_url = ma_url.strip().rstrip("/")
+        self.ma_token = ma_token.strip() if ma_token and ma_token.strip() else None
+        self.default_player = default_player or None
+        self._client_factory = client_factory
+
+        self._client: Any = None
+        self._unsub_events: Callable[[], None] | None = None
+        self._listener_task: asyncio.Task[None] | None = None
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self._stopping = False
+
+        # Connection state
+        self._connected = False
+        self._reconnecting = False
+        self._reconnect_attempt = 0
+        self._last_error: str | None = None
+
+        # Cached MA state
+        self._players: dict[str, Any] = {}
+        self._queues: dict[str, Any] = {}
+        self._queue_items: dict[str, list[Any]] = {}
+        self._dj_config: dict[str, Any] = dict(DEFAULT_DJ_CONFIG)
+        self._selected_queue_id: str | None = self.default_player
+
+        # Metadata / waveform caches keyed by track URI
+        self._audio_meta_cache: dict[str, dict[str, Any]] = {}
+        self._audio_meta_inflight: set[str] = set()
+        self._audio_meta_sem = asyncio.Semaphore(BPM_FETCH_CONCURRENCY)
+        self._waveform_cache: dict[str, list[float] | None] = {}
+        self._item_ref_cache: dict[str, tuple[str, str]] = {}
+
+        # HA WebSocket subscribers
+        self._ws_listeners: list[Callable[[dict[str, Any]], None]] = []
+
+    def _create_client(self) -> Any:
+        """Instantiate the MusicAssistantClient."""
+        if self._client_factory is not None:
+            return self._client_factory(self.ma_url, self.ma_token)
+        from music_assistant_client import MusicAssistantClient
+
+        session = async_get_clientsession(self.hass)
+        return MusicAssistantClient(self.ma_url, session, token=self.ma_token)
+
+    def register_ws_listener(self, callback: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
+        """Register a listener notified on every state snapshot update."""
+        self._ws_listeners.append(callback)
+
+        def _unsubscribe() -> None:
+            if callback in self._ws_listeners:
+                self._ws_listeners.remove(callback)
+
+        return _unsubscribe
+
+    def _emit_state(self) -> dict[str, Any]:
+        """Build state snapshot, update HA coordinator entities, and notify WS clients."""
+        snapshot = self.build_state_snapshot()
+        self.async_set_updated_data(snapshot)
+        for listener in list(self._ws_listeners):
+            try:
+                listener(snapshot)
+            except Exception:
+                _LOGGER.debug("Error in MA DJ WS listener", exc_info=True)
+        return snapshot
+
+    def _spawn_task(self, coro: Any) -> None:
+        """Track a fire-and-forget task for clean shutdown."""
+        task = asyncio.create_task(coro)
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+
+    async def async_start(self) -> None:
+        """Connect to Music Assistant and begin listening with reconnect backoff."""
+        self._stopping = False
+        self.data = self.build_state_snapshot()
+        try:
+            await self._connect_and_sync()
+        except Exception as err:
+            _LOGGER.warning("Initial connection to Music Assistant failed: %s", err)
+            self._connected = False
+            self._reconnecting = True
+            self._last_error = str(err)
+            self._emit_state()
+
+        if self._listener_task is None or self._listener_task.done():
+            self._listener_task = asyncio.create_task(self._run_supervisor())
+
+    async def async_stop(self) -> None:
+        """Disconnect cleanly and cancel background tasks."""
+        self._stopping = True
+        if self._listener_task is not None:
+            self._listener_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._listener_task
+            self._listener_task = None
+
+        for task in list(self._bg_tasks):
+            task.cancel()
+        if self._bg_tasks:
+            await asyncio.gather(*self._bg_tasks, return_exceptions=True)
+            self._bg_tasks.clear()
+
+        await self._disconnect_client()
+
+    async def _disconnect_client(self) -> None:
+        """Unsubscribe and disconnect the current MA client."""
+        if self._unsub_events is not None:
+            with contextlib.suppress(Exception):
+                self._unsub_events()
+            self._unsub_events = None
+        if self._client is not None:
+            with contextlib.suppress(Exception):
+                await self._client.disconnect()
+            self._client = None
+
+    async def _connect_and_sync(self) -> None:
+        """Connect to MA, subscribe to events, and pull initial state."""
+        await self._disconnect_client()
+        client = self._create_client()
+        self._client = client
+
+        await client.connect()
+        if hasattr(client, "subscribe"):
+            self._unsub_events = client.subscribe(self._handle_ma_event)
+
+        await self._refresh_all_state()
+        self._connected = True
+        self._reconnecting = False
+        self._reconnect_attempt = 0
+        self._last_error = None
+        self._emit_state()
+
+    async def _run_supervisor(self) -> None:
+        """Maintain the MA event stream with exponential backoff on disconnect."""
+        delay = RECONNECT_INITIAL_DELAY
+        while not self._stopping:
+            if not self._connected:
+                self._reconnecting = True
+                self._reconnect_attempt += 1
+                self._emit_state()
+                try:
+                    await self._connect_and_sync()
+                    delay = RECONNECT_INITIAL_DELAY
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:
+                    self._connected = False
+                    self._last_error = str(err)
+                    _LOGGER.warning(
+                        "MA DJ reconnect attempt %d failed (%s); retrying in %.1fs",
+                        self._reconnect_attempt,
+                        err,
+                        delay,
+                    )
+                    self._emit_state()
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, RECONNECT_MAX_DELAY)
+                    continue
+
+            try:
+                if self._client is not None and hasattr(self._client, "start_listening"):
+                    await self._client.start_listening()
+                # If start_listening returned normally while not stopping, treat as disconnect.
+                if not self._stopping:
+                    self._connected = False
+                    self._reconnecting = True
+                    self._last_error = "Connection closed by Music Assistant server"
+                    self._emit_state()
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                if self._stopping:
+                    return
+                self._connected = False
+                self._reconnecting = True
+                self._last_error = str(err)
+                _LOGGER.warning("MA DJ event stream disconnected: %s", err)
+                self._emit_state()
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, RECONNECT_MAX_DELAY)
+
+    async def _refresh_all_state(self) -> None:
+        """Fetch players, queues, DJ core config, and active queue items."""
+        if self._client is None:
+            return
+        players = await self._client.send_command("players/all") or []
+        self._players = {
+            str(_get_field(p, "player_id")): p for p in players if _get_field(p, "player_id")
+        }
+
+        queues = await self._client.send_command("player_queues/all") or []
+        self._queues = {
+            str(_get_field(q, "queue_id")): q for q in queues if _get_field(q, "queue_id")
+        }
+
+        try:
+            core_cfg = await self._client.send_command(
+                "config/core/get", domain=MA_CORE_DOMAIN_PLAYER_QUEUES
+            )
+            self._dj_config = extract_config_values(core_cfg)
+        except Exception as err:
+            _LOGGER.debug("Could not fetch player_queues core config: %s", err)
+
+        self._ensure_selected_queue()
+        if self._selected_queue_id:
+            await self._refresh_queue_items(self._selected_queue_id)
+
+    async def _refresh_queue_items(self, queue_id: str) -> None:
+        """Fetch queue items for the given queue and schedule background BPM lookup."""
+        if self._client is None:
+            return
+        try:
+            items = await self._client.send_command(
+                "player_queues/items", queue_id=queue_id, limit=250, offset=0
+            )
+            self._queue_items[queue_id] = list(items or [])
+            self._schedule_metadata_fetches(self._queue_items[queue_id][:12])
+        except Exception as err:
+            _LOGGER.debug("Failed to fetch queue items for %s: %s", queue_id, err)
+
+    async def _refresh_dj_config(self) -> None:
+        """Re-fetch global DJ settings from MA core config."""
+        if self._client is None:
+            return
+        try:
+            core_cfg = await self._client.send_command(
+                "config/core/get", domain=MA_CORE_DOMAIN_PLAYER_QUEUES
+            )
+            self._dj_config = extract_config_values(core_cfg)
+        except Exception as err:
+            _LOGGER.debug("Failed to refresh DJ core config: %s", err)
+
+    def _ensure_selected_queue(self) -> None:
+        """Ensure `selected_queue_id` points to a valid eligible queue when possible."""
+        eligible = self.get_eligible_players()
+        eligible_ids = [p["queue_id"] for p in eligible]
+        if self._selected_queue_id and self._selected_queue_id in eligible_ids:
+            return
+        if self.default_player and self.default_player in eligible_ids:
+            self._selected_queue_id = self.default_player
+            return
+        for p in eligible:
+            if p["state"] == "playing":
+                self._selected_queue_id = p["queue_id"]
+                return
+        self._selected_queue_id = eligible_ids[0] if eligible_ids else None
+
+    def _handle_ma_event(self, event: Any) -> None:
+        """Handle real-time events from MusicAssistantClient."""
+        evt_type = _enum_str(_get_field(event, "event")).lower()
+        object_id = str(_get_field(event, "object_id") or "")
+        data = _get_field(event, "data")
+
+        if evt_type in ("queue_added", "queue_updated"):
+            if data is not None:
+                qid = str(_get_field(data, "queue_id") or object_id)
+                prev_index = _get_field(self._queues.get(qid), "current_index")
+                self._queues[qid] = data
+                new_index = _get_field(data, "current_index")
+                self._ensure_selected_queue()
+                if qid == self._selected_queue_id and prev_index != new_index:
+                    self._spawn_task(self._refresh_and_emit(qid))
+                    return
+                current_item = _get_field(data, "current_item")
+                next_item = _get_field(data, "next_item")
+                self._schedule_metadata_fetches([i for i in (current_item, next_item) if i])
+            self._emit_state()
+        elif evt_type == "queue_items_updated":
+            qid = object_id or str(_get_field(data, "queue_id") or "")
+            if qid and qid == self._selected_queue_id:
+                self._spawn_task(self._refresh_and_emit(qid))
+        elif evt_type == "queue_time_updated":
+            qid = object_id
+            if qid in self._queues and data is not None:
+                q = self._queues[qid]
+                elapsed = _float_or_none(data)
+                if elapsed is not None:
+                    if isinstance(q, dict):
+                        q["elapsed_time"] = elapsed
+                        q["elapsed_time_last_updated"] = time.time()
+                    else:
+                        q.elapsed_time = elapsed
+                        q.elapsed_time_last_updated = time.time()
+                    if qid == self._selected_queue_id:
+                        self._emit_state()
+        elif evt_type in ("player_added", "player_updated"):
+            if data is not None:
+                pid = str(_get_field(data, "player_id") or object_id)
+                self._players[pid] = data
+                self._emit_state()
+        elif evt_type == "player_removed":
+            self._players.pop(object_id, None)
+            self._emit_state()
+        elif evt_type == "core_state_updated":
+            self._spawn_task(self._refresh_config_and_emit())
+
+    async def _refresh_and_emit(self, queue_id: str) -> None:
+        """Refresh queue items and emit updated state."""
+        await self._refresh_queue_items(queue_id)
+        self._emit_state()
+
+    async def _refresh_config_and_emit(self) -> None:
+        """Refresh DJ config and emit updated state."""
+        await self._refresh_dj_config()
+        self._emit_state()
+
+    def _schedule_metadata_fetches(self, items: list[Any]) -> None:
+        """Fetch full Track `audio_metadata` (BPM/key/energy) in background for uncached items."""
+        if self._client is None or self._stopping:
+            return
+        for item in items:
+            media_item = _get_field(item, "media_item")
+            uri = str(_get_field(media_item, "uri") or _get_field(item, "uri") or "")
+            if not uri:
+                continue
+            provider, item_id = _extract_provider_item_id(item)
+            if provider and item_id:
+                self._item_ref_cache[uri] = (provider, item_id)
+            inline_meta = _get_field(media_item, "audio_metadata")
+            if inline_meta is not None:
+                self._audio_meta_cache[uri] = {
+                    "bpm": _float_or_none(_get_field(inline_meta, "bpm")),
+                    "musical_key": _get_field(inline_meta, "musical_key"),
+                    "camelot_key": _get_field(inline_meta, "camelot_key"),
+                    "energy_level": _get_field(inline_meta, "energy_level"),
+                }
+                continue
+            if uri in self._audio_meta_cache or uri in self._audio_meta_inflight:
+                continue
+            if not _is_item_seekable(item):
+                continue
+            if provider and item_id:
+                self._audio_meta_inflight.add(uri)
+                self._spawn_task(self._fetch_track_audio_metadata(uri, provider, item_id))
+
+    async def _fetch_track_audio_metadata(self, uri: str, provider: str, item_id: str) -> None:
+        """Fetch BPM and harmonic metadata for a single track."""
+        try:
+            async with self._audio_meta_sem:
+                if self._client is None or self._stopping:
+                    return
+                track = await self._client.send_command(
+                    "music/tracks/get",
+                    item_id=item_id,
+                    provider_instance_id_or_domain=provider,
+                )
+                meta = _get_field(track, "audio_metadata")
+                self._audio_meta_cache[uri] = {
+                    "bpm": _float_or_none(_get_field(meta, "bpm")),
+                    "musical_key": _get_field(meta, "musical_key"),
+                    "camelot_key": _get_field(meta, "camelot_key"),
+                    "energy_level": _get_field(meta, "energy_level"),
+                }
+                if self._audio_meta_cache[uri].get("bpm") is not None:
+                    self._emit_state()
+        except Exception as err:
+            _LOGGER.debug("Audio metadata lookup failed for %s: %s", uri, err)
+            self._audio_meta_cache[uri] = {}
+        finally:
+            self._audio_meta_inflight.discard(uri)
+
+    def get_eligible_players(self) -> list[dict[str, Any]]:
+        """Return queues/players that are available and support Flow Mode or Crossfade."""
+        result: list[dict[str, Any]] = []
+        for queue_id, queue in self._queues.items():
+            available = bool(_get_field(queue, "available", False))
+            flow_mode = bool(_get_field(queue, "flow_mode", False))
+            crossfade_available = bool(_get_field(queue, "crossfade_available", False))
+            if not available or not (flow_mode or crossfade_available):
+                continue
+            player = self._players.get(queue_id)
+            p_type = _enum_str(_get_field(player, "type")).lower()
+            is_group = p_type == "group" or bool(_get_field(player, "group_members"))
+            volume_level = (
+                _get_field(player, "group_volume")
+                if is_group and _get_field(player, "group_volume") is not None
+                else _get_field(player, "volume_level")
+            )
+            volume_muted = (
+                _get_field(player, "group_volume_muted")
+                if is_group and _get_field(player, "group_volume_muted") is not None
+                else _get_field(player, "volume_muted")
+            )
+            result.append(
+                {
+                    "queue_id": queue_id,
+                    "player_id": queue_id,
+                    "display_name": str(_get_field(queue, "display_name", queue_id)),
+                    "available": available,
+                    "active": bool(_get_field(queue, "active", False)),
+                    "state": _enum_str(_get_field(queue, "state"), "idle").lower(),
+                    "flow_mode": flow_mode,
+                    "crossfade_available": crossfade_available,
+                    "crossfade_enabled": bool(_get_field(queue, "crossfade_enabled", False)),
+                    "smart_fades_active": bool(_get_field(queue, "smart_fades_active", False)),
+                    "volume_level": int(volume_level) if isinstance(volume_level, (int, float)) else None,
+                    "volume_muted": bool(volume_muted) if volume_muted is not None else False,
+                    "is_group": is_group,
+                }
+            )
+        result.sort(key=lambda item: item["display_name"].lower())
+        return result
+
+    def _serialize_track_item(self, item: Any, index: int | None = None) -> dict[str, Any]:
+        """Serialize a QueueItem for the frontend."""
+        media_item = _get_field(item, "media_item")
+        uri = str(_get_field(media_item, "uri") or _get_field(item, "uri") or "")
+        provider, item_id = _extract_provider_item_id(item)
+        if uri and provider and item_id:
+            self._item_ref_cache[uri] = (provider, item_id)
+
+        title, artist, album = _split_title_artist(item)
+        streamdetails = _get_field(item, "streamdetails")
+        duration = _float_or_none(
+            _get_field(item, "duration")
+            or _get_field(media_item, "duration")
+            or _get_field(streamdetails, "duration")
+        )
+        cached_meta = self._audio_meta_cache.get(uri, {})
+        inline_meta = _get_field(media_item, "audio_metadata")
+        bpm = _float_or_none(_get_field(inline_meta, "bpm")) or _float_or_none(cached_meta.get("bpm"))
+        musical_key = _get_field(inline_meta, "musical_key") or cached_meta.get("musical_key")
+        camelot_key = _get_field(inline_meta, "camelot_key") or cached_meta.get("camelot_key")
+        energy_level = _get_field(inline_meta, "energy_level") or cached_meta.get("energy_level")
+
+        return {
+            "queue_item_id": str(_get_field(item, "queue_item_id", "")),
+            "index": index if index is not None else _get_field(item, "index"),
+            "uri": uri,
+            "name": str(_get_field(item, "name", title)),
+            "title": title,
+            "artist": artist,
+            "album": album,
+            "image_url": _build_proxy_image_url(item, self.ma_url),
+            "duration": duration,
+            "bpm": bpm,
+            "musical_key": musical_key,
+            "camelot_key": camelot_key,
+            "energy_level": energy_level,
+            "is_seekable": _is_item_seekable(item),
+            "provider": provider,
+            "item_id": item_id,
+            "available": bool(_get_field(item, "available", True)),
+        }
+
+    def build_state_snapshot(self) -> dict[str, Any]:
+        """Build a JSON-serializable state snapshot for HA entities and the DJ Desk UI."""
+        players = self.get_eligible_players()
+        queue = self._queues.get(self._selected_queue_id) if self._selected_queue_id else None
+        config = dict(self._dj_config)
+
+        deck_a: dict[str, Any] | None = None
+        deck_b_default: dict[str, Any] | None = None
+        upcoming_items: list[dict[str, Any]] = []
+
+        if queue is not None:
+            queue_state = _enum_str(_get_field(queue, "state"), "idle").lower()
+            elapsed = _float_or_none(_get_field(queue, "elapsed_time")) or 0.0
+            elapsed_updated = _float_or_none(_get_field(queue, "elapsed_time_last_updated")) or time.time()
+            speed = _float_or_none(_get_field(queue, "playback_speed")) or 1.0
+            current_index = _get_field(queue, "current_index")
+            flow_mode = bool(_get_field(queue, "flow_mode", False))
+            crossfade_enabled = bool(_get_field(queue, "crossfade_enabled", False))
+            dj_enabled = bool(config.get(CONF_DJ_MODE_ENABLED, False))
+
+            raw_items = self._queue_items.get(self._selected_queue_id or "", [])
+            current_item = _get_field(queue, "current_item")
+            if current_item is None and isinstance(current_index, int) and 0 <= current_index < len(raw_items):
+                current_item = raw_items[current_index]
+
+            if current_item is not None:
+                deck_a = self._serialize_track_item(current_item, index=current_index)
+                streamdetails = _get_field(current_item, "streamdetails")
+                seek_offset = _float_or_none(_get_field(streamdetails, "seek_position")) or 0.0
+                duration = deck_a["duration"]
+                live_elapsed = elapsed + (
+                    max(0.0, time.time() - elapsed_updated) * speed if queue_state == "playing" else 0.0
+                )
+                remaining = (duration - live_elapsed) if duration is not None else None
+                cf_dur = float(config.get(CONF_CROSSFADE_DURATION, 8))
+
+                intro_skipped = (
+                    dj_enabled
+                    and config.get(CONF_DJ_INTRO_SKIP_MODE, "off") != "off"
+                    and seek_offset > INTRO_SKIP_OFFSET_THRESHOLD
+                )
+                outro_armed = (
+                    dj_enabled
+                    and deck_a["is_seekable"]
+                    and (config.get(CONF_DJ_OUTRO_TRIM_MODE, "off") != "off" or crossfade_enabled)
+                    and (
+                        (remaining is not None and remaining <= max(OUTRO_ARMED_WINDOW_SECONDS, cf_dur))
+                        or (config.get(CONF_DJ_OUTRO_TRIM_MODE, "off") != "off" and queue_state == "playing")
+                    )
+                )
+                deck_a.update(
+                    {
+                        "state": queue_state,
+                        "elapsed_time": round(elapsed, 2),
+                        "elapsed_time_last_updated": elapsed_updated,
+                        "playback_speed": speed,
+                        "seek_offset": round(seek_offset, 2),
+                        "intro_skipped": intro_skipped,
+                        "outro_armed": outro_armed,
+                        "flow_active": flow_mode and queue_state == "playing" and dj_enabled,
+                    }
+                )
+
+            start_idx = current_index + 1 if isinstance(current_index, int) else 0
+            for idx in range(max(0, start_idx), len(raw_items)):
+                upcoming_items.append(self._serialize_track_item(raw_items[idx], index=idx))
+
+            next_item = _get_field(queue, "next_item")
+            if next_item is not None:
+                deck_b_default = self._serialize_track_item(
+                    next_item,
+                    index=(current_index + 1) if isinstance(current_index, int) else None,
+                )
+            elif upcoming_items:
+                deck_b_default = upcoming_items[0]
+
+        return {
+            "connected": self._connected,
+            "reconnecting": self._reconnecting,
+            "reconnect_attempt": self._reconnect_attempt,
+            "last_error": self._last_error,
+            "selected_queue_id": self._selected_queue_id,
+            "players": players,
+            "config": config,
+            "deck_a": deck_a,
+            "deck_b_default": deck_b_default,
+            "queue_items": upcoming_items,
+        }
+
+    # --- Actions called by WebSocket API and HA entities ---
+
+    def _require_client(self) -> Any:
+        if self._client is None:
+            raise ConnectionError("Not connected to Music Assistant server")
+        return self._client
+
+    async def async_set_dj_config(self, values: dict[str, Any]) -> dict[str, Any]:
+        """Validate and save DJ config values in MA's `player_queues` core config."""
+        cleaned = validate_dj_config_updates(values)
+        client = self._require_client()
+        result = await client.send_command(
+            "config/core/save",
+            domain=MA_CORE_DOMAIN_PLAYER_QUEUES,
+            values=cleaned,
+        )
+        if result is not None:
+            self._dj_config = extract_config_values(result)
+        else:
+            self._dj_config.update(cleaned)
+        # Ensure keys written explicitly reflect immediately even if server returned partial dict
+        self._dj_config.update(cleaned)
+        self._emit_state()
+        return dict(self._dj_config)
+
+    async def async_trigger_transition(
+        self,
+        queue_id: str,
+        queue_item_id: str,
+        seek_position: float | None = None,
+    ) -> None:
+        """Trigger a manual flow skip onto `queue_item_id`.
+
+        CRITICAL: `fade_in=False` is required on build/ha-dj-mode or the server
+        bypasses `_try_flow_skip`. `seek_position` is rounded to int as expected by MA.
+        """
+        client = self._require_client()
+        int_seek = max(0, round(float(seek_position))) if seek_position is not None else 0
+        await client.send_command(
+            "player_queues/play_index",
+            queue_id=queue_id,
+            index=queue_item_id,
+            seek_position=int_seek,
+            fade_in=False,
+        )
+
+    async def async_queue_action(self, action: str, **kwargs: Any) -> dict[str, Any]:
+        """Execute queue manipulation or catalog search/playlist queries."""
+        client = self._require_client()
+        queue_id = kwargs.get("queue_id") or self._selected_queue_id
+
+        if action == "move":
+            if not queue_id:
+                raise ValueError("queue_id is required for move")
+            queue_item_id = kwargs.get("queue_item_id")
+            if not queue_item_id:
+                raise ValueError("queue_item_id is required for move")
+            pos_shift = kwargs.get("pos_shift")
+            if pos_shift is None and kwargs.get("target_index") is not None:
+                items = self._queue_items.get(queue_id, [])
+                cur_idx = next(
+                    (i for i, it in enumerate(items) if str(_get_field(it, "queue_item_id")) == str(queue_item_id)),
+                    None,
+                )
+                if cur_idx is None:
+                    raise ValueError(f"Queue item {queue_item_id} not found")
+                pos_shift = int(kwargs["target_index"]) - cur_idx
+            shift = int(pos_shift or 0)
+            if shift != 0:
+                await client.send_command(
+                    "player_queues/move_item",
+                    queue_id=queue_id,
+                    queue_item_id=str(queue_item_id),
+                    pos_shift=shift,
+                )
+            await self._refresh_queue_items(queue_id)
+            self._emit_state()
+            return {"ok": True}
+
+        if action == "remove":
+            if not queue_id:
+                raise ValueError("queue_id is required for remove")
+            target = kwargs.get("queue_item_id") or kwargs.get("item_id_or_index")
+            if target is None:
+                raise ValueError("queue_item_id is required for remove")
+            await client.send_command(
+                "player_queues/delete_item",
+                queue_id=queue_id,
+                item_id_or_index=target,
+            )
+            await self._refresh_queue_items(queue_id)
+            self._emit_state()
+            return {"ok": True}
+
+        if action == "play_next":
+            if not queue_id:
+                raise ValueError("queue_id is required for play_next")
+            queue_item_id = kwargs.get("queue_item_id")
+            uri = kwargs.get("uri")
+            if queue_item_id:
+                items = self._queue_items.get(queue_id, [])
+                queue = self._queues.get(queue_id)
+                cur_idx = _get_field(queue, "current_index")
+                target_slot = (cur_idx + 1) if isinstance(cur_idx, int) else 0
+                item_idx = next(
+                    (i for i, it in enumerate(items) if str(_get_field(it, "queue_item_id")) == str(queue_item_id)),
+                    None,
+                )
+                if item_idx is not None and item_idx != target_slot:
+                    await client.send_command(
+                        "player_queues/move_item",
+                        queue_id=queue_id,
+                        queue_item_id=str(queue_item_id),
+                        pos_shift=target_slot - item_idx,
+                    )
+                await self._refresh_queue_items(queue_id)
+                self._emit_state()
+                return {"ok": True, "queue_item_id": str(queue_item_id)}
+
+            if not uri:
+                raise ValueError("Either queue_item_id or uri is required for play_next")
+            await client.send_command(
+                "player_queues/play_media",
+                queue_id=queue_id,
+                media=str(uri),
+                option="next",
+            )
+            await self._refresh_queue_items(queue_id)
+            self._emit_state()
+            inserted_id = self._find_inserted_item_id(queue_id, str(uri))
+            return {"ok": True, "queue_item_id": inserted_id}
+
+        if action == "add":
+            if not queue_id:
+                raise ValueError("queue_id is required for add")
+            uri = kwargs.get("uri")
+            if not uri:
+                raise ValueError("uri is required for add")
+            await client.send_command(
+                "player_queues/play_media",
+                queue_id=queue_id,
+                media=str(uri),
+                option="add",
+            )
+            await self._refresh_queue_items(queue_id)
+            self._emit_state()
+            return {"ok": True}
+
+        if action == "search":
+            query = str(kwargs.get("query", "")).strip()
+            if not query:
+                return {"tracks": []}
+            limit = int(kwargs.get("limit", 25))
+            raw = await client.send_command(
+                "music/search",
+                search_query=query,
+                media_types=["track"],
+                limit=limit,
+            )
+            tracks = _get_field(raw, "tracks", []) or []
+            return {"tracks": [self._serialize_search_track(t) for t in tracks]}
+
+        if action == "playlists":
+            limit = int(kwargs.get("limit", 50))
+            raw = await client.send_command("music/playlists/library_items", limit=limit) or []
+            playlists = []
+            for pl in raw:
+                provider, item_id = _extract_provider_item_id(pl)
+                playlists.append(
+                    {
+                        "uri": str(_get_field(pl, "uri", "")),
+                        "name": str(_get_field(pl, "name", "")),
+                        "provider": provider or str(_get_field(pl, "provider", "")),
+                        "item_id": item_id or str(_get_field(pl, "item_id", "")),
+                        "image_url": _build_proxy_image_url(pl, self.ma_url, size=128),
+                    }
+                )
+            return {"playlists": playlists}
+
+        if action == "playlist_tracks":
+            item_id = kwargs.get("item_id")
+            provider = kwargs.get("provider")
+            if not item_id or not provider:
+                raise ValueError("item_id and provider are required for playlist_tracks")
+            raw = await client.send_command(
+                "music/playlists/playlist_tracks",
+                item_id=str(item_id),
+                provider_instance_id_or_domain=str(provider),
+            ) or []
+            return {"tracks": [self._serialize_search_track(t) for t in raw]}
+
+        raise ValueError(f"Unsupported queue action: {action}")
+
+    def _find_inserted_item_id(self, queue_id: str, uri: str) -> str | None:
+        """Find the queue_item_id of a newly inserted track matching `uri`."""
+        items = self._queue_items.get(queue_id, [])
+        queue = self._queues.get(queue_id)
+        cur_idx = _get_field(queue, "current_index")
+        start = max(0, cur_idx + 1) if isinstance(cur_idx, int) else 0
+        for item in items[start:]:
+            item_uri = str(_get_field(_get_field(item, "media_item"), "uri") or _get_field(item, "uri") or "")
+            if item_uri == uri:
+                return str(_get_field(item, "queue_item_id"))
+        return None
+
+    def _serialize_search_track(self, track: Any) -> dict[str, Any]:
+        """Serialize a track from search or playlist listing."""
+        uri = str(_get_field(track, "uri", "") or "")
+        provider, item_id = _extract_provider_item_id(track)
+        if uri and provider and item_id:
+            self._item_ref_cache[uri] = (provider, item_id)
+        title, artist, album = _split_title_artist(track)
+        meta = _get_field(track, "audio_metadata")
+        cached = self._audio_meta_cache.get(uri, {})
+        bpm = _float_or_none(_get_field(meta, "bpm")) or _float_or_none(cached.get("bpm"))
+        return {
+            "uri": uri,
+            "title": title,
+            "artist": artist,
+            "album": album,
+            "duration": _float_or_none(_get_field(track, "duration")),
+            "image_url": _build_proxy_image_url(track, self.ma_url, size=128),
+            "bpm": bpm,
+            "provider": provider,
+            "item_id": item_id,
+            "is_seekable": _is_item_seekable(track),
+        }
+
+    async def async_set_volume(
+        self,
+        player_id: str,
+        volume_level: int | None = None,
+        volume_muted: bool | None = None,
+    ) -> None:
+        """Adjust player or group volume / mute."""
+        client = self._require_client()
+        player = self._players.get(player_id)
+        p_type = _enum_str(_get_field(player, "type")).lower()
+        is_group = p_type == "group" or bool(_get_field(player, "group_members"))
+
+        if volume_level is not None:
+            level = max(0, min(100, int(volume_level)))
+            cmd = "players/cmd/group_volume" if is_group else "players/cmd/volume_set"
+            await client.send_command(cmd, player_id=player_id, volume_level=level)
+
+        if volume_muted is not None:
+            cmd = "players/cmd/group_volume_mute" if is_group else "players/cmd/volume_mute"
+            await client.send_command(cmd, player_id=player_id, muted=bool(volume_muted))
+
+    async def async_set_queue_crossfade(self, queue_id: str, enabled: bool) -> None:
+        """Toggle crossfade on the specified queue."""
+        client = self._require_client()
+        await client.send_command(
+            "player_queues/crossfade", queue_id=queue_id, crossfade_enabled=bool(enabled)
+        )
+
+    async def async_transport(self, queue_id: str, command: str) -> None:
+        """Execute play/pause/play_pause on the target queue."""
+        client = self._require_client()
+        if command == "play":
+            await client.send_command("player_queues/play", queue_id=queue_id)
+        elif command == "pause":
+            await client.send_command("player_queues/pause", queue_id=queue_id)
+        elif command == "play_pause":
+            queue = self._queues.get(queue_id)
+            state = _enum_str(_get_field(queue, "state"), "idle").lower()
+            cmd = "player_queues/pause" if state == "playing" else "player_queues/play"
+            await client.send_command(cmd, queue_id=queue_id)
+        else:
+            raise ValueError(f"Unsupported transport command: {command}")
+
+    async def async_select_queue(self, queue_id: str) -> None:
+        """Switch the active target player/queue shown in DJ Desk."""
+        self._selected_queue_id = queue_id
+        await self._refresh_queue_items(queue_id)
+        self._emit_state()
+
+    async def _resolve_provider_and_item_id(
+        self,
+        uri: str,
+        provider: str | None = None,
+        item_id: str | None = None,
+    ) -> tuple[str, str]:
+        """Resolve `(provider, item_id)` from args, cache, URI, or `music/item_by_uri`."""
+        if provider and item_id:
+            self._item_ref_cache[uri] = (provider, item_id)
+            return provider, item_id
+        if uri in self._item_ref_cache:
+            return self._item_ref_cache[uri]
+        parsed_prov, parsed_id = parse_track_uri(uri)
+        if parsed_prov and parsed_id:
+            self._item_ref_cache[uri] = (parsed_prov, parsed_id)
+            return parsed_prov, parsed_id
+        client = self._require_client()
+        item = await client.send_command("music/item_by_uri", uri=uri)
+        p, i = _extract_provider_item_id(item)
+        if not p or not i:
+            raise LookupError(f"Could not resolve provider/item_id for URI: {uri}")
+        self._item_ref_cache[uri] = (p, i)
+        return p, i
+
+    async def async_resolve_preview_url(
+        self,
+        uri: str,
+        provider: str | None = None,
+        item_id: str | None = None,
+        start: float | None = None,
+    ) -> tuple[str, dict[str, str]]:
+        """Resolve the preview audio URL via MA's `music/tracks/preview` API.
+
+        Uses the server's short-lived token preview endpoint instead of the legacy
+        `/preview?path=...` helper in `music-assistant-client`.
+        """
+        _ = start  # Range headers drive scrubbing on the proxied stream.
+        client = self._require_client()
+        prov, iid = await self._resolve_provider_and_item_id(uri, provider, item_id)
+        raw_preview = await client.send_command(
+            "music/tracks/preview",
+            provider_instance_id_or_domain=prov,
+            item_id=iid,
+        )
+        if not raw_preview or not isinstance(raw_preview, str):
+            raise LookupError(f"No preview stream available for {uri}")
+
+        headers: dict[str, str] = {}
+        if raw_preview.startswith("/"):
+            url = f"{self.ma_url}{raw_preview}"
+            if self.ma_token:
+                headers["Authorization"] = f"Bearer {self.ma_token}"
+            return url, headers
+
+        base = urlparse(self.ma_url)
+        parsed = urlparse(raw_preview)
+        if (
+            parsed.scheme == base.scheme
+            and (parsed.hostname or "").lower() == (base.hostname or "").lower()
+            and self.ma_token
+        ):
+            headers["Authorization"] = f"Bearer {self.ma_token}"
+        return raw_preview, headers
+
+    async def async_get_waveform(
+        self,
+        uri: str,
+        provider: str | None = None,
+        item_id: str | None = None,
+        bins: int = WAVEFORM_DEFAULT_BINS,
+    ) -> list[float] | None:
+        """Fetch and downsample the RMS energy waveform from MA `audio_analysis/wave_form`."""
+        if uri in self._waveform_cache:
+            return self._waveform_cache[uri]
+        client = self._require_client()
+        try:
+            prov, iid = await self._resolve_provider_and_item_id(uri, provider, item_id)
+            raw = await client.send_command(
+                "audio_analysis/wave_form",
+                item_id=iid,
+                provider_instance_id_or_domain=prov,
+            )
+            waveform = downsample_waveform(raw, bins=bins) if isinstance(raw, list) else None
+        except Exception as err:
+            _LOGGER.debug("Waveform lookup failed for %s: %s", uri, err)
+            waveform = None
+        self._waveform_cache[uri] = waveform
+        return waveform
