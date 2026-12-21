@@ -4,7 +4,7 @@
   <img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/logo.jpg" alt="Music Assistant DJ Desk Logo" width="380" />
 </p>
 
-Eigenständige, HACS-kompatible Home-Assistant-Integration für den DJ-Modus aus dem Music-Assistant-Fork (`vitals5/server`, Branch `build/ha-dj-mode`). Registriert ein Traktor-inspiriertes 2-Deck-Seitenleisten-Panel (**DJ Desk**) – 100 % lokal, Zero-CORS, ohne externe CDNs.
+Eigenständige, Home-Assistant-Marketplace-kompatible Integration für den DJ-Modus aus dem Music-Assistant-Fork (`vitals5/server`, Branch `build/ha-dj-mode`). Registriert ein Traktor-inspiriertes 2-Deck-Seitenleisten-Panel (**DJ Desk**) – 100 % lokal, Zero-CORS, ohne externe CDNs.
 
 ## Features
 
@@ -24,11 +24,11 @@ Eigenständige, HACS-kompatible Home-Assistant-Integration für den DJ-Modus aus
   - `sensor.music_assistant_dj_desk_active_preset`
   - `sensor.music_assistant_dj_desk_queue_status`
 
-## Installation über HACS
+## Installation über den Home Assistant Marketplace
 
-1. In Home Assistant **HACS → Integrationen → ⋮ → Benutzerdefinierte Repositories** öffnen.
-2. Repository-URL `https://github.com/vitals5/ha-music-assistant-dj` mit Kategorie **Integration** hinzufügen.
-3. **Music Assistant DJ Desk** installieren und Home Assistant neu starten.
+1. In Home Assistant **Einstellungen → Marketplace** öffnen (ggf. GitHub-Konto verbinden, falls dazu aufgefordert wird).
+2. Über **Per Link hinzufügen** (bzw. **Benutzerdefinierte Repositories**) die Repository-URL `https://github.com/vitals5/ha-music-assistant-dj` als **Integration** hinzufügen.
+3. **Music Assistant DJ Desk** auswählen, auf **Installieren** klicken und Home Assistant anschließend neu starten (**Einstellungen → System → Neu starten**).
 4. Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** nach **Music Assistant DJ Desk** suchen.
 5. **Music-Assistant-Server-URL** (z. B. `http://192.168.1.10:8095`) und ein **Long-Lived Access Token eines Admin-Benutzers** angeben (erforderlich, da `config/core/save` in Music Assistant Admin-Rechte benötigt).
 6. Standard-Player mit Flow-Mode-/Crossfade-Unterstützung auswählen. Das Panel **DJ Desk** erscheint anschließend in der Seitenleiste.
