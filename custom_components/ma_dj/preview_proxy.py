@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import json
 import logging
 import time
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from aiohttp import ClientConnectionResetError, ClientError, web
@@ -104,6 +105,24 @@ class MaDjPreviewProxyView(HomeAssistantView):
         """Initialize the preview proxy view."""
         self.hass = hass
         self._clip_cache: OrderedDict[tuple[str, str | None, str | None], tuple[bytes, str, float]] = OrderedDict()
+        self._active_tasks: set[asyncio.Task[Any]] = set()
+        self._active_upstreams: set[Any] = set()
+
+    async def async_close_active_previews(self) -> None:
+        """Close all active upstream preview connections and cancel in-flight proxy tasks."""
+        upstreams = list(self._active_upstreams)
+        current = asyncio.current_task()
+        tasks = [t for t in self._active_tasks if not t.done() and t is not current]
+        for upstream in upstreams:
+            self._active_upstreams.discard(upstream)
+            with contextlib.suppress(Exception):
+                upstream.close()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if upstreams or tasks:
+            await asyncio.sleep(0)
 
     def _get_cached_clip(
         self, cache_key: tuple[str, str | None, str | None]
@@ -241,8 +260,12 @@ class MaDjPreviewProxyView(HomeAssistantView):
         session = async_get_clientsession(self.hass)
         upstream_resp = None
         resp: web.StreamResponse | None = None
+        current_task = asyncio.current_task()
+        if current_task is not None:
+            self._active_tasks.add(current_task)
         try:
             upstream_resp = await session.get(upstream_url, headers=req_headers)
+            self._active_upstreams.add(upstream_resp)
             if upstream_resp.status >= 400:
                 status = upstream_resp.status
                 body = await upstream_resp.text()
@@ -284,6 +307,7 @@ class MaDjPreviewProxyView(HomeAssistantView):
                     data = bytes(buffered)
                     if data:
                         self._store_cached_clip(cache_key, data, content_type)
+                    self._active_upstreams.discard(upstream_resp)
                     upstream_resp.close()
                     upstream_resp = None
                     return self._serve_from_cache(request, data, content_type)
@@ -323,7 +347,10 @@ class MaDjPreviewProxyView(HomeAssistantView):
             raise web.HTTPBadGateway(text=f"Preview stream failed: {err}") from err
         finally:
             if upstream_resp is not None:
+                self._active_upstreams.discard(upstream_resp)
                 upstream_resp.close()
+            if current_task is not None:
+                self._active_tasks.discard(current_task)
 
 
 class MaDjImageProxyView(HomeAssistantView):

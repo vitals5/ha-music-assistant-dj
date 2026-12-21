@@ -423,6 +423,8 @@ class FakeMaClient:
         self.core_config = core_config if core_config is not None else {"values": {}}
         self.preview_url: str = "/preview?token=tok123"
         self.waveform: list[float] | None = [0.2, 0.8, 0.4, 0.9]
+        self.flow_transition_status: str = "accepted"
+        self.flow_transition_error: Exception | None = None
         self.connect_error: Exception | None = None
         self.listen_error: Exception | None = None
 
@@ -454,6 +456,10 @@ class FakeMaClient:
 
     async def send_command(self, command: str, **kwargs: Any) -> Any:
         self.commands.append((command, kwargs))
+        if command == "player_queues/flow_transition":
+            if self.flow_transition_error is not None:
+                raise self.flow_transition_error
+            return {"status": self.flow_transition_status}
         if command == "players/all":
             return self.players
         if command == "player_queues/all":

@@ -7,6 +7,7 @@ import {
   computeLiveElapsed,
   computeTransitionCountdown,
   computeWaveformFromSamples,
+  describeFlowTransitionStatus,
   encodeBase64Url,
   formatBpm,
   formatCuePoint,
@@ -103,6 +104,19 @@ describe('time and cue formatting', () => {
       remainingSec: 0,
       progressPct: 100,
     });
+  });
+
+  it('describes all player_queues/flow_transition response statuses', () => {
+    expect(describeFlowTransitionStatus('accepted')).toBeNull();
+    expect(describeFlowTransitionStatus('already_buffered')?.kind).toBe('info');
+    expect(describeFlowTransitionStatus('source_changed')?.kind).toBe('warn');
+    expect(describeFlowTransitionStatus('busy')?.kind).toBe('warn');
+    expect(describeFlowTransitionStatus('not_ready')?.kind).toBe('warn');
+    expect(describeFlowTransitionStatus('unavailable')?.kind).toBe('error');
+    expect(describeFlowTransitionStatus('invalid_cue')?.kind).toBe('error');
+    expect(describeFlowTransitionStatus('not_mixable')?.kind).toBe('error');
+    expect(describeFlowTransitionStatus('unexpected')?.status).toBe('error');
+    expect(describeFlowTransitionStatus(undefined)?.status).toBe('error');
   });
 
   it('clamps crossfade duration between 3 and 15 seconds', () => {

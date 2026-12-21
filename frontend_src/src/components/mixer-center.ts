@@ -1,5 +1,5 @@
 import { LitElement, css, html } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
+import { customElement, property } from 'lit/decorators.js';
 import type {
   ActiveTransitionState,
   BpmCompatibility,
@@ -9,6 +9,7 @@ import type {
   MaDjConfig,
   MaDjDeckA,
   MaDjPlayer,
+  TransitionFeedback,
 } from '../types';
 import {
   computeLiveElapsed,
@@ -239,6 +240,12 @@ export class MaDjMixerCenter extends LitElement {
         color: var(--dj-deck-a);
       }
 
+      .diag-chip.error {
+        border-color: var(--dj-red);
+        background: var(--dj-red-dim);
+        color: #ff8e88;
+      }
+
       .presets-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -425,18 +432,9 @@ export class MaDjMixerCenter extends LitElement {
   @property({ type: Number }) nowMs = Date.now();
   @property({ type: Object }) deckA: MaDjDeckA | null = null;
   @property({ type: Boolean }) deckBAlreadyBuffered = false;
-  @property({ type: Boolean }) sameAlbum = false;
-
-  @state() private _buffering = false;
-  private _debounceTimer: number | null = null;
-
-  disconnectedCallback(): void {
-    if (this._debounceTimer !== null) {
-      window.clearTimeout(this._debounceTimer);
-      this._debounceTimer = null;
-    }
-    super.disconnectedCallback();
-  }
+  @property({ type: Boolean }) transitionPending = false;
+  @property({ type: Boolean }) transitionAcceptedLock = false;
+  @property({ type: Object }) transitionFeedback: TransitionFeedback | null = null;
 
   private _emitConfig(values: Partial<MaDjConfig>): void {
     this.dispatchEvent(
@@ -445,15 +443,10 @@ export class MaDjMixerCenter extends LitElement {
   }
 
   private _onTransitionClick(): void {
-    if (!this.canTransition || this._buffering) return;
-    this._buffering = true;
+    if (!this.canTransition || this.transitionPending || this.transitionAcceptedLock) return;
     this.dispatchEvent(
       new CustomEvent('trigger-transition', { bubbles: true, composed: true }),
     );
-    this._debounceTimer = window.setTimeout(() => {
-      this._buffering = false;
-      this._debounceTimer = null;
-    }, 1500);
   }
 
   private _onVolumeChange(ev: Event): void {
@@ -509,24 +502,46 @@ export class MaDjMixerCenter extends LitElement {
     const showSkipCfWarn = cfg.dj_mode_enabled && !cfg.crossfade_on_skip;
     const showQueueCfWarn = Boolean(this.player && !this.player.crossfade_enabled);
     const showBufferedHint = this.deckBAlreadyBuffered && this.cuePosition === null;
+    const btnLocked = this.transitionPending || this.transitionAcceptedLock;
 
     return html`
       <section class="deck-card mixer">
         <div class="mixer-inner">
           <button
-            class="transition-btn ${this._buffering ? 'buffering' : ''}"
-            ?disabled=${!this.canTransition || this._buffering}
+            class="transition-btn ${btnLocked ? 'buffering' : ''}"
+            ?disabled=${!this.canTransition || btnLocked}
             @click=${this._onTransitionClick}
           >
-            ${this._buffering ? 'Übergang gestartet…' : 'TRANSITION NOW'}
+            ${this.transitionPending
+              ? 'Prüfe Übergang…'
+              : this.transitionAcceptedLock
+                ? 'Übergang gestartet…'
+                : 'TRANSITION NOW'}
             <span class="transition-sub">
-              ${this._buffering
-                ? 'Doppelklick-Schutz (1,5s)'
-                : this.cuePosition !== null
-                  ? `Start ab ${formatCuePoint(this.cuePosition)}`
-                  : 'Auto Intro-Skip'}
+              ${this.transitionPending
+                ? 'Warte auf Server…'
+                : this.transitionAcceptedLock
+                  ? 'Doppelklick-Schutz (1,5s)'
+                  : this.cuePosition !== null
+                    ? `Start ab ${formatCuePoint(this.cuePosition)}`
+                    : 'Auto Intro-Skip'}
             </span>
           </button>
+
+          ${this.transitionFeedback
+            ? html`
+                <div
+                  class="diag-chip ${this.transitionFeedback.kind === 'info'
+                    ? 'info'
+                    : this.transitionFeedback.kind === 'error'
+                      ? 'error'
+                      : ''}"
+                  role="alert"
+                >
+                  ${this.transitionFeedback.message}
+                </div>
+              `
+            : ''}
 
           ${manualCd.active && this.activeTransition
             ? html`
@@ -572,7 +587,7 @@ export class MaDjMixerCenter extends LitElement {
                   `
                 : ''}
 
-          ${showSkipCfWarn || showQueueCfWarn || showBufferedHint || this.sameAlbum
+          ${showSkipCfWarn || showQueueCfWarn || showBufferedHint
             ? html`
                 <div class="diag-list">
                   ${showSkipCfWarn
@@ -604,14 +619,7 @@ export class MaDjMixerCenter extends LitElement {
                   ${showBufferedHint
                     ? html`
                         <div class="diag-chip info">
-                          ✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits – erneutes Drücken startet Stream hart neu)
-                        </div>
-                      `
-                    : ''}
-                  ${this.sameAlbum
-                    ? html`
-                        <div class="diag-chip">
-                          ⚠ Gleiches Album wie Deck A – MA-Einstellung „Gleiches Album crossfaden“ prüfen
+                          ✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits)
                         </div>
                       `
                     : ''}

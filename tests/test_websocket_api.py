@@ -157,7 +157,7 @@ async def test_ws_trigger_transition_with_and_without_cue(hass: Any) -> None:
     try:
         handler = websocket_api._registered_commands["ma_dj/trigger_transition"]
 
-        # Without seek_position
+        # Without seek_position and with explicit source_item_id
         await handler(
             hass,
             conn,
@@ -165,10 +165,11 @@ async def test_ws_trigger_transition_with_and_without_cue(hass: Any) -> None:
                 "id": 3,
                 "type": "ma_dj/trigger_transition",
                 "queue_id": "living",
+                "source_item_id": "a",
                 "queue_item_id": "b",
             },
         )
-        # With float seek_position (must round to int and keep fade_in=False)
+        # With float seek_position (must round to int) and fallback source_item_id from current_item
         await handler(
             hass,
             conn,
@@ -180,19 +181,67 @@ async def test_ws_trigger_transition_with_and_without_cue(hass: Any) -> None:
                 "seek_position": 48.6,
             },
         )
-        play_calls = [c[1] for c in fake.commands if c[0] == "player_queues/play_index"]
-        assert play_calls[0] == {
+        flow_calls = [c[1] for c in fake.commands if c[0] == "player_queues/flow_transition"]
+        assert flow_calls[0] == {
             "queue_id": "living",
-            "index": "b",
+            "source_item_id": "a",
+            "queue_item_id": "b",
             "seek_position": 0,
-            "fade_in": False,
         }
-        assert play_calls[1] == {
+        assert flow_calls[1] == {
             "queue_id": "living",
-            "index": "c",
+            "source_item_id": "a",
+            "queue_item_id": "c",
             "seek_position": 49,
-            "fade_in": False,
         }
+        assert [c for c in fake.commands if c[0] == "player_queues/play_index"] == []
+        assert conn.results == [
+            (3, {"status": "accepted", "ok": True}),
+            (4, {"status": "accepted", "ok": True}),
+        ]
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_ws_trigger_transition_declined_never_falls_back_to_play_index(hass: Any) -> None:
+    coordinator, fake, conn = await _setup_ws(hass)
+    try:
+        handler = websocket_api._registered_commands["ma_dj/trigger_transition"]
+        for msg_id, status in enumerate(("already_buffered", "source_changed", "invalid_cue", "not_mixable"), start=20):
+            fake.flow_transition_status = status
+            fake.commands.clear()
+            await handler(
+                hass,
+                conn,
+                {
+                    "id": msg_id,
+                    "type": "ma_dj/trigger_transition",
+                    "queue_id": "living",
+                    "source_item_id": "a",
+                    "queue_item_id": "b",
+                    "seek_position": 48,
+                },
+            )
+            assert [c for c in fake.commands if c[0] == "player_queues/play_index"] == []
+            assert (msg_id, {"status": status, "ok": False}) in conn.results
+            if status == "source_changed":
+                assert any(c[0] == "player_queues/all" for c in fake.commands)
+
+        fake.flow_transition_error = RuntimeError("Unknown command")
+        fake.commands.clear()
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 30,
+                "type": "ma_dj/trigger_transition",
+                "queue_id": "living",
+                "source_item_id": "a",
+                "queue_item_id": "b",
+            },
+        )
+        assert [c for c in fake.commands if c[0] == "player_queues/play_index"] == []
+        assert any(err[0] == 30 and err[1] == "command_failed" for err in conn.errors)
     finally:
         await coordinator.async_stop()
 

@@ -369,3 +369,52 @@ async def test_preview_proxy_first_request_with_range_on_chunked_clip_returns_20
     assert resp.headers["Content-Length"] == "5"
     assert resp.headers["Accept-Ranges"] == "bytes"
     assert upstream.closed is True
+
+
+async def test_preview_proxy_close_active_previews_aborts_inflight_upstream(hass: Any) -> None:
+    import asyncio
+
+    hass.data[DOMAIN] = {"e1": _fake_coordinator()}
+    view = MaDjPreviewProxyView(hass)
+    first_chunk_read = asyncio.Event()
+    never_set = asyncio.Event()
+
+    class _HangingContent:
+        async def iter_chunked(self, _size: int) -> AsyncIterator[bytes]:
+            yield b"first"
+            first_chunk_read.set()
+            await never_set.wait()
+
+    class _HangingUpstream:
+        def __init__(self) -> None:
+            self.status = 200
+            self.headers = {"Content-Type": "audio/aac"}
+            self.content = _HangingContent()
+            self.closed = False
+
+        async def text(self) -> str:
+            return ""
+
+        def close(self) -> None:
+            self.closed = True
+
+    upstream = _HangingUpstream()
+
+    class _FakeSession:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _HangingUpstream:
+            return upstream
+
+    req = make_mocked_request("GET", "/api/ma_dj/preview?uri=spotify://track/t1")
+    with patch("custom_components.ma_dj.preview_proxy.async_get_clientsession", return_value=_FakeSession()):
+        task = asyncio.create_task(view.get(req))
+        await asyncio.wait_for(first_chunk_read.wait(), timeout=2.0)
+        assert len(view._active_upstreams) == 1
+        assert len(view._active_tasks) == 1
+
+        await view.async_close_active_previews()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert upstream.closed is True
+    assert view._active_upstreams == set()
+    assert view._active_tasks == set()

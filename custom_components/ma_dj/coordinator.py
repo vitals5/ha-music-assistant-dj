@@ -29,6 +29,7 @@ from .const import (
     CONF_DJ_OUTRO_TRIM_MODE,
     CONF_DJ_TRANSITION_PRESET,
     CONF_FLOW_MASTER_LIMITER,
+    DATA_PREVIEW_VIEW,
     DEFAULT_DJ_CONFIG,
     DJ_INTRO_SKIP_MODES,
     DJ_OUTRO_TRIM_MODES,
@@ -970,45 +971,52 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self,
         queue_id: str,
         queue_item_id: str,
+        source_item_id: str | None = None,
         seek_position: float | None = None,
-    ) -> None:
-        """Trigger a manual flow skip onto `queue_item_id`.
+    ) -> dict[str, Any]:
+        """Request an explicit flow transition via `player_queues/flow_transition`.
 
-        CRITICAL: `fade_in=False` is required on build/ha-dj-mode or the server
-        bypasses `_try_flow_skip`. `seek_position` is rounded to int as expected by MA.
+        Always closes active preview proxy streams first so limited providers can
+        release their source slot. Never falls back to `player_queues/play_index`.
         """
+        preview_view = self.hass.data.get(DATA_PREVIEW_VIEW)
+        if preview_view is not None and hasattr(preview_view, "async_close_active_previews"):
+            await preview_view.async_close_active_previews()
+
+        resolved_source_id = source_item_id.strip() if isinstance(source_item_id, str) else ""
+        if not resolved_source_id:
+            queue = self._queues.get(queue_id)
+            current_item = _get_field(queue, "current_item")
+            if current_item is None:
+                current_index = _get_field(queue, "current_index")
+                raw_items = self._queue_items.get(queue_id, [])
+                if isinstance(current_index, int) and 0 <= current_index < len(raw_items):
+                    current_item = raw_items[current_index]
+            resolved_source_id = str(_get_field(current_item, "queue_item_id") or "").strip()
+
+        if not resolved_source_id:
+            await self._refresh_all_state()
+            self._emit_state()
+            return {"status": "not_ready", "ok": False}
+
         client = self._require_client()
         int_seek = max(0, round(float(seek_position))) if seek_position is not None else 0
-        if int_seek > 0:
-            # Clamp cue points to at least 4s before track end so MA's
-            # `seek_position >= details.duration - MIN_CROSSFADE_DURATION` check never fails.
-            target_item: Any = None
-            for item in self._queue_items.get(queue_id, []):
-                if str(_get_field(item, "queue_item_id")) == str(queue_item_id):
-                    target_item = item
-                    break
-            if target_item is None:
-                queue = self._queues.get(queue_id)
-                next_item = _get_field(queue, "next_item")
-                if next_item is not None and str(_get_field(next_item, "queue_item_id")) == str(queue_item_id):
-                    target_item = next_item
-            if target_item is not None:
-                media_item = _get_field(target_item, "media_item")
-                streamdetails = _get_field(target_item, "streamdetails")
-                duration = _float_or_none(
-                    _get_field(target_item, "duration")
-                    or _get_field(media_item, "duration")
-                    or _get_field(streamdetails, "duration")
-                )
-                if duration is not None and duration > 5:
-                    int_seek = min(int_seek, max(0, int(duration) - 4))
-        await client.send_command(
-            "player_queues/play_index",
+        raw_result = await client.send_command(
+            "player_queues/flow_transition",
             queue_id=queue_id,
-            index=queue_item_id,
+            source_item_id=str(resolved_source_id),
+            queue_item_id=str(queue_item_id),
             seek_position=int_seek,
-            fade_in=False,
         )
+        status = (
+            str(raw_result.get("status"))
+            if isinstance(raw_result, dict) and raw_result.get("status")
+            else "not_ready"
+        )
+        if status in ("source_changed", "busy", "not_ready"):
+            await self._refresh_all_state()
+            self._emit_state()
+        return {"status": status, "ok": status == "accepted"}
 
     async def async_queue_action(self, action: str, **kwargs: Any) -> dict[str, Any]:
         """Execute queue manipulation or catalog search/playlist queries."""

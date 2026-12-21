@@ -8,11 +8,12 @@ import type {
   MaDjQueueItem,
   MaDjSearchTrack,
   MaDjState,
+  TransitionFeedback,
 } from './types';
 import {
-  areSameAlbum,
   clampCrossfadeDuration,
   computeBpmCompatibility,
+  describeFlowTransitionStatus,
   encodeBase64Url,
   isSafeMediaUrl,
   resolveDeckBTrack,
@@ -67,11 +68,16 @@ export class MaDjPanel extends LitElement {
   @state() private _playlists: MaDjPlaylist[] = [];
   @state() private _loadingSearch = false;
   @state() private _activeTransition: ActiveTransitionState | null = null;
+  @state() private _transitionPending = false;
+  @state() private _transitionAcceptedLock = false;
+  @state() private _transitionFeedback: TransitionFeedback | null = null;
 
   @query('ma-dj-deck-cue') private _deckCue?: MaDjDeckCue;
 
   private _unsubState: (() => void) | null = null;
   private _tickInterval: number | null = null;
+  private _acceptLockTimer: number | null = null;
+  private _feedbackTimer: number | null = null;
   private _subscribing = false;
   private _signingImages = new Set<string>();
 
@@ -95,11 +101,48 @@ export class MaDjPanel extends LitElement {
       window.clearInterval(this._tickInterval);
       this._tickInterval = null;
     }
+    if (this._acceptLockTimer !== null) {
+      window.clearTimeout(this._acceptLockTimer);
+      this._acceptLockTimer = null;
+    }
+    if (this._feedbackTimer !== null) {
+      window.clearTimeout(this._feedbackTimer);
+      this._feedbackTimer = null;
+    }
     if (this._unsubState) {
       this._unsubState();
       this._unsubState = null;
     }
     super.disconnectedCallback();
+  }
+
+  private _setAcceptedLock(): void {
+    if (this._acceptLockTimer !== null) {
+      window.clearTimeout(this._acceptLockTimer);
+    }
+    this._transitionAcceptedLock = true;
+    this._acceptLockTimer = window.setTimeout(() => {
+      this._transitionAcceptedLock = false;
+      this._acceptLockTimer = null;
+    }, 1500);
+  }
+
+  private _clearTransitionFeedback(): void {
+    if (this._feedbackTimer !== null) {
+      window.clearTimeout(this._feedbackTimer);
+      this._feedbackTimer = null;
+    }
+    this._transitionFeedback = null;
+  }
+
+  private _showTransitionFeedback(feedback: TransitionFeedback | null): void {
+    this._clearTransitionFeedback();
+    if (!feedback) return;
+    this._transitionFeedback = feedback;
+    this._feedbackTimer = window.setTimeout(() => {
+      this._transitionFeedback = null;
+      this._feedbackTimer = null;
+    }, 7000);
   }
 
   updated(changed: Map<string, unknown>): void {
@@ -291,6 +334,7 @@ export class MaDjPanel extends LitElement {
     this._manualDeckBId = null;
     this._cuePosition = null;
     this._activeTransition = null;
+    this._clearTransitionFeedback();
     this._deckCue?.stopPreview();
     await this.hass.callWS({ type: 'ma_dj/select_player', queue_id: queueId });
   }
@@ -307,27 +351,29 @@ export class MaDjPanel extends LitElement {
 
   private async _onTriggerTransition(): Promise<void> {
     const queueId = this._state?.selected_queue_id;
+    const deckA = this._state?.deck_a ?? null;
     const deckB = resolveDeckBTrack(this._state, this._manualDeckBId);
-    if (!queueId || !deckB || !this.hass?.callWS) return;
+    if (
+      !queueId ||
+      !deckA ||
+      !deckB ||
+      this._transitionPending ||
+      this._transitionAcceptedLock ||
+      !this.hass?.callWS
+    ) {
+      return;
+    }
 
-    // Immediately silence Deck B browser preview before transitioning speakers
+    // 1. Completely close any local Deck B preview stream before calling flow_transition.
     this._deckCue?.stopPreview();
 
-    const cfg = this._state?.config ?? DEFAULT_CONFIG;
-    const effectiveDuration =
-      !cfg.dj_adaptive_transitions && cfg.dj_transition_preset === 'quick_cut'
-        ? 2
-        : cfg.crossfade_duration;
-    this._activeTransition = {
-      targetQueueItemId: deckB.queue_item_id,
-      targetTitle: deckB.title,
-      startedAtMs: Date.now(),
-      durationSec: effectiveDuration,
-    };
+    this._transitionPending = true;
+    this._clearTransitionFeedback();
 
     const payload: Record<string, unknown> = {
       type: 'ma_dj/trigger_transition',
       queue_id: queueId,
+      source_item_id: deckA.queue_item_id,
       queue_item_id: deckB.queue_item_id,
     };
     if (this._cuePosition !== null && deckB.is_seekable) {
@@ -335,12 +381,35 @@ export class MaDjPanel extends LitElement {
     }
 
     try {
-      await this.hass.callWS(payload);
-      this._manualDeckBId = null;
-      this._cuePosition = null;
-    } catch (err) {
-      this._activeTransition = null;
-      this._wsError = `Übergang fehlgeschlagen: ${String(err)}`;
+      const res = await this.hass.callWS<{ status?: string; ok?: boolean }>(payload);
+      if (res?.status === 'accepted') {
+        const cfg = this._state?.config ?? DEFAULT_CONFIG;
+        const effectiveDuration =
+          !cfg.dj_adaptive_transitions && cfg.dj_transition_preset === 'quick_cut'
+            ? 2
+            : cfg.crossfade_duration;
+        this._activeTransition = {
+          targetQueueItemId: deckB.queue_item_id,
+          targetTitle: deckB.title,
+          startedAtMs: Date.now(),
+          durationSec: effectiveDuration,
+        };
+        this._manualDeckBId = null;
+        this._cuePosition = null;
+        this._setAcceptedLock();
+      } else {
+        // Declined: NEVER display as started, NEVER fall back to play_index.
+        // For already_buffered, leave any existing _activeTransition alone.
+        this._showTransitionFeedback(describeFlowTransitionStatus(res?.status));
+      }
+    } catch {
+      this._showTransitionFeedback({
+        status: 'error',
+        kind: 'error',
+        message: 'Übergang konnte nicht gestartet werden (Befehl fehlgeschlagen – kein Hard-Skip-Fallback).',
+      });
+    } finally {
+      this._transitionPending = false;
     }
   }
 
@@ -367,6 +436,7 @@ export class MaDjPanel extends LitElement {
   private _onLoadDeckB(ev: CustomEvent<MaDjQueueItem>): void {
     this._manualDeckBId = ev.detail.queue_item_id;
     this._cuePosition = null;
+    this._clearTransitionFeedback();
   }
 
   private async _onQueuePlayNext(ev: CustomEvent<{ queue_item_id: string }>): Promise<void> {
@@ -511,7 +581,6 @@ export class MaDjPanel extends LitElement {
         deckB.index <= st.index_in_buffer &&
         deckB.queue_item_id !== deckA?.queue_item_id,
     );
-    const sameAlbum = areSameAlbum(deckA, deckB);
 
     return html`
       <div class="panel-shell">
@@ -609,14 +678,22 @@ export class MaDjPanel extends LitElement {
           <ma-dj-mixer-center
             .config=${cfg}
             .player=${activePlayer}
-            .canTransition=${Boolean(st?.connected && st?.selected_queue_id && deckB)}
+            .canTransition=${Boolean(
+              st?.connected &&
+                st?.selected_queue_id &&
+                deckA &&
+                deckB &&
+                deckA.queue_item_id !== deckB.queue_item_id,
+            )}
             .cuePosition=${this._cuePosition}
             .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm)}
             .activeTransition=${this._activeTransition}
             .nowMs=${this._nowMs}
             .deckA=${deckA}
             .deckBAlreadyBuffered=${deckBAlreadyBuffered}
-            .sameAlbum=${sameAlbum}
+            .transitionPending=${this._transitionPending}
+            .transitionAcceptedLock=${this._transitionAcceptedLock}
+            .transitionFeedback=${this._transitionFeedback}
             @config-change=${(ev: CustomEvent<Partial<MaDjConfig>>) => this._onConfigChange(ev.detail)}
             @trigger-transition=${this._onTriggerTransition}
             @enable-queue-crossfade=${this._onEnableQueueCrossfade}
@@ -634,6 +711,7 @@ export class MaDjPanel extends LitElement {
             @request-preview=${this._onRequestPreview}
             @cue-change=${(ev: CustomEvent<number | null>) => {
               this._cuePosition = ev.detail;
+              this._clearTransitionFeedback();
             }}
           ></ma-dj-deck-cue>
         </main>

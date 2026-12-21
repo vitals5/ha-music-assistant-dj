@@ -4,6 +4,7 @@ import type {
   MaDjDeckA,
   MaDjQueueItem,
   MaDjState,
+  TransitionFeedback,
 } from '../types';
 
 export const MIN_CROSSFADE_SECONDS = 3;
@@ -100,6 +101,65 @@ export function areSameAlbum(
   const albumA = a?.album?.trim().toLowerCase() ?? '';
   const albumB = b?.album?.trim().toLowerCase() ?? '';
   return albumA.length > 0 && albumA === albumB;
+}
+
+export function describeFlowTransitionStatus(
+  status: string | null | undefined,
+): TransitionFeedback | null {
+  switch (status) {
+    case 'accepted':
+      return null;
+    case 'already_buffered':
+      return {
+        status: 'already_buffered',
+        kind: 'info',
+        message:
+          'Übergang für diesen Track läuft bereits im Flow-Puffer – bestehender Übergang bleibt unverändert.',
+      };
+    case 'source_changed':
+      return {
+        status: 'source_changed',
+        kind: 'warn',
+        message: 'Deck A hat gewechselt – Wiedergabestatus wurde aktualisiert.',
+      };
+    case 'busy':
+      return {
+        status: 'busy',
+        kind: 'warn',
+        message: 'Es läuft bereits ein anderer Übergang – Status aktualisiert, bitte kurz warten.',
+      };
+    case 'not_ready':
+      return {
+        status: 'not_ready',
+        kind: 'warn',
+        message:
+          'Flow-Übergang momentan nicht bereit (Wiedergabe, DJ-Modus oder Skip-Crossfade prüfen) – Status aktualisiert.',
+      };
+    case 'unavailable':
+      return {
+        status: 'unavailable',
+        kind: 'error',
+        message: 'Ziel-Track ist nicht verfügbar – bitte einen anderen Track für Deck B wählen.',
+      };
+    case 'invalid_cue':
+      return {
+        status: 'invalid_cue',
+        kind: 'error',
+        message: 'Ungültiger Cue-Point für diesen Track – bitte Cue anpassen oder löschen.',
+      };
+    case 'not_mixable':
+      return {
+        status: 'not_mixable',
+        kind: 'error',
+        message: 'Dieser Track kann nicht gemixt werden – bitte Auswahl prüfen.',
+      };
+    default:
+      return {
+        status: 'error',
+        kind: 'error',
+        message: 'Übergang wurde vom Server abgelehnt (kein Hard-Skip-Fallback).',
+      };
+  }
 }
 
 export function computeTransitionCountdown(

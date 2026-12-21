@@ -106,6 +106,22 @@ export interface ActiveTransitionState {
   durationSec: number;
 }
 
+export type FlowTransitionStatus =
+  | 'accepted'
+  | 'already_buffered'
+  | 'source_changed'
+  | 'busy'
+  | 'not_ready'
+  | 'unavailable'
+  | 'invalid_cue'
+  | 'not_mixable';
+
+export interface TransitionFeedback {
+  status: FlowTransitionStatus | 'error';
+  kind: 'info' | 'warn' | 'error';
+  message: string;
+}
+
 export interface HassConnection {
   subscribeMessage<T>(
     callback: (msg: T) => void,

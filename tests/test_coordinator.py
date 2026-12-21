@@ -322,7 +322,9 @@ async def test_play_next_sends_pos_shift_zero_and_seek_calls_ma(hass: Any) -> No
         await coordinator.async_stop()
 
 
-async def test_snapshot_exposes_buffer_indices_and_clamps_cue_seek(hass: Any) -> None:
+async def test_snapshot_exposes_buffer_indices_and_closes_previews_before_flow_transition(hass: Any) -> None:
+    from custom_components.ma_dj.const import DATA_PREVIEW_VIEW
+
     items = [
         _sample_track_item("q0", 0, "spotify://track/t0", "Track 0", duration=200.0),
         _sample_track_item("q1", 1, "spotify://track/t1", "Track 1", duration=180.0),
@@ -345,6 +347,21 @@ async def test_snapshot_exposes_buffer_indices_and_clamps_cue_seek(hass: Any) ->
         ],
         queue_items={"living": items},
     )
+    order: list[str] = []
+    orig_send = fake.send_command
+
+    async def _recording_send(command: str, **kwargs: Any) -> Any:
+        if command == "player_queues/flow_transition":
+            order.append("flow_transition")
+        return await orig_send(command, **kwargs)
+
+    fake.send_command = _recording_send  # type: ignore[method-assign]
+
+    class _SpyPreviewView:
+        async def async_close_active_previews(self) -> None:
+            order.append("close_previews")
+
+    hass.data[DATA_PREVIEW_VIEW] = _SpyPreviewView()
     coordinator = MaDjCoordinator(
         hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
     )
@@ -355,15 +372,23 @@ async def test_snapshot_exposes_buffer_indices_and_clamps_cue_seek(hass: Any) ->
         assert snap["index_in_buffer"] == 1
         assert snap["last_locked_index"] == 0
 
-        await coordinator.async_trigger_transition(
-            queue_id="living", queue_item_id="q1", seek_position=179.0
+        res = await coordinator.async_trigger_transition(
+            queue_id="living",
+            source_item_id="q0",
+            queue_item_id="q1",
+            seek_position=48.2,
         )
-        play_calls = [c[1] for c in fake.commands if c[0] == "player_queues/play_index"]
-        assert play_calls[-1] == {
-            "queue_id": "living",
-            "index": "q1",
-            "seek_position": 176,
-            "fade_in": False,
-        }
+        assert res == {"status": "accepted", "ok": True}
+        assert order == ["close_previews", "flow_transition"]
+        flow_calls = [c[1] for c in fake.commands if c[0] == "player_queues/flow_transition"]
+        assert flow_calls == [
+            {
+                "queue_id": "living",
+                "source_item_id": "q0",
+                "queue_item_id": "q1",
+                "seek_position": 48,
+            }
+        ]
+        assert [c for c in fake.commands if c[0] == "player_queues/play_index"] == []
     finally:
         await coordinator.async_stop()

@@ -711,6 +711,10 @@ export class MaDjDeckCue extends LitElement {
     this._stopSourceNode();
     if (this._audioEl) {
       this._audioEl.pause();
+      if (this._audioEl.hasAttribute('src') || this._audioEl.src) {
+        this._audioEl.removeAttribute('src');
+        this._audioEl.load();
+      }
     }
     this._previewLoading = false;
     this._previewPlaying = false;

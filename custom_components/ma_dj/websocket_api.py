@@ -245,6 +245,7 @@ async def ws_set_config(
         vol.Required("type"): WS_TRIGGER_TRANSITION,
         vol.Required("queue_id"): str,
         vol.Required("queue_item_id"): str,
+        vol.Optional("source_item_id"): vol.Any(None, str),
         vol.Optional("seek_position"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
         vol.Optional("entry_id"): str,
     }
@@ -255,22 +256,23 @@ async def ws_trigger_transition(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Trigger a manual flow skip onto Deck B's loaded queue item."""
+    """Request an explicit flow transition onto Deck B's loaded queue item."""
     coordinator = _get_coordinator(hass, msg.get("entry_id"))
     if coordinator is None:
         connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
         return
     try:
-        await coordinator.async_trigger_transition(
+        result = await coordinator.async_trigger_transition(
             queue_id=msg["queue_id"],
             queue_item_id=msg["queue_item_id"],
+            source_item_id=msg.get("source_item_id"),
             seek_position=msg.get("seek_position"),
         )
     except Exception as err:
-        _LOGGER.warning("Failed to trigger transition: %s", err)
+        _LOGGER.warning("Failed to trigger flow transition: %s", err)
         connection.send_error(msg["id"], "command_failed", str(err))
     else:
-        connection.send_result(msg["id"], {"ok": True})
+        connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(

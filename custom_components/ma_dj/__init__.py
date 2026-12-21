@@ -16,6 +16,7 @@ from .const import (
     CONF_MA_TOKEN,
     CONF_MA_URL,
     DATA_PANEL_REGISTERED,
+    DATA_PREVIEW_VIEW,
     DATA_STATIC_REGISTERED,
     DATA_VIEWS_REGISTERED,
     DATA_WS_REGISTERED,
@@ -78,8 +79,10 @@ def _register_http_views(hass: HomeAssistant) -> None:
     """Register authenticated HTTP proxy views once."""
     if hass.data.get(DATA_VIEWS_REGISTERED):
         return
-    hass.http.register_view(MaDjPreviewProxyView(hass))
+    preview_view = MaDjPreviewProxyView(hass)
+    hass.http.register_view(preview_view)
     hass.http.register_view(MaDjImageProxyView(hass))
+    hass.data[DATA_PREVIEW_VIEW] = preview_view
     hass.data[DATA_VIEWS_REGISTERED] = True
 
 
