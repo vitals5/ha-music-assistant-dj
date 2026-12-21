@@ -14,9 +14,14 @@ export class MaDjQueueBrowser extends LitElement {
     css`
       :host {
         display: block;
+        min-width: 0;
+        max-width: 100%;
       }
 
       .browser-card {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
         background: var(--dj-surface);
         border: 1px solid var(--dj-border);
         border-radius: 12px;

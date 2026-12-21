@@ -328,9 +328,44 @@ async def test_preview_proxy_caches_chunked_clip_for_range_seek(hass: Any) -> No
         )
 
     assert resp1.status == 200
+    assert resp1.body == b"0123456789"
+    assert resp1.headers["Content-Length"] == "10"
+    assert resp1.headers["Accept-Ranges"] == "bytes"
+    assert upstream.closed is True
     assert fetch_count == 1
     assert resp2.status == 206
     assert resp2.body == b"2345"
     assert resp2.headers["Content-Range"] == "bytes 2-5/10"
     assert resp2.headers["Content-Length"] == "4"
     assert resp2.headers["Accept-Ranges"] == "bytes"
+
+
+async def test_preview_proxy_first_request_with_range_on_chunked_clip_returns_206(hass: Any) -> None:
+    hass.data[DOMAIN] = {"e1": _fake_coordinator()}
+    view = MaDjPreviewProxyView(hass)
+
+    upstream = _FakeUpstreamResponse(
+        chunks=[b"01234", b"56789"],
+        status=200,
+        headers={"Content-Type": "audio/aac"},
+    )
+
+    class _FakeSession:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _FakeUpstreamResponse:
+            return upstream
+
+    with patch("custom_components.ma_dj.preview_proxy.async_get_clientsession", return_value=_FakeSession()):
+        resp = await view.get(
+            make_mocked_request(
+                "GET",
+                "/api/ma_dj/preview?uri=spotify://track/t1",
+                headers={"Range": "bytes=0-4"},
+            )
+        )
+
+    assert resp.status == 206
+    assert resp.body == b"01234"
+    assert resp.headers["Content-Range"] == "bytes 0-4/10"
+    assert resp.headers["Content-Length"] == "5"
+    assert resp.headers["Accept-Ranges"] == "bytes"
+    assert upstream.closed is True

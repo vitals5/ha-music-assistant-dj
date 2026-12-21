@@ -320,3 +320,50 @@ async def test_play_next_sends_pos_shift_zero_and_seek_calls_ma(hass: Any) -> No
         assert seek_calls[-1] == {"queue_id": "living", "position": 63}
     finally:
         await coordinator.async_stop()
+
+
+async def test_snapshot_exposes_buffer_indices_and_clamps_cue_seek(hass: Any) -> None:
+    items = [
+        _sample_track_item("q0", 0, "spotify://track/t0", "Track 0", duration=200.0),
+        _sample_track_item("q1", 1, "spotify://track/t1", "Track 1", duration=180.0),
+    ]
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "state": "playing",
+                "current_index": 0,
+                "index_in_buffer": 1,
+                "last_locked_index": 0,
+                "current_item": items[0],
+                "next_item": items[1],
+            }
+        ],
+        queue_items={"living": items},
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        snap = coordinator.build_state_snapshot()
+        assert snap["current_index"] == 0
+        assert snap["index_in_buffer"] == 1
+        assert snap["last_locked_index"] == 0
+
+        await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="q1", seek_position=179.0
+        )
+        play_calls = [c[1] for c in fake.commands if c[0] == "player_queues/play_index"]
+        assert play_calls[-1] == {
+            "queue_id": "living",
+            "index": "q1",
+            "seek_position": 176,
+            "fade_in": False,
+        }
+    finally:
+        await coordinator.async_stop()

@@ -923,12 +923,16 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 deck_b_default = upcoming_items[0]
 
         last_locked_index = _get_field(queue, "last_locked_index") if queue is not None else None
+        index_in_buffer = _get_field(queue, "index_in_buffer") if queue is not None else None
+        current_index_top = _get_field(queue, "current_index") if queue is not None else None
         return {
             "connected": self._connected,
             "reconnecting": self._reconnecting,
             "reconnect_attempt": self._reconnect_attempt,
             "last_error": self._last_error,
             "selected_queue_id": self._selected_queue_id,
+            "current_index": current_index_top if isinstance(current_index_top, int) else None,
+            "index_in_buffer": index_in_buffer if isinstance(index_in_buffer, int) else None,
             "last_locked_index": last_locked_index if isinstance(last_locked_index, int) else None,
             "players": players,
             "config": config,
@@ -975,6 +979,29 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         client = self._require_client()
         int_seek = max(0, round(float(seek_position))) if seek_position is not None else 0
+        if int_seek > 0:
+            # Clamp cue points to at least 4s before track end so MA's
+            # `seek_position >= details.duration - MIN_CROSSFADE_DURATION` check never fails.
+            target_item: Any = None
+            for item in self._queue_items.get(queue_id, []):
+                if str(_get_field(item, "queue_item_id")) == str(queue_item_id):
+                    target_item = item
+                    break
+            if target_item is None:
+                queue = self._queues.get(queue_id)
+                next_item = _get_field(queue, "next_item")
+                if next_item is not None and str(_get_field(next_item, "queue_item_id")) == str(queue_item_id):
+                    target_item = next_item
+            if target_item is not None:
+                media_item = _get_field(target_item, "media_item")
+                streamdetails = _get_field(target_item, "streamdetails")
+                duration = _float_or_none(
+                    _get_field(target_item, "duration")
+                    or _get_field(media_item, "duration")
+                    or _get_field(streamdetails, "duration")
+                )
+                if duration is not None and duration > 5:
+                    int_seek = min(int_seek, max(0, int(duration) - 4))
         await client.send_command(
             "player_queues/play_index",
             queue_id=queue_id,

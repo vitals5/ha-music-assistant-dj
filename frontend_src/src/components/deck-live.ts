@@ -19,13 +19,17 @@ export class MaDjDeckLive extends LitElement {
       :host {
         display: block;
         min-height: 0;
+        min-width: 0;
+        max-width: 100%;
       }
 
       .deck-top {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
+        min-width: 0;
       }
 
       .deck-label {
@@ -55,17 +59,24 @@ export class MaDjDeckLive extends LitElement {
         font-size: 18px;
         font-weight: 800;
         line-height: 1.2;
-        white-space: nowrap;
+        white-space: normal;
         overflow: hidden;
-        text-overflow: ellipsis;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
       }
 
       .track-artist {
         font-size: 13px;
         color: var(--dj-text-muted);
-        white-space: nowrap;
+        white-space: normal;
         overflow: hidden;
-        text-overflow: ellipsis;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
       }
 
       .badges-row {
@@ -101,9 +112,11 @@ export class MaDjDeckLive extends LitElement {
 
       .time-display {
         display: flex;
+        flex-wrap: wrap;
         align-items: flex-end;
         justify-content: space-between;
         gap: 12px;
+        min-width: 0;
         background: var(--dj-surface-elevated);
         border: 1px solid var(--dj-border);
         border-radius: 10px;
@@ -223,10 +236,22 @@ export class MaDjDeckLive extends LitElement {
 
       .phase-legend {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
+        gap: 6px;
         font-family: var(--dj-mono);
         font-size: 10px;
         color: var(--dj-text-muted);
+      }
+
+      @media (max-width: 480px) {
+        .remaining {
+          font-size: 32px;
+        }
+
+        .elapsed-val {
+          font-size: 14px;
+        }
       }
 
       .status-pills {

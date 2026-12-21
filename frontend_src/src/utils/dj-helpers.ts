@@ -1,4 +1,10 @@
-import type { BpmCompatibility, MaDjDeckA, MaDjQueueItem, MaDjState } from '../types';
+import type {
+  ActiveTransitionState,
+  BpmCompatibility,
+  MaDjDeckA,
+  MaDjQueueItem,
+  MaDjState,
+} from '../types';
 
 export const MIN_CROSSFADE_SECONDS = 3;
 export const MAX_CROSSFADE_SECONDS = 15;
@@ -49,11 +55,67 @@ export function adjustCuePosition(
   duration: number | null | undefined,
 ): number {
   const maxCue =
-    duration !== null && duration !== undefined && Number.isFinite(duration) && duration > 1
-      ? duration - 1
-      : Math.max(0, currentCue + Math.max(0, delta));
+    duration !== null && duration !== undefined && Number.isFinite(duration) && duration > 5
+      ? duration - 4
+      : duration !== null && duration !== undefined && Number.isFinite(duration) && duration > 1
+        ? duration - 1
+        : Math.max(0, currentCue + Math.max(0, delta));
   const next = Math.max(0, Math.min(maxCue, currentCue + delta));
   return Math.round(next * 10) / 10;
+}
+
+export function computeWaveformFromSamples(samples: ArrayLike<number>, bins = 48): number[] {
+  const len = samples.length;
+  if (len === 0 || bins <= 0) return [];
+  const countBins = Math.min(bins, len);
+  const rmsValues: number[] = [];
+  let maxRms = 0;
+  for (let i = 0; i < countBins; i += 1) {
+    const start = Math.floor((i * len) / countBins);
+    const end = Math.max(start + 1, Math.floor(((i + 1) * len) / countBins));
+    let sumSq = 0;
+    let count = 0;
+    for (let j = start; j < end && j < len; j += 1) {
+      const sample = samples[j];
+      sumSq += sample * sample;
+      count += 1;
+    }
+    const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+    rmsValues.push(rms);
+    if (rms > maxRms) {
+      maxRms = rms;
+    }
+  }
+  return rmsValues.map((rms) => {
+    if (maxRms <= 0) return 0.06;
+    const normalized = Math.max(0.06, Math.min(1, rms / maxRms));
+    return Math.round(normalized * 1000) / 1000;
+  });
+}
+
+export function areSameAlbum(
+  a?: { album?: string | null } | null,
+  b?: { album?: string | null } | null,
+): boolean {
+  const albumA = a?.album?.trim().toLowerCase() ?? '';
+  const albumB = b?.album?.trim().toLowerCase() ?? '';
+  return albumA.length > 0 && albumA === albumB;
+}
+
+export function computeTransitionCountdown(
+  transition: ActiveTransitionState | null,
+  nowMs: number,
+): { active: boolean; remainingSec: number; progressPct: number } {
+  if (!transition || !Number.isFinite(transition.durationSec) || transition.durationSec <= 0) {
+    return { active: false, remainingSec: 0, progressPct: 0 };
+  }
+  const elapsedSec = Math.max(0, (nowMs - transition.startedAtMs) / 1000);
+  const remainingSec = Math.max(0, transition.durationSec - elapsedSec);
+  return {
+    active: remainingSec > 0,
+    remainingSec,
+    progressPct: Math.min(100, (elapsedSec / transition.durationSec) * 100),
+  };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import type {
+  ActiveTransitionState,
   HomeAssistant,
   MaDjConfig,
   MaDjPlaylist,
@@ -9,6 +10,7 @@ import type {
   MaDjState,
 } from './types';
 import {
+  areSameAlbum,
   clampCrossfadeDuration,
   computeBpmCompatibility,
   encodeBase64Url,
@@ -64,6 +66,7 @@ export class MaDjPanel extends LitElement {
   @state() private _searchResults: MaDjSearchTrack[] = [];
   @state() private _playlists: MaDjPlaylist[] = [];
   @state() private _loadingSearch = false;
+  @state() private _activeTransition: ActiveTransitionState | null = null;
 
   @query('ma-dj-deck-cue') private _deckCue?: MaDjDeckCue;
 
@@ -75,7 +78,14 @@ export class MaDjPanel extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this._tickInterval = window.setInterval(() => {
-      this._nowMs = Date.now();
+      const now = Date.now();
+      this._nowMs = now;
+      if (
+        this._activeTransition &&
+        now > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1000 + 2500
+      ) {
+        this._activeTransition = null;
+      }
     }, 250);
     void this._ensureSubscribed();
   }
@@ -280,8 +290,19 @@ export class MaDjPanel extends LitElement {
     if (!queueId || !this.hass?.callWS) return;
     this._manualDeckBId = null;
     this._cuePosition = null;
+    this._activeTransition = null;
     this._deckCue?.stopPreview();
     await this.hass.callWS({ type: 'ma_dj/select_player', queue_id: queueId });
+  }
+
+  private async _onEnableQueueCrossfade(): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    try {
+      await this.hass.callWS({ type: 'ma_dj/set_crossfade', queue_id: queueId, enabled: true });
+    } catch (err) {
+      this._wsError = `Queue-Crossfade konnte nicht aktiviert werden: ${String(err)}`;
+    }
   }
 
   private async _onTriggerTransition(): Promise<void> {
@@ -291,6 +312,18 @@ export class MaDjPanel extends LitElement {
 
     // Immediately silence Deck B browser preview before transitioning speakers
     this._deckCue?.stopPreview();
+
+    const cfg = this._state?.config ?? DEFAULT_CONFIG;
+    const effectiveDuration =
+      !cfg.dj_adaptive_transitions && cfg.dj_transition_preset === 'quick_cut'
+        ? 2
+        : cfg.crossfade_duration;
+    this._activeTransition = {
+      targetQueueItemId: deckB.queue_item_id,
+      targetTitle: deckB.title,
+      startedAtMs: Date.now(),
+      durationSec: effectiveDuration,
+    };
 
     const payload: Record<string, unknown> = {
       type: 'ma_dj/trigger_transition',
@@ -306,6 +339,7 @@ export class MaDjPanel extends LitElement {
       this._manualDeckBId = null;
       this._cuePosition = null;
     } catch (err) {
+      this._activeTransition = null;
       this._wsError = `Übergang fehlgeschlagen: ${String(err)}`;
     }
   }
@@ -469,6 +503,15 @@ export class MaDjPanel extends LitElement {
       }
     }
     const disconnected = st !== null && !st.connected;
+    const deckBAlreadyBuffered = Boolean(
+      st?.index_in_buffer !== null &&
+        st?.index_in_buffer !== undefined &&
+        deckB?.index !== null &&
+        deckB?.index !== undefined &&
+        deckB.index <= st.index_in_buffer &&
+        deckB.queue_item_id !== deckA?.queue_item_id,
+    );
+    const sameAlbum = areSameAlbum(deckA, deckB);
 
     return html`
       <div class="panel-shell">
@@ -569,8 +612,14 @@ export class MaDjPanel extends LitElement {
             .canTransition=${Boolean(st?.connected && st?.selected_queue_id && deckB)}
             .cuePosition=${this._cuePosition}
             .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm)}
+            .activeTransition=${this._activeTransition}
+            .nowMs=${this._nowMs}
+            .deckA=${deckA}
+            .deckBAlreadyBuffered=${deckBAlreadyBuffered}
+            .sameAlbum=${sameAlbum}
             @config-change=${(ev: CustomEvent<Partial<MaDjConfig>>) => this._onConfigChange(ev.detail)}
             @trigger-transition=${this._onTriggerTransition}
+            @enable-queue-crossfade=${this._onEnableQueueCrossfade}
             @volume-change=${this._onVolumeChange}
           ></ma-dj-mixer-center>
 
@@ -581,6 +630,7 @@ export class MaDjPanel extends LitElement {
             .previewUrl=${activePreviewUrl}
             .waveform=${this._waveformForUri === deckB?.uri ? this._waveform : null}
             .cuePosition=${this._cuePosition}
+            .alreadyBuffered=${deckBAlreadyBuffered}
             @request-preview=${this._onRequestPreview}
             @cue-change=${(ev: CustomEvent<number | null>) => {
               this._cuePosition = ev.detail;

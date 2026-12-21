@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   adjustCuePosition,
+  areSameAlbum,
   clampCrossfadeDuration,
   computeBpmCompatibility,
   computeLiveElapsed,
+  computeTransitionCountdown,
+  computeWaveformFromSamples,
   encodeBase64Url,
   formatBpm,
   formatCuePoint,
@@ -57,8 +60,49 @@ describe('time and cue formatting', () => {
     expect(adjustCuePosition(0.5, -1, 180)).toBe(0);
     expect(adjustCuePosition(10, -0.2, 180)).toBe(9.8);
     expect(adjustCuePosition(10, 0.2, 180)).toBe(10.2);
-    expect(adjustCuePosition(178.5, 1, 180)).toBe(179);
-    expect(adjustCuePosition(179, 1, 180)).toBe(179);
+    expect(adjustCuePosition(175.5, 1, 180)).toBe(176);
+    expect(adjustCuePosition(176, 1, 180)).toBe(176);
+    expect(adjustCuePosition(2.5, 2, 4)).toBe(3);
+  });
+
+  it('computes normalized RMS waveform bins from decoded PCM samples', () => {
+    expect(computeWaveformFromSamples([], 48)).toEqual([]);
+    const silent = computeWaveformFromSamples(new Float32Array([0, 0, 0, 0]), 2);
+    expect(silent).toEqual([0.06, 0.06]);
+
+    const wave = computeWaveformFromSamples(new Float32Array([0, 0, 1, 1, 0.5, 0.5]), 3);
+    expect(wave).toEqual([0.06, 1, 0.5]);
+  });
+
+  it('detects matching album names case-insensitively', () => {
+    expect(areSameAlbum({ album: 'Club Hits' }, { album: '  club hits ' })).toBe(true);
+    expect(areSameAlbum({ album: 'Album A' }, { album: 'Album B' })).toBe(false);
+    expect(areSameAlbum({ album: null }, { album: null })).toBe(false);
+    expect(areSameAlbum({ album: '' }, { album: '' })).toBe(false);
+  });
+
+  it('computes transition countdown progress and expiry', () => {
+    const tr = {
+      targetQueueItemId: 'q2',
+      targetTitle: 'Next Track',
+      startedAtMs: 1000,
+      durationSec: 10,
+    };
+    expect(computeTransitionCountdown(null, 5000)).toEqual({
+      active: false,
+      remainingSec: 0,
+      progressPct: 0,
+    });
+    expect(computeTransitionCountdown(tr, 3500)).toEqual({
+      active: true,
+      remainingSec: 7.5,
+      progressPct: 25,
+    });
+    expect(computeTransitionCountdown(tr, 12000)).toEqual({
+      active: false,
+      remainingSec: 0,
+      progressPct: 100,
+    });
   });
 
   it('clamps crossfade duration between 3 and 15 seconds', () => {

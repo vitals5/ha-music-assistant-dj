@@ -89,11 +89,21 @@ export interface MaDjState {
   reconnect_attempt: number;
   last_error: string | null;
   selected_queue_id: string | null;
+  current_index?: number | null;
+  index_in_buffer?: number | null;
+  last_locked_index?: number | null;
   players: MaDjPlayer[];
   config: MaDjConfig;
   deck_a: MaDjDeckA | null;
   deck_b_default: MaDjQueueItem | null;
   queue_items: MaDjQueueItem[];
+}
+
+export interface ActiveTransitionState {
+  targetQueueItemId: string;
+  targetTitle: string;
+  startedAtMs: number;
+  durationSec: number;
 }
 
 export interface HassConnection {

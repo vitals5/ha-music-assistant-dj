@@ -1,14 +1,20 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type {
+  ActiveTransitionState,
   BpmCompatibility,
   DjIntroSkipMode,
   DjOutroTrimMode,
   DjTransitionPreset,
   MaDjConfig,
+  MaDjDeckA,
   MaDjPlayer,
 } from '../types';
-import { formatCuePoint } from '../utils/dj-helpers';
+import {
+  computeLiveElapsed,
+  computeTransitionCountdown,
+  formatCuePoint,
+} from '../utils/dj-helpers';
 import { traktorThemeStyles } from '../styles/traktor-theme';
 
 const PRESET_PADS: Array<{ id: DjTransitionPreset; label: string; hint: string }> = [
@@ -40,6 +46,8 @@ export class MaDjMixerCenter extends LitElement {
       :host {
         display: block;
         min-height: 0;
+        min-width: 0;
+        max-width: 100%;
       }
 
       .mixer-inner {
@@ -129,9 +137,111 @@ export class MaDjMixerCenter extends LitElement {
         color: var(--dj-text-muted);
       }
 
+      .transition-status {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 9px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface-elevated);
+      }
+
+      .transition-status.active {
+        border-color: var(--dj-green);
+        background: var(--dj-green-dim);
+        animation: pulse-buffer 1.1s ease-in-out infinite;
+      }
+
+      .transition-status.armed {
+        border-color: var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+      }
+
+      .transition-status.crossfading {
+        border-color: var(--dj-deck-b);
+        background: var(--dj-deck-b-dim);
+      }
+
+      .ts-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-family: var(--dj-mono);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+      }
+
+      .ts-countdown {
+        font-size: 14px;
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .ts-target {
+        font-size: 11px;
+        color: var(--dj-text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .ts-bar {
+        width: 100%;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+
+      .ts-bar-fill {
+        height: 100%;
+        background: var(--dj-green);
+        transition: width 220ms linear;
+      }
+
+      .transition-status.crossfading .ts-bar-fill {
+        background: var(--dj-deck-b);
+      }
+
+      .diag-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .diag-chip {
+        width: 100%;
+        text-align: left;
+        padding: 6px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--dj-yellow);
+        background: var(--dj-yellow-dim);
+        color: var(--dj-yellow);
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.3;
+      }
+
+      button.diag-chip {
+        cursor: pointer;
+      }
+
+      button.diag-chip:hover {
+        filter: brightness(1.08);
+      }
+
+      .diag-chip.info {
+        border-color: var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+        color: var(--dj-deck-a);
+      }
+
       .presets-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 6px;
       }
 
@@ -186,7 +296,7 @@ export class MaDjMixerCenter extends LitElement {
 
       .smart-toggles {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 6px;
       }
 
@@ -209,7 +319,7 @@ export class MaDjMixerCenter extends LitElement {
 
       .selects-row {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 6px;
       }
 
@@ -217,6 +327,8 @@ export class MaDjMixerCenter extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 3px;
+        min-width: 0;
+        width: 100%;
       }
 
       .mini-field label {
@@ -228,6 +340,8 @@ export class MaDjMixerCenter extends LitElement {
       }
 
       .mini-field select {
+        width: 100%;
+        min-width: 0;
         background: var(--dj-surface-elevated);
         border: 1px solid var(--dj-border-strong);
         border-radius: 6px;
@@ -307,6 +421,11 @@ export class MaDjMixerCenter extends LitElement {
   @property({ type: Boolean }) canTransition = false;
   @property({ type: Number }) cuePosition: number | null = null;
   @property({ type: Object }) bpmCompat: BpmCompatibility | null = null;
+  @property({ type: Object }) activeTransition: ActiveTransitionState | null = null;
+  @property({ type: Number }) nowMs = Date.now();
+  @property({ type: Object }) deckA: MaDjDeckA | null = null;
+  @property({ type: Boolean }) deckBAlreadyBuffered = false;
+  @property({ type: Boolean }) sameAlbum = false;
 
   @state() private _buffering = false;
   private _debounceTimer: number | null = null;
@@ -367,6 +486,29 @@ export class MaDjMixerCenter extends LitElement {
     const autoPreset = adaptive ? this.bpmCompat?.recommendedPreset ?? null : null;
     const fallbackPresetLabel =
       PRESET_PADS.find((p) => p.id === cfg.dj_transition_preset)?.label ?? cfg.dj_transition_preset;
+    const manualCd = computeTransitionCountdown(this.activeTransition, this.nowMs);
+    const deckARemaining =
+      this.deckA &&
+      this.deckA.state === 'playing' &&
+      this.deckA.flow_active &&
+      this.player?.crossfade_enabled &&
+      this.deckA.duration &&
+      this.deckA.duration > 0
+        ? Math.max(0, this.deckA.duration - computeLiveElapsed(this.deckA, this.nowMs))
+        : null;
+    const autoCfArmed =
+      !manualCd.active &&
+      deckARemaining !== null &&
+      deckARemaining > cfg.crossfade_duration &&
+      deckARemaining <= cfg.crossfade_duration + 15;
+    const autoCfRunning =
+      !manualCd.active &&
+      deckARemaining !== null &&
+      deckARemaining > 0 &&
+      deckARemaining <= cfg.crossfade_duration;
+    const showSkipCfWarn = cfg.dj_mode_enabled && !cfg.crossfade_on_skip;
+    const showQueueCfWarn = Boolean(this.player && !this.player.crossfade_enabled);
+    const showBufferedHint = this.deckBAlreadyBuffered && this.cuePosition === null;
 
     return html`
       <section class="deck-card mixer">
@@ -385,6 +527,97 @@ export class MaDjMixerCenter extends LitElement {
                   : 'Auto Intro-Skip'}
             </span>
           </button>
+
+          ${manualCd.active && this.activeTransition
+            ? html`
+                <div class="transition-status active" role="status">
+                  <div class="ts-top">
+                    <span>⚡ ÜBERGANG GESTARTET</span>
+                    <span class="ts-countdown">~${Math.ceil(manualCd.remainingSec)}s</span>
+                  </div>
+                  <div class="ts-target" title=${this.activeTransition.targetTitle}>
+                    → ${this.activeTransition.targetTitle}
+                  </div>
+                  <div class="ts-bar">
+                    <div class="ts-bar-fill" style="width: ${manualCd.progressPct.toFixed(1)}%"></div>
+                  </div>
+                </div>
+              `
+            : autoCfRunning && deckARemaining !== null
+              ? html`
+                  <div class="transition-status crossfading" role="status">
+                    <div class="ts-top">
+                      <span>🌊 CROSSFADE LÄUFT</span>
+                      <span class="ts-countdown">NOCH ${Math.ceil(deckARemaining)}s</span>
+                    </div>
+                    <div class="ts-bar">
+                      <div
+                        class="ts-bar-fill"
+                        style="width: ${Math.min(
+                          100,
+                          ((cfg.crossfade_duration - deckARemaining) / Math.max(1, cfg.crossfade_duration)) * 100,
+                        ).toFixed(1)}%"
+                      ></div>
+                    </div>
+                  </div>
+                `
+              : autoCfArmed && deckARemaining !== null
+                ? html`
+                    <div class="transition-status armed" role="status">
+                      <div class="ts-top">
+                        <span>⏱ AUTO-CROSSFADE IN</span>
+                        <span class="ts-countdown">${Math.ceil(deckARemaining - cfg.crossfade_duration)}s</span>
+                      </div>
+                    </div>
+                  `
+                : ''}
+
+          ${showSkipCfWarn || showQueueCfWarn || showBufferedHint || this.sameAlbum
+            ? html`
+                <div class="diag-list">
+                  ${showSkipCfWarn
+                    ? html`
+                        <button
+                          class="diag-chip"
+                          @click=${() => this._emitConfig({ crossfade_on_skip: true })}
+                        >
+                          ⚠ Skip-Crossfade: AUS – aktivieren
+                        </button>
+                      `
+                    : ''}
+                  ${showQueueCfWarn
+                    ? html`
+                        <button
+                          class="diag-chip"
+                          @click=${() =>
+                            this.dispatchEvent(
+                              new CustomEvent('enable-queue-crossfade', {
+                                bubbles: true,
+                                composed: true,
+                              }),
+                            )}
+                        >
+                          ⚠ Queue-Crossfade: AUS – aktivieren
+                        </button>
+                      `
+                    : ''}
+                  ${showBufferedHint
+                    ? html`
+                        <div class="diag-chip info">
+                          ✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits – erneutes Drücken startet Stream hart neu)
+                        </div>
+                      `
+                    : ''}
+                  ${this.sameAlbum
+                    ? html`
+                        <div class="diag-chip">
+                          ⚠ Gleiches Album wie Deck A – MA-Einstellung „Gleiches Album crossfaden“ prüfen
+                        </div>
+                      `
+                    : ''}
+                </div>
+              `
+            : ''}
 
           <div class="section-header">
             <span class="section-label">Transition Preset</span>
@@ -406,7 +639,7 @@ export class MaDjMixerCenter extends LitElement {
                   class="preset-pad ${isManualActive ? 'active' : ''} ${isAutoActive ? 'auto-active' : ''}"
                   ?disabled=${adaptive}
                   title=${adaptive
-                    ? 'Deaktiviert solange Adaptive BPM aktiv ist (MA wählt automatisch nach BPM)'
+                    ? 'Deaktiviert solange Adaptive Crossfade aktiv ist (MA wählt automatisch nach BPM)'
                     : `${pad.label} – ${pad.hint}`}
                   @click=${() => this._emitConfig({ dj_transition_preset: pad.id })}
                 >
@@ -424,7 +657,7 @@ export class MaDjMixerCenter extends LitElement {
               @click=${() =>
                 this._emitConfig({ dj_adaptive_transitions: !cfg.dj_adaptive_transitions })}
             >
-              Adaptive BPM
+              Adaptive Crossfade
             </button>
             <button
               class="toggle-chip ${cfg.dj_bpm_sync ? 'active' : ''}"
@@ -435,7 +668,7 @@ export class MaDjMixerCenter extends LitElement {
             </button>
           </div>
           <div class="adaptive-hint">
-            Adaptive: ≤12% Bass-Swap · ≤20% Echo-Out · &gt;20% Quick-Cut · Sync: ±6%
+            Adaptive Crossfade: ≤12% Bass-Swap · ≤20% Echo-Out · &gt;20% Quick-Cut · BPM Sync: ±6%
           </div>
 
           <div class="selects-row">

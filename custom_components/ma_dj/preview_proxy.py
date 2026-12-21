@@ -265,7 +265,39 @@ class MaDjPreviewProxyView(HomeAssistantView):
                 upstream_resp.status == 200
                 and upstream_resp.headers.get("Content-Length") is None
             )
-            buffered = bytearray() if should_cache else None
+            if should_cache:
+                # Buffer small chunked MA preview clips (30s ADTS AAC, typically < 1 MB)
+                # before responding so even the very first request carries Content-Length,
+                # Accept-Ranges: bytes, and 206 support, while closing MA's stream immediately.
+                buffered = bytearray()
+                overflow_chunk: bytes | None = None
+                async for chunk in upstream_resp.content.iter_chunked(PREVIEW_CHUNK_SIZE):
+                    if not chunk:
+                        continue
+                    if len(buffered) + len(chunk) <= _PREVIEW_CACHE_MAX_BYTES:
+                        buffered.extend(chunk)
+                    else:
+                        overflow_chunk = chunk
+                        break
+
+                if overflow_chunk is None:
+                    data = bytes(buffered)
+                    if data:
+                        self._store_cached_clip(cache_key, data, content_type)
+                    upstream_resp.close()
+                    upstream_resp = None
+                    return self._serve_from_cache(request, data, content_type)
+
+                resp = web.StreamResponse(status=200, headers=out_headers)
+                await resp.prepare(request)
+                if buffered:
+                    await resp.write(bytes(buffered))
+                await resp.write(overflow_chunk)
+                async for chunk in upstream_resp.content.iter_chunked(PREVIEW_CHUNK_SIZE):
+                    if chunk:
+                        await resp.write(chunk)
+                await resp.write_eof()
+                return resp
 
             status_code = 206 if upstream_resp.status == 206 else 200
             resp = web.StreamResponse(status=status_code, headers=out_headers)
@@ -274,16 +306,9 @@ class MaDjPreviewProxyView(HomeAssistantView):
             async for chunk in upstream_resp.content.iter_chunked(PREVIEW_CHUNK_SIZE):
                 if not chunk:
                     continue
-                if buffered is not None:
-                    if len(buffered) + len(chunk) <= _PREVIEW_CACHE_MAX_BYTES:
-                        buffered.extend(chunk)
-                    else:
-                        buffered = None
                 await resp.write(chunk)
 
             await resp.write_eof()
-            if buffered:
-                self._store_cached_clip(cache_key, bytes(buffered), content_type)
             return resp
         except (ConnectionResetError, ClientConnectionResetError, BrokenPipeError):
             _LOGGER.debug("Preview client disconnected early for %s", uri)

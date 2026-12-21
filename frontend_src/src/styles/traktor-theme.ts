@@ -30,6 +30,8 @@ export const traktorThemeStyles = css`
     font-family: var(--dj-sans);
     min-height: 100vh;
     width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   *,
@@ -51,8 +53,11 @@ export const traktorThemeStyles = css`
     gap: 12px;
     padding: 12px;
     min-height: 100vh;
+    width: 100%;
+    min-width: 0;
     max-width: 1680px;
     margin: 0 auto;
+    overflow-x: clip;
   }
 
   /* Top Bar */
@@ -62,6 +67,8 @@ export const traktorThemeStyles = css`
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    max-width: 100%;
+    min-width: 0;
     background: var(--dj-surface);
     border: 1px solid var(--dj-border);
     border-radius: 10px;
@@ -101,11 +108,13 @@ export const traktorThemeStyles = css`
     align-items: center;
     gap: 8px;
     flex: 1 1 220px;
-    max-width: 380px;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .player-selector select {
     width: 100%;
+    min-width: 0;
     background: var(--dj-surface-elevated);
     border: 1px solid var(--dj-border-strong);
     border-radius: 8px;
@@ -251,11 +260,18 @@ export const traktorThemeStyles = css`
     grid-template-columns: minmax(0, 1fr) 270px minmax(0, 1fr);
     gap: 12px;
     align-items: stretch;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .decks-grid > * {
+    min-width: 0;
+    max-width: 100%;
   }
 
   @media (max-width: 1040px) {
     .decks-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
@@ -268,7 +284,10 @@ export const traktorThemeStyles = css`
     display: flex;
     flex-direction: column;
     gap: 12px;
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
+    overflow: hidden;
   }
 
   .deck-card.deck-a {
