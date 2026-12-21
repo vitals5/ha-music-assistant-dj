@@ -33,6 +33,7 @@ from .const import (
     TRANSPORT_COMMANDS,
     WS_GET_WAVEFORM,
     WS_QUEUE_ACTION,
+    WS_SEEK,
     WS_SELECT_PLAYER,
     WS_SET_CONFIG,
     WS_SET_CROSSFADE,
@@ -169,6 +170,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_select_player)
     websocket_api.async_register_command(hass, ws_set_crossfade)
     websocket_api.async_register_command(hass, ws_transport)
+    websocket_api.async_register_command(hass, ws_seek)
     websocket_api.async_register_command(hass, ws_get_waveform)
 
 
@@ -417,6 +419,33 @@ async def ws_transport(
         return
     try:
         await coordinator.async_transport(msg["queue_id"], msg["command"])
+    except Exception as err:
+        connection.send_error(msg["id"], "command_failed", str(err))
+    else:
+        connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SEEK,
+        vol.Required("queue_id"): str,
+        vol.Required("position"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_seek(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Seek Deck A to the specified position in seconds."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    try:
+        await coordinator.async_seek(msg["queue_id"], msg["position"])
     except Exception as err:
         connection.send_error(msg["id"], "command_failed", str(err))
     else:

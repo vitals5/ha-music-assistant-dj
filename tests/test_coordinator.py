@@ -7,7 +7,11 @@ import time
 from typing import Any
 from unittest.mock import patch
 
-from custom_components.ma_dj.coordinator import MaDjCoordinator, downsample_waveform
+from custom_components.ma_dj.coordinator import (
+    MaDjCoordinator,
+    _extract_provider_item_id,
+    downsample_waveform,
+)
 from tests.conftest import FakeMaClient
 
 
@@ -191,3 +195,128 @@ def test_downsample_waveform() -> None:
     samples = [0.0, 0.2, 0.9, 0.1, 0.4, 0.6]
     assert downsample_waveform(samples, bins=3) == [0.2, 0.9, 0.6]
     assert downsample_waveform([], bins=10) is None
+
+
+def test_extract_provider_prefers_concrete_over_library() -> None:
+    item = {
+        "queue_item_id": "q1",
+        "media_item": {
+            "uri": "library://track/42",
+            "provider": "library",
+            "item_id": "42",
+            "provider_mappings": [
+                {"provider_instance": "spotify--abc", "item_id": "sp123", "available": True},
+                {"provider_instance": "qobuz--xyz", "item_id": "qb999", "available": False},
+            ],
+        },
+    }
+    assert _extract_provider_item_id(item) == ("spotify--abc", "sp123")
+
+
+async def test_library_track_resolves_concrete_provider_for_preview_and_waveform(hass: Any) -> None:
+    fake = FakeMaClient()
+    orig_send = fake.send_command
+
+    async def _custom_send(command: str, **kwargs: Any) -> Any:
+        if command == "music/tracks/get" and kwargs.get("provider_instance_id_or_domain") == "library":
+            fake.commands.append((command, kwargs))
+            return {
+                "uri": "library://track/42",
+                "provider": "library",
+                "item_id": "42",
+                "provider_mappings": [
+                    {"provider_instance": "spotify--abc", "item_id": "sp123", "available": True}
+                ],
+                "audio_metadata": {"bpm": 128.0},
+            }
+        return await orig_send(command, **kwargs)
+
+    fake.send_command = _custom_send  # type: ignore[method-assign]
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        url, _headers = await coordinator.async_resolve_preview_url(
+            uri="library://track/42", provider="library", item_id="42"
+        )
+        assert url == "http://ma.local:8095/preview?token=tok123"
+        preview_calls = [c[1] for c in fake.commands if c[0] == "music/tracks/preview"]
+        assert preview_calls == [{"provider_instance_id_or_domain": "spotify--abc", "item_id": "sp123"}]
+
+        wf = await coordinator.async_get_waveform(
+            uri="library://track/42", provider="library", item_id="42"
+        )
+        assert wf == [0.2, 0.8, 0.4, 0.9]
+        wf_calls = [c[1] for c in fake.commands if c[0] == "audio_analysis/wave_form"]
+        assert wf_calls == [{"provider_instance_id_or_domain": "spotify--abc", "item_id": "sp123"}]
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_refresh_queue_items_fetches_metadata_around_current_index(hass: Any) -> None:
+    items = [
+        _sample_track_item(f"q{i}", i, f"spotify://track/t{i}", f"Track {i}", bpm=None)
+        for i in range(25)
+    ]
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "state": "playing",
+                "current_index": 18,
+                "current_item": items[18],
+                "next_item": items[19],
+            }
+        ],
+        queue_items={"living": items},
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        await asyncio.sleep(0.05)
+        fetched_ids = {c[1]["item_id"] for c in fake.commands if c[0] == "music/tracks/get"}
+        assert "t18" in fetched_ids
+        assert "t19" in fetched_ids
+        assert "t0" not in fetched_ids
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_play_next_sends_pos_shift_zero_and_seek_calls_ma(hass: Any) -> None:
+    items = [_sample_track_item(f"q{i}", i, f"spotify://track/t{i}", f"Track {i}") for i in range(5)]
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "state": "playing",
+                "current_index": 0,
+                "last_locked_index": 1,
+            }
+        ],
+        queue_items={"living": items},
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        await coordinator.async_queue_action("play_next", queue_id="living", queue_item_id="q4")
+        move_calls = [c[1] for c in fake.commands if c[0] == "player_queues/move_item"]
+        assert move_calls[-1] == {"queue_id": "living", "queue_item_id": "q4", "pos_shift": 0}
+
+        await coordinator.async_seek("living", 62.7)
+        seek_calls = [c[1] for c in fake.commands if c[0] == "player_queues/seek"]
+        assert seek_calls[-1] == {"queue_id": "living", "position": 63}
+    finally:
+        await coordinator.async_stop()

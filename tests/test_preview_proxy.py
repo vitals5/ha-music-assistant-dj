@@ -283,3 +283,54 @@ async def test_proxy_invalid_b64_returns_400(hass: Any) -> None:
         await MaDjImageProxyView(hass).get(make_mocked_request("GET", "/api/ma_dj/image?b64=!!!not-b64!!!"))
     with pytest.raises(web.HTTPBadRequest):
         await MaDjPreviewProxyView(hass).get(make_mocked_request("GET", "/api/ma_dj/preview?b64=!!!not-b64!!!"))
+
+
+async def test_preview_proxy_caches_chunked_clip_for_range_seek(hass: Any) -> None:
+    hass.data[DOMAIN] = {"e1": _fake_coordinator()}
+    view = MaDjPreviewProxyView(hass)
+
+    # First upstream response mimics MA's chunked AAC preview (no Content-Length)
+    upstream = _FakeUpstreamResponse(
+        chunks=[b"01234", b"56789"],
+        status=200,
+        headers={"Content-Type": "audio/aac"},
+    )
+    fetch_count = 0
+
+    class _FakeSession:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _FakeUpstreamResponse:
+            nonlocal fetch_count
+            fetch_count += 1
+            return upstream
+
+    async def _fake_prepare(self: Any, _req: Any) -> None:
+        self._prepared = True
+
+    async def _fake_write(self: Any, _data: bytes) -> None:
+        pass
+
+    async def _fake_eof(self: Any) -> None:
+        pass
+
+    with (
+        patch("custom_components.ma_dj.preview_proxy.async_get_clientsession", return_value=_FakeSession()),
+        patch.object(web.StreamResponse, "prepare", _fake_prepare),
+        patch.object(web.StreamResponse, "write", _fake_write),
+        patch.object(web.StreamResponse, "write_eof", _fake_eof),
+    ):
+        resp1 = await view.get(make_mocked_request("GET", "/api/ma_dj/preview?uri=spotify://track/t1"))
+        resp2 = await view.get(
+            make_mocked_request(
+                "GET",
+                "/api/ma_dj/preview?uri=spotify://track/t1",
+                headers={"Range": "bytes=2-5"},
+            )
+        )
+
+    assert resp1.status == 200
+    assert fetch_count == 1
+    assert resp2.status == 206
+    assert resp2.body == b"2345"
+    assert resp2.headers["Content-Range"] == "bytes 2-5/10"
+    assert resp2.headers["Content-Length"] == "4"
+    assert resp2.headers["Accept-Ranges"] == "bytes"

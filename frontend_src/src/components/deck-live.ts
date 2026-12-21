@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, query, state } from 'lit/decorators.js';
 import type { MaDjDeckA } from '../types';
 import {
   computeLiveElapsed,
@@ -160,11 +160,32 @@ export class MaDjDeckLive extends LitElement {
 
       .phase-bar {
         position: relative;
-        height: 22px;
+        height: 26px;
         border-radius: 6px;
         background: #0d121a;
         border: 1px solid var(--dj-border-strong);
         overflow: hidden;
+      }
+
+      .phase-bar.seekable {
+        cursor: pointer;
+        touch-action: none;
+        user-select: none;
+      }
+
+      .seek-preview-label {
+        position: absolute;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 1px 5px;
+        border-radius: 3px;
+        background: rgba(8, 10, 14, 0.9);
+        border: 1px solid var(--dj-deck-a);
+        color: var(--dj-deck-a);
+        font-family: var(--dj-mono);
+        font-size: 10px;
+        font-weight: 800;
+        pointer-events: none;
       }
 
       .progress-fill {
@@ -248,8 +269,51 @@ export class MaDjDeckLive extends LitElement {
   @property({ type: Number }) crossfadeDuration = 8;
   @property({ type: Number }) nowMs = Date.now();
 
+  @state() private _seekDragging = false;
+  @state() private _seekPreviewSec: number | null = null;
+
+  @query('.phase-bar') private _phaseBarEl?: HTMLDivElement;
+
   private _onPlayPause(): void {
     this.dispatchEvent(new CustomEvent('transport', { detail: 'play_pause', bubbles: true, composed: true }));
+  }
+
+  private _calcSeekPosition(clientX: number): number | null {
+    const duration = this.deck?.duration;
+    if (!this.deck?.is_seekable || !duration || duration <= 0 || !this._phaseBarEl) {
+      return null;
+    }
+    const rect = this._phaseBarEl.getBoundingClientRect();
+    if (rect.width <= 0) return null;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return Math.round(ratio * duration);
+  }
+
+  private _onSeekPointerDown(ev: PointerEvent): void {
+    if (!this.deck?.is_seekable) return;
+    const target = this._calcSeekPosition(ev.clientX);
+    if (target === null) return;
+    this._seekDragging = true;
+    this._seekPreviewSec = target;
+    (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+  }
+
+  private _onSeekPointerMove(ev: PointerEvent): void {
+    if (!this._seekDragging) return;
+    const target = this._calcSeekPosition(ev.clientX);
+    if (target !== null) {
+      this._seekPreviewSec = target;
+    }
+  }
+
+  private _onSeekPointerUp(ev: PointerEvent): void {
+    if (!this._seekDragging) return;
+    this._seekDragging = false;
+    const target = this._calcSeekPosition(ev.clientX) ?? this._seekPreviewSec;
+    this._seekPreviewSec = null;
+    if (target !== null) {
+      this.dispatchEvent(new CustomEvent('seek', { detail: target, bubbles: true, composed: true }));
+    }
   }
 
   render() {
@@ -270,7 +334,8 @@ export class MaDjDeckLive extends LitElement {
     const duration = deck.duration && deck.duration > 0 ? deck.duration : null;
     const remaining = duration !== null ? Math.max(0, duration - liveElapsed) : null;
     const warning = isWarningRemaining(remaining, deck.state);
-    const progressPct = duration !== null ? Math.min(100, (liveElapsed / duration) * 100) : 0;
+    const displayElapsed = this._seekDragging && this._seekPreviewSec !== null ? this._seekPreviewSec : liveElapsed;
+    const progressPct = duration !== null ? Math.min(100, (displayElapsed / duration) * 100) : 0;
     const outroZonePct =
       duration !== null && deck.is_seekable
         ? Math.min(40, (this.crossfadeDuration / duration) * 100)
@@ -330,7 +395,18 @@ export class MaDjDeckLive extends LitElement {
         </div>
 
         <div class="phase-bar-wrap">
-          <div class="phase-bar" aria-label="Fortschritt und Outro-Zone">
+          <div
+            class="phase-bar ${deck.is_seekable ? 'seekable' : ''}"
+            aria-label="Fortschritt und Outro-Zone"
+            title=${deck.is_seekable ? 'Klicken oder ziehen zum Springen im Track' : 'Live-Stream (nicht seekbar)'}
+            @pointerdown=${this._onSeekPointerDown}
+            @pointermove=${this._onSeekPointerMove}
+            @pointerup=${this._onSeekPointerUp}
+            @pointercancel=${() => {
+              this._seekDragging = false;
+              this._seekPreviewSec = null;
+            }}
+          >
             <div class="progress-fill" style="width: ${progressPct.toFixed(2)}%"></div>
             ${outroZonePct > 0
               ? html`<div
@@ -340,9 +416,15 @@ export class MaDjDeckLive extends LitElement {
                 ></div>`
               : nothing}
             <div class="playhead" style="left: ${progressPct.toFixed(2)}%"></div>
+            ${this._seekDragging && this._seekPreviewSec !== null
+              ? html`<span
+                  class="seek-preview-label"
+                  style="left: ${Math.max(10, Math.min(90, progressPct)).toFixed(2)}%"
+                >${formatMediaTime(this._seekPreviewSec)}</span>`
+              : nothing}
           </div>
           <div class="phase-legend">
-            <span>START</span>
+            <span>${deck.is_seekable ? 'TIPPEN / ZIEHEN ZUM SPRINGEN' : 'LIVE'}</span>
             <span>${outroZonePct > 0 ? `OUTRO-ZONE (${this.crossfadeDuration}s)` : 'LIVE'}</span>
           </div>
         </div>

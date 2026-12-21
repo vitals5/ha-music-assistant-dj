@@ -1,8 +1,11 @@
 import { LitElement, css, html, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
+import { customElement, property, query, state } from 'lit/decorators.js';
 import type { MaDjPlaylist, MaDjQueueItem, MaDjSearchTrack } from '../types';
 import { formatBpm, formatMediaTime, isSafeMediaUrl } from '../utils/dj-helpers';
 import { traktorThemeStyles } from '../styles/traktor-theme';
+
+const AUTOSCROLL_EDGE_PX = 68;
+const AUTOSCROLL_MAX_SPEED = 28;
 
 @customElement('ma-dj-queue-browser')
 export class MaDjQueueBrowser extends LitElement {
@@ -54,9 +57,11 @@ export class MaDjQueueBrowser extends LitElement {
       }
 
       .tab-body {
+        position: relative;
         padding: 10px 12px;
-        max-height: 360px;
+        max-height: 420px;
         overflow-y: auto;
+        overflow-x: hidden;
       }
 
       .track-list {
@@ -66,14 +71,16 @@ export class MaDjQueueBrowser extends LitElement {
       }
 
       .track-row {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 7px 9px;
+        padding: 8px 10px;
         border-radius: 8px;
         background: var(--dj-surface-elevated);
         border: 1px solid var(--dj-border);
-        transition: border-color 120ms ease, background 120ms ease;
+        min-width: 0;
+        transition: border-color 120ms ease, background 120ms ease, opacity 120ms ease;
       }
 
       .track-row.loaded-b {
@@ -81,22 +88,69 @@ export class MaDjQueueBrowser extends LitElement {
         background: rgba(255, 149, 0, 0.08);
       }
 
-      .track-row.drag-over {
+      .track-row.dragging {
+        opacity: 0.45;
         border-color: var(--dj-deck-a);
-        border-style: dashed;
+      }
+
+      .track-row.drop-before::before,
+      .track-row.drop-after::after {
+        content: attr(data-drop-label);
+        position: absolute;
+        left: 6px;
+        right: 6px;
+        height: 3px;
+        background: var(--dj-deck-a);
+        border-radius: 2px;
+        box-shadow: 0 0 8px var(--dj-deck-a);
+        z-index: 5;
+        font-family: var(--dj-mono);
+        font-size: 9px;
+        font-weight: 800;
+        color: #061217;
+        text-align: right;
+        line-height: 14px;
+        pointer-events: none;
+      }
+
+      .track-row.drop-before::before {
+        top: -5px;
+      }
+
+      .track-row.drop-after::after {
+        bottom: -5px;
+      }
+
+      .row-main {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 1 1 220px;
+        min-width: 0;
       }
 
       .drag-handle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 36px;
         color: var(--dj-text-muted);
         cursor: grab;
-        font-size: 14px;
+        font-size: 16px;
         user-select: none;
-        padding: 0 2px;
+        touch-action: none;
+        flex-shrink: 0;
+      }
+
+      .drag-handle:active {
+        cursor: grabbing;
+        color: var(--dj-deck-a);
       }
 
       .row-cover {
-        width: 38px;
-        height: 38px;
+        width: 40px;
+        height: 40px;
         border-radius: 5px;
         background: var(--dj-surface);
         overflow: hidden;
@@ -137,8 +191,9 @@ export class MaDjQueueBrowser extends LitElement {
 
       .row-meta {
         display: flex;
-        align-items: center;
-        gap: 8px;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
         font-family: var(--dj-mono);
         font-size: 11px;
         color: var(--dj-text-muted);
@@ -153,15 +208,15 @@ export class MaDjQueueBrowser extends LitElement {
 
       .row-actions {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
-        gap: 5px;
+        gap: 6px;
         flex-shrink: 0;
       }
 
       .row-btn {
-        padding: 5px 8px;
-        border-radius: 5px;
+        padding: 6px 9px;
+        border-radius: 6px;
         border: 1px solid var(--dj-border-strong);
         background: var(--dj-surface);
         font-size: 11px;
@@ -183,6 +238,60 @@ export class MaDjQueueBrowser extends LitElement {
       .row-btn.danger {
         color: #ff8e88;
         border-color: rgba(255, 59, 48, 0.45);
+        flex-shrink: 0;
+      }
+
+      .drag-banner {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        margin-bottom: 6px;
+        padding: 5px 10px;
+        border-radius: 6px;
+        background: rgba(0, 210, 255, 0.16);
+        border: 1px solid var(--dj-deck-a);
+        color: var(--dj-deck-a);
+        font-family: var(--dj-mono);
+        font-size: 11px;
+        font-weight: 800;
+        text-align: center;
+        pointer-events: none;
+      }
+
+      @media (max-width: 720px) {
+        .tab-body {
+          padding: 8px;
+        }
+
+        .track-row {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 8px;
+          padding: 8px;
+        }
+
+        .row-main {
+          flex: 1 1 auto;
+          gap: 8px;
+        }
+
+        .row-actions {
+          width: 100%;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+          gap: 6px;
+        }
+
+        .row-btn {
+          text-align: center;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          padding: 7px 6px;
+        }
+
+        .row-btn.danger {
+          min-width: 34px;
+        }
       }
 
       /* Search & Playlists */
@@ -194,6 +303,7 @@ export class MaDjQueueBrowser extends LitElement {
 
       .search-bar input {
         flex: 1;
+        min-width: 0;
         background: var(--dj-surface-elevated);
         border: 1px solid var(--dj-border-strong);
         border-radius: 8px;
@@ -259,8 +369,20 @@ export class MaDjQueueBrowser extends LitElement {
   @state() private _activeTab: 'queue' | 'search' = 'queue';
   @state() private _query = '';
   @state() private _dragSourceId: string | null = null;
-  @state() private _dragOverId: string | null = null;
+  @state() private _dragSourceIdx = -1;
+  @state() private _dropTargetIdx: number | null = null;
   @state() private _activePlaylistId: string | null = null;
+
+  @query('.tab-body') private _scrollEl?: HTMLDivElement;
+
+  private _dragPointerId: number | null = null;
+  private _lastPointerY = 0;
+  private _autoScrollRaf: number | null = null;
+
+  disconnectedCallback(): void {
+    this._stopDrag();
+    super.disconnectedCallback();
+  }
 
   private _img(url: string | null): string | null {
     if (!url) return null;
@@ -294,77 +416,165 @@ export class MaDjQueueBrowser extends LitElement {
     );
   }
 
-  private _onDragStart(queueItemId: string, ev: DragEvent): void {
-    this._dragSourceId = queueItemId;
-    if (ev.dataTransfer) {
-      ev.dataTransfer.effectAllowed = 'move';
-      ev.dataTransfer.setData('text/plain', queueItemId);
+  private _updateDropTarget(): void {
+    const rows = Array.from(this.renderRoot.querySelectorAll<HTMLElement>('.track-row[data-queue-idx]'));
+    if (rows.length === 0) {
+      this._dropTargetIdx = null;
+      return;
+    }
+    let bestIdx = 0;
+    for (const row of rows) {
+      const rect = row.getBoundingClientRect();
+      const idx = Number(row.dataset.queueIdx ?? 0);
+      const mid = rect.top + rect.height / 2;
+      if (this._lastPointerY >= mid) {
+        bestIdx = idx;
+      } else {
+        bestIdx = idx;
+        break;
+      }
+    }
+    this._dropTargetIdx = Math.max(0, Math.min(this.queueItems.length - 1, bestIdx));
+  }
+
+  private _autoScrollTick = (): void => {
+    if (this._dragSourceId === null) {
+      this._autoScrollRaf = null;
+      return;
+    }
+    const container = this._scrollEl;
+    if (container) {
+      const rect = container.getBoundingClientRect();
+      let delta = 0;
+      if (this._lastPointerY < rect.top + AUTOSCROLL_EDGE_PX) {
+        const dist = Math.max(0, Math.min(1, (rect.top + AUTOSCROLL_EDGE_PX - this._lastPointerY) / AUTOSCROLL_EDGE_PX));
+        delta = -Math.ceil(dist * AUTOSCROLL_MAX_SPEED);
+        if (this._lastPointerY <= rect.top) {
+          delta = -AUTOSCROLL_MAX_SPEED;
+        }
+      } else if (this._lastPointerY > rect.bottom - AUTOSCROLL_EDGE_PX) {
+        const dist = Math.max(0, Math.min(1, (this._lastPointerY - (rect.bottom - AUTOSCROLL_EDGE_PX)) / AUTOSCROLL_EDGE_PX));
+        delta = Math.ceil(dist * AUTOSCROLL_MAX_SPEED);
+        if (this._lastPointerY >= rect.bottom) {
+          delta = AUTOSCROLL_MAX_SPEED;
+        }
+      }
+      if (delta !== 0) {
+        container.scrollTop += delta;
+        this._updateDropTarget();
+      }
+    }
+    this._autoScrollRaf = window.requestAnimationFrame(this._autoScrollTick);
+  };
+
+  private _onHandlePointerDown(item: MaDjQueueItem, idx: number, ev: PointerEvent): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const handle = ev.currentTarget as HTMLElement;
+    handle.setPointerCapture(ev.pointerId);
+    this._dragPointerId = ev.pointerId;
+    this._dragSourceId = item.queue_item_id;
+    this._dragSourceIdx = idx;
+    this._dropTargetIdx = idx;
+    this._lastPointerY = ev.clientY;
+    window.addEventListener('pointermove', this._onWindowPointerMove);
+    window.addEventListener('pointerup', this._onWindowPointerUp);
+    window.addEventListener('pointercancel', this._onWindowPointerCancel);
+    if (this._autoScrollRaf === null) {
+      this._autoScrollRaf = window.requestAnimationFrame(this._autoScrollTick);
     }
   }
 
-  private _onDragOver(queueItemId: string, ev: DragEvent): void {
+  private _onWindowPointerMove = (ev: PointerEvent): void => {
+    if (this._dragPointerId !== ev.pointerId || this._dragSourceId === null) return;
     ev.preventDefault();
-    if (this._dragSourceId && this._dragSourceId !== queueItemId) {
-      this._dragOverId = queueItemId;
-    }
-  }
+    this._lastPointerY = ev.clientY;
+    this._updateDropTarget();
+  };
 
-  private _onDrop(targetItem: MaDjQueueItem, ev: DragEvent): void {
-    ev.preventDefault();
+  private _onWindowPointerUp = (ev: PointerEvent): void => {
+    if (this._dragPointerId !== ev.pointerId) return;
     const sourceId = this._dragSourceId;
-    this._dragSourceId = null;
-    this._dragOverId = null;
-    if (!sourceId || sourceId === targetItem.queue_item_id) return;
-    const srcIdx = this.queueItems.findIndex((i) => i.queue_item_id === sourceId);
-    const dstIdx = this.queueItems.findIndex((i) => i.queue_item_id === targetItem.queue_item_id);
-    if (srcIdx === -1 || dstIdx === -1) return;
-    this.dispatchEvent(
-      new CustomEvent('queue-move', {
-        detail: { queue_item_id: sourceId, pos_shift: dstIdx - srcIdx },
-        bubbles: true,
-        composed: true,
-      }),
-    );
-  }
+    const srcIdx = this._dragSourceIdx;
+    const dstIdx = this._dropTargetIdx;
+    this._stopDrag();
+    if (sourceId && dstIdx !== null && srcIdx >= 0 && dstIdx !== srcIdx) {
+      this.dispatchEvent(
+        new CustomEvent('queue-move', {
+          detail: { queue_item_id: sourceId, pos_shift: dstIdx - srcIdx },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    }
+  };
 
-  private _onDragEnd(): void {
+  private _onWindowPointerCancel = (): void => {
+    this._stopDrag();
+  };
+
+  private _stopDrag(): void {
+    if (this._autoScrollRaf !== null) {
+      window.cancelAnimationFrame(this._autoScrollRaf);
+      this._autoScrollRaf = null;
+    }
+    window.removeEventListener('pointermove', this._onWindowPointerMove);
+    window.removeEventListener('pointerup', this._onWindowPointerUp);
+    window.removeEventListener('pointercancel', this._onWindowPointerCancel);
+    this._dragPointerId = null;
     this._dragSourceId = null;
-    this._dragOverId = null;
+    this._dragSourceIdx = -1;
+    this._dropTargetIdx = null;
   }
 
   private _renderQueueTab() {
     if (this.queueItems.length === 0) {
       return html`<div class="empty-hint">Keine kommenden Tracks in der Warteschlange.</div>`;
     }
+    const dragging = this._dragSourceId !== null;
     return html`
+      ${dragging && this._dropTargetIdx !== null
+        ? html`<div class="drag-banner">
+            Verschieben → Position #${this._dropTargetIdx + 1} (oben/unten am Rand halten zum schnellen Scrollen)
+          </div>`
+        : nothing}
       <div class="track-list">
-        ${this.queueItems.map((item) => {
+        ${this.queueItems.map((item, idx) => {
           const isLoaded = item.queue_item_id === this.loadedDeckBId;
+          const isDraggingThis = item.queue_item_id === this._dragSourceId;
+          const isDropBefore =
+            dragging && this._dropTargetIdx === idx && idx < this._dragSourceIdx;
+          const isDropAfter =
+            dragging && this._dropTargetIdx === idx && idx > this._dragSourceIdx;
           const img = this._img(item.image_url);
           return html`
             <div
-              class="track-row ${isLoaded ? 'loaded-b' : ''} ${this._dragOverId === item.queue_item_id ? 'drag-over' : ''}"
-              draggable="true"
-              @dragstart=${(e: DragEvent) => this._onDragStart(item.queue_item_id, e)}
-              @dragover=${(e: DragEvent) => this._onDragOver(item.queue_item_id, e)}
-              @drop=${(e: DragEvent) => this._onDrop(item, e)}
-              @dragend=${this._onDragEnd}
+              class="track-row ${isLoaded ? 'loaded-b' : ''} ${isDraggingThis ? 'dragging' : ''} ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}"
+              data-queue-idx=${String(idx)}
+              data-drop-label=${`→ Pos #${idx + 1}`}
             >
-              <span class="drag-handle" title="Per Drag & Drop sortieren">⋮⋮</span>
-              <div class="row-cover">
-                ${img ? html`<img src=${img} alt=${item.title} />` : '♪'}
-              </div>
-              <div class="row-info">
-                <div class="row-title">${item.title}</div>
-                <div class="row-artist">${item.artist || 'Unbekannt'}</div>
-              </div>
-              <div class="row-meta">
-                ${item.bpm ? html`<span class="row-bpm">${formatBpm(item.bpm)}</span>` : nothing}
-                <span>${formatMediaTime(item.duration)}</span>
+              <div class="row-main">
+                <span
+                  class="drag-handle"
+                  title="Ziehen zum Umsortieren (am Rand schnell scrollen)"
+                  @pointerdown=${(e: PointerEvent) => this._onHandlePointerDown(item, idx, e)}
+                >⋮⋮</span>
+                <div class="row-cover">
+                  ${img ? html`<img src=${img} alt=${item.title} />` : '♪'}
+                </div>
+                <div class="row-info">
+                  <div class="row-title" title=${item.title}>${item.title}</div>
+                  <div class="row-artist" title=${item.artist}>${item.artist || 'Unbekannt'}</div>
+                </div>
+                <div class="row-meta">
+                  ${item.bpm ? html`<span class="row-bpm">${formatBpm(item.bpm)}</span>` : nothing}
+                  <span>${formatMediaTime(item.duration)}</span>
+                </div>
               </div>
               <div class="row-actions">
                 <button
                   class="row-btn deck-b"
+                  title="In Deck B zum Vorhören & Cue setzen laden (ändert Queue nicht)"
                   @click=${() =>
                     this.dispatchEvent(
                       new CustomEvent('load-deck-b', {
@@ -374,10 +584,11 @@ export class MaDjQueueBrowser extends LitElement {
                       }),
                     )}
                 >
-                  In Deck B laden
+                  In Deck B
                 </button>
                 <button
                   class="row-btn"
+                  title="Direkt nach dem aktuellen Song einreihen"
                   @click=${() =>
                     this.dispatchEvent(
                       new CustomEvent('queue-play-next', {
@@ -387,11 +598,12 @@ export class MaDjQueueBrowser extends LitElement {
                       }),
                     )}
                 >
-                  Als Nächstes
+                  ↑ Als Nächstes
                 </button>
                 <button
                   class="row-btn danger"
-                  title="Entfernen"
+                  title="Aus Warteschlange entfernen"
+                  aria-label="Entfernen"
                   @click=${() =>
                     this.dispatchEvent(
                       new CustomEvent('queue-remove', {
@@ -456,20 +668,23 @@ export class MaDjQueueBrowser extends LitElement {
                 const img = this._img(track.image_url);
                 return html`
                   <div class="track-row">
-                    <div class="row-cover">
-                      ${img ? html`<img src=${img} alt=${track.title} />` : '♪'}
-                    </div>
-                    <div class="row-info">
-                      <div class="row-title">${track.title}</div>
-                      <div class="row-artist">${track.artist || 'Unbekannt'}</div>
-                    </div>
-                    <div class="row-meta">
-                      ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
-                      <span>${formatMediaTime(track.duration)}</span>
+                    <div class="row-main">
+                      <div class="row-cover">
+                        ${img ? html`<img src=${img} alt=${track.title} />` : '♪'}
+                      </div>
+                      <div class="row-info">
+                        <div class="row-title" title=${track.title}>${track.title}</div>
+                        <div class="row-artist" title=${track.artist}>${track.artist || 'Unbekannt'}</div>
+                      </div>
+                      <div class="row-meta">
+                        ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
+                        <span>${formatMediaTime(track.duration)}</span>
+                      </div>
                     </div>
                     <div class="row-actions">
                       <button
                         class="row-btn deck-b"
+                        title="Direkt nach dem aktuellen Song einreihen und in Deck B laden"
                         @click=${() =>
                           this.dispatchEvent(
                             new CustomEvent('search-load-deck-b', {
@@ -479,10 +694,11 @@ export class MaDjQueueBrowser extends LitElement {
                             }),
                           )}
                       >
-                        In Deck B laden (Play Next)
+                        In Deck B (Next)
                       </button>
                       <button
                         class="row-btn"
+                        title="Hinten an die Warteschlange anhängen"
                         @click=${() =>
                           this.dispatchEvent(
                             new CustomEvent('search-add-queue', {
@@ -492,7 +708,7 @@ export class MaDjQueueBrowser extends LitElement {
                             }),
                           )}
                       >
-                        An Warteschlange anhängen
+                        + Warteschlange
                       </button>
                     </div>
                   </div>

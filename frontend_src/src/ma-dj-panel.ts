@@ -10,6 +10,7 @@ import type {
 } from './types';
 import {
   clampCrossfadeDuration,
+  computeBpmCompatibility,
   encodeBase64Url,
   isSafeMediaUrl,
   resolveDeckBTrack,
@@ -106,7 +107,8 @@ export class MaDjPanel extends LitElement {
       if (deckB && deckB.uri !== this._previewForUri) {
         this._previewSignedUrl = null;
         this._previewSignedExpiresAt = 0;
-        this._previewForUri = null;
+        this._previewForUri = deckB.uri;
+        void this._presignPreviewForTrack(deckB);
       }
     }
   }
@@ -224,23 +226,44 @@ export class MaDjPanel extends LitElement {
     }
   }
 
-  private async _onRequestPreview(ev: CustomEvent<MaDjQueueItem>): Promise<void> {
-    const track = ev.detail;
+  private async _presignPreviewForTrack(track: MaDjQueueItem): Promise<void> {
+    if (!track.uri || !this.hass?.callWS) return;
     const payload: Record<string, string> = { uri: track.uri };
     if (track.provider) payload.provider = track.provider;
     if (track.item_id) payload.item_id = track.item_id;
     const rawPath = `/api/ma_dj/preview?b64=${encodeBase64Url(JSON.stringify(payload))}`;
     const signed = await this._signPath(rawPath, SIGNED_URL_EXPIRES_SECONDS);
+    if (this._previewForUri !== track.uri) return;
     if (!signed) {
-      this._wsError = 'Preview-URL konnte nicht signiert werden.';
       this._previewSignedUrl = null;
       this._previewSignedExpiresAt = 0;
-      this._previewForUri = null;
       return;
     }
-    this._previewForUri = track.uri;
     this._previewSignedUrl = signed;
     this._previewSignedExpiresAt = Date.now() + (SIGNED_URL_EXPIRES_SECONDS * 1000) - SIGNED_URL_REFRESH_BUFFER_MS;
+  }
+
+  private async _onRequestPreview(ev: CustomEvent<MaDjQueueItem>): Promise<void> {
+    const track = ev.detail;
+    this._previewForUri = track.uri;
+    await this._presignPreviewForTrack(track);
+    if (!this._previewSignedUrl) {
+      this._wsError = 'Preview-URL konnte nicht signiert werden.';
+    }
+  }
+
+  private async _onSeekDeckA(ev: CustomEvent<number>): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    try {
+      await this.hass.callWS({
+        type: 'ma_dj/seek',
+        queue_id: queueId,
+        position: Math.max(0, Math.round(ev.detail)),
+      });
+    } catch (err) {
+      this._wsError = `Sprung im Track fehlgeschlagen: ${String(err)}`;
+    }
   }
 
   private async _onConfigChange(values: Partial<MaDjConfig>): Promise<void> {
@@ -537,6 +560,7 @@ export class MaDjPanel extends LitElement {
             .crossfadeDuration=${cfg.crossfade_duration}
             .nowMs=${this._nowMs}
             @transport=${this._onTransport}
+            @seek=${this._onSeekDeckA}
           ></ma-dj-deck-live>
 
           <ma-dj-mixer-center
@@ -544,6 +568,7 @@ export class MaDjPanel extends LitElement {
             .player=${activePlayer}
             .canTransition=${Boolean(st?.connected && st?.selected_queue_id && deckB)}
             .cuePosition=${this._cuePosition}
+            .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm)}
             @config-change=${(ev: CustomEvent<Partial<MaDjConfig>>) => this._onConfigChange(ev.detail)}
             @trigger-transition=${this._onTriggerTransition}
             @volume-change=${this._onVolumeChange}

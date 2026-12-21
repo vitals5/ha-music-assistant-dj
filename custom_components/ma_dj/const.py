@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.1.1"
+VERSION: Final = "0.1.2"
 
 # Frontend / sidebar panel registration
 STATIC_URL_BASE: Final = "/ma_dj_static"
@@ -103,6 +103,7 @@ WS_SET_VOLUME: Final = "ma_dj/set_volume"
 WS_SELECT_PLAYER: Final = "ma_dj/select_player"
 WS_SET_CROSSFADE: Final = "ma_dj/set_crossfade"
 WS_TRANSPORT: Final = "ma_dj/transport"
+WS_SEEK: Final = "ma_dj/seek"
 WS_GET_WAVEFORM: Final = "ma_dj/get_waveform"
 
 QUEUE_ACTIONS: Final[tuple[str, ...]] = (

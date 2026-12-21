@@ -225,29 +225,64 @@ def _split_title_artist(item: Any) -> tuple[str, str, str | None]:
     return title, artist, album
 
 
-def _extract_provider_item_id(item: Any) -> tuple[str | None, str | None]:
-    """Resolve `(provider, item_id)` from a QueueItem/MediaItem."""
+def _extract_concrete_provider_mappings(item: Any) -> list[tuple[str, str]]:
+    """Extract ordered, deduplicated non-'library' `(provider, item_id)` references."""
+    refs: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(prov: Any, iid: Any) -> None:
+        if not prov or not iid:
+            return
+        p_str, i_str = str(prov), str(iid)
+        if p_str.lower() == "library":
+            return
+        pair = (p_str, i_str)
+        if pair not in seen:
+            seen.add(pair)
+            refs.append(pair)
+
     media_item = _get_field(item, "media_item")
     target = media_item if media_item is not None else item
 
+    # Prefer available provider_mappings first, then unavailable mappings as fallback
+    mappings = _get_field(target, "provider_mappings") or []
+    available_maps = [m for m in mappings if _get_field(m, "available", True)]
+    other_maps = [m for m in mappings if not _get_field(m, "available", True)]
+    for mapping in (*available_maps, *other_maps):
+        _add(
+            _get_field(mapping, "provider_instance") or _get_field(mapping, "provider_domain"),
+            _get_field(mapping, "item_id"),
+        )
+
+    streamdetails = _get_field(item, "streamdetails")
+    if streamdetails is not None:
+        _add(_get_field(streamdetails, "provider"), _get_field(streamdetails, "item_id"))
+
+    origin = _get_field(item, "origin")
+    if origin is not None:
+        _add(_get_field(origin, "provider_instance"), _get_field(origin, "item_id"))
+
+    _add(_get_field(target, "provider"), _get_field(target, "item_id"))
+
+    uri = _get_field(media_item, "uri") or _get_field(item, "uri")
+    parsed_p, parsed_i = parse_track_uri(str(uri) if uri else None)
+    _add(parsed_p, parsed_i)
+
+    return refs
+
+
+def _extract_provider_item_id(item: Any) -> tuple[str | None, str | None]:
+    """Resolve `(provider, item_id)` preferring concrete non-'library' mappings."""
+    concrete = _extract_concrete_provider_mappings(item)
+    if concrete:
+        return concrete[0]
+
+    media_item = _get_field(item, "media_item")
+    target = media_item if media_item is not None else item
     provider = _get_field(target, "provider")
     item_id = _get_field(target, "item_id")
     if provider and item_id:
         return str(provider), str(item_id)
-
-    mappings = _get_field(target, "provider_mappings") or []
-    for mapping in mappings:
-        mp = _get_field(mapping, "provider_instance") or _get_field(mapping, "provider_domain")
-        mid = _get_field(mapping, "item_id")
-        if mp and mid:
-            return str(mp), str(mid)
-
-    streamdetails = _get_field(item, "streamdetails")
-    if streamdetails is not None:
-        sp = _get_field(streamdetails, "provider")
-        sid = _get_field(streamdetails, "item_id")
-        if sp and sid:
-            return str(sp), str(sid)
 
     uri = _get_field(media_item, "uri") or _get_field(item, "uri")
     return parse_track_uri(str(uri) if uri else None)
@@ -366,6 +401,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._audio_meta_sem = asyncio.Semaphore(BPM_FETCH_CONCURRENCY)
         self._waveform_cache: dict[str, list[float] | None] = {}
         self._item_ref_cache: dict[str, tuple[str, str]] = {}
+        self._concrete_refs_cache: dict[str, list[tuple[str, str]]] = {}
 
         # HA WebSocket subscribers
         self._ws_listeners: list[Callable[[dict[str, Any]], None]] = []
@@ -547,11 +583,22 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._client is None:
             return
         try:
-            items = await self._client.send_command(
-                "player_queues/items", queue_id=queue_id, limit=250, offset=0
+            items = list(
+                await self._client.send_command(
+                    "player_queues/items", queue_id=queue_id, limit=250, offset=0
+                )
+                or []
             )
-            self._queue_items[queue_id] = list(items or [])
-            self._schedule_metadata_fetches(self._queue_items[queue_id][:12])
+            self._queue_items[queue_id] = items
+            queue = self._queues.get(queue_id)
+            cur_idx = _get_field(queue, "current_index")
+            start = cur_idx if isinstance(cur_idx, int) and cur_idx >= 0 else 0
+            window: list[Any] = []
+            for extra in (_get_field(queue, "current_item"), _get_field(queue, "next_item")):
+                if extra is not None:
+                    window.append(extra)
+            window.extend(items[start : start + 20])
+            self._schedule_metadata_fetches(window)
         except Exception as err:
             _LOGGER.debug("Failed to fetch queue items for %s: %s", queue_id, err)
 
@@ -650,16 +697,22 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             uri = str(_get_field(media_item, "uri") or _get_field(item, "uri") or "")
             if not uri:
                 continue
+            concrete = _extract_concrete_provider_mappings(item)
+            if concrete:
+                self._concrete_refs_cache[uri] = concrete
+                self._item_ref_cache[uri] = concrete[0]
             provider, item_id = _extract_provider_item_id(item)
-            if provider and item_id:
+            if provider and item_id and uri not in self._item_ref_cache:
                 self._item_ref_cache[uri] = (provider, item_id)
             inline_meta = _get_field(media_item, "audio_metadata")
+            inline_img = _build_proxy_image_url(item, self.ma_url)
             if inline_meta is not None:
                 self._audio_meta_cache[uri] = {
                     "bpm": _float_or_none(_get_field(inline_meta, "bpm")),
                     "musical_key": _get_field(inline_meta, "musical_key"),
                     "camelot_key": _get_field(inline_meta, "camelot_key"),
                     "energy_level": _get_field(inline_meta, "energy_level"),
+                    "image_url": inline_img,
                 }
                 continue
             if uri in self._audio_meta_cache or uri in self._audio_meta_inflight:
@@ -671,7 +724,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._spawn_task(self._fetch_track_audio_metadata(uri, provider, item_id))
 
     async def _fetch_track_audio_metadata(self, uri: str, provider: str, item_id: str) -> None:
-        """Fetch BPM and harmonic metadata for a single track."""
+        """Fetch BPM, harmonic metadata, cover art, and concrete provider mappings."""
         try:
             async with self._audio_meta_sem:
                 if self._client is None or self._stopping:
@@ -680,15 +733,23 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "music/tracks/get",
                     item_id=item_id,
                     provider_instance_id_or_domain=provider,
+                    allow_update_metadata=False,
+                    recursive=False,
                 )
+                concrete = _extract_concrete_provider_mappings(track)
+                if concrete:
+                    self._concrete_refs_cache[uri] = concrete
+                    self._item_ref_cache[uri] = concrete[0]
                 meta = _get_field(track, "audio_metadata")
+                img_url = _build_proxy_image_url(track, self.ma_url)
                 self._audio_meta_cache[uri] = {
                     "bpm": _float_or_none(_get_field(meta, "bpm")),
                     "musical_key": _get_field(meta, "musical_key"),
                     "camelot_key": _get_field(meta, "camelot_key"),
                     "energy_level": _get_field(meta, "energy_level"),
+                    "image_url": img_url,
                 }
-                if self._audio_meta_cache[uri].get("bpm") is not None:
+                if self._audio_meta_cache[uri].get("bpm") is not None or img_url:
                     self._emit_state()
         except Exception as err:
             _LOGGER.debug("Audio metadata lookup failed for %s: %s", uri, err)
@@ -742,8 +803,12 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Serialize a QueueItem for the frontend."""
         media_item = _get_field(item, "media_item")
         uri = str(_get_field(media_item, "uri") or _get_field(item, "uri") or "")
+        concrete = _extract_concrete_provider_mappings(item)
+        if uri and concrete:
+            self._concrete_refs_cache[uri] = concrete
+            self._item_ref_cache[uri] = concrete[0]
         provider, item_id = _extract_provider_item_id(item)
-        if uri and provider and item_id:
+        if uri and provider and item_id and uri not in self._item_ref_cache:
             self._item_ref_cache[uri] = (provider, item_id)
 
         title, artist, album = _split_title_artist(item)
@@ -759,6 +824,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         musical_key = _get_field(inline_meta, "musical_key") or cached_meta.get("musical_key")
         camelot_key = _get_field(inline_meta, "camelot_key") or cached_meta.get("camelot_key")
         energy_level = _get_field(inline_meta, "energy_level") or cached_meta.get("energy_level")
+        image_url = _build_proxy_image_url(item, self.ma_url) or cached_meta.get("image_url")
 
         return {
             "queue_item_id": str(_get_field(item, "queue_item_id", "")),
@@ -768,7 +834,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "title": title,
             "artist": artist,
             "album": album,
-            "image_url": _build_proxy_image_url(item, self.ma_url),
+            "image_url": image_url,
             "duration": duration,
             "bpm": bpm,
             "musical_key": musical_key,
@@ -856,12 +922,14 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             elif upcoming_items:
                 deck_b_default = upcoming_items[0]
 
+        last_locked_index = _get_field(queue, "last_locked_index") if queue is not None else None
         return {
             "connected": self._connected,
             "reconnecting": self._reconnecting,
             "reconnect_attempt": self._reconnect_attempt,
             "last_error": self._last_error,
             "selected_queue_id": self._selected_queue_id,
+            "last_locked_index": last_locked_index if isinstance(last_locked_index, int) else None,
             "players": players,
             "config": config,
             "deck_a": deck_a,
@@ -927,16 +995,28 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not queue_item_id:
                 raise ValueError("queue_item_id is required for move")
             pos_shift = kwargs.get("pos_shift")
+            items = self._queue_items.get(queue_id, [])
+            queue = self._queues.get(queue_id)
+            cur_idx = next(
+                (i for i, it in enumerate(items) if str(_get_field(it, "queue_item_id")) == str(queue_item_id)),
+                None,
+            )
+            boundary_raw = _get_field(queue, "last_locked_index")
+            if not isinstance(boundary_raw, int):
+                cur_q_idx = _get_field(queue, "current_index")
+                boundary_raw = cur_q_idx if isinstance(cur_q_idx, int) else -1
+            lowest_index = boundary_raw + 1
+
             if pos_shift is None and kwargs.get("target_index") is not None:
-                items = self._queue_items.get(queue_id, [])
-                cur_idx = next(
-                    (i for i, it in enumerate(items) if str(_get_field(it, "queue_item_id")) == str(queue_item_id)),
-                    None,
-                )
                 if cur_idx is None:
                     raise ValueError(f"Queue item {queue_item_id} not found")
-                pos_shift = int(kwargs["target_index"]) - cur_idx
-            shift = int(pos_shift or 0)
+                target_idx = max(lowest_index, min(len(items), int(kwargs["target_index"])))
+                shift = target_idx - cur_idx
+            else:
+                shift = int(pos_shift or 0)
+                if cur_idx is not None and shift != 0:
+                    target_idx = max(lowest_index, min(len(items), cur_idx + shift))
+                    shift = target_idx - cur_idx
             if shift != 0:
                 await client.send_command(
                     "player_queues/move_item",
@@ -969,21 +1049,14 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             queue_item_id = kwargs.get("queue_item_id")
             uri = kwargs.get("uri")
             if queue_item_id:
-                items = self._queue_items.get(queue_id, [])
-                queue = self._queues.get(queue_id)
-                cur_idx = _get_field(queue, "current_index")
-                target_slot = (cur_idx + 1) if isinstance(cur_idx, int) else 0
-                item_idx = next(
-                    (i for i, it in enumerate(items) if str(_get_field(it, "queue_item_id")) == str(queue_item_id)),
-                    None,
+                # MA server contract: pos_shift=0 moves item to the front of upcoming items
+                # (last_locked_index + 1), cleanly respecting buffered tracks.
+                await client.send_command(
+                    "player_queues/move_item",
+                    queue_id=queue_id,
+                    queue_item_id=str(queue_item_id),
+                    pos_shift=0,
                 )
-                if item_idx is not None and item_idx != target_slot:
-                    await client.send_command(
-                        "player_queues/move_item",
-                        queue_id=queue_id,
-                        queue_item_id=str(queue_item_id),
-                        pos_shift=target_slot - item_idx,
-                    )
                 await self._refresh_queue_items(queue_id)
                 self._emit_state()
                 return {"ok": True, "queue_item_id": str(queue_item_id)}
@@ -1140,35 +1213,80 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             raise ValueError(f"Unsupported transport command: {command}")
 
+    async def async_seek(self, queue_id: str, position: float) -> None:
+        """Seek the active Deck A queue track to `position` seconds."""
+        client = self._require_client()
+        pos = max(0, round(float(position)))
+        await client.send_command("player_queues/seek", queue_id=queue_id, position=pos)
+
     async def async_select_queue(self, queue_id: str) -> None:
         """Switch the active target player/queue shown in DJ Desk."""
         self._selected_queue_id = queue_id
         await self._refresh_queue_items(queue_id)
         self._emit_state()
 
-    async def _resolve_provider_and_item_id(
+    async def _resolve_concrete_provider_mappings(
         self,
         uri: str,
         provider: str | None = None,
         item_id: str | None = None,
-    ) -> tuple[str, str]:
-        """Resolve `(provider, item_id)` from args, cache, URI, or `music/item_by_uri`."""
-        if provider and item_id:
-            self._item_ref_cache[uri] = (provider, item_id)
-            return provider, item_id
-        if uri in self._item_ref_cache:
-            return self._item_ref_cache[uri]
+    ) -> list[tuple[str, str]]:
+        """Resolve concrete non-'library' `(provider, item_id)` mappings for a track URI.
+
+        Music Assistant's `music/tracks/preview` and `audio_analysis/wave_form` require a real
+        music provider instance/domain (never the virtual `'library'` provider).
+        """
+        refs: list[tuple[str, str]] = []
+        seen: set[tuple[str, str]] = set()
+
+        def _add(prov: str | None, iid: str | None) -> None:
+            if not prov or not iid or prov.lower() == "library":
+                return
+            pair = (prov, iid)
+            if pair not in seen:
+                seen.add(pair)
+                refs.append(pair)
+
+        _add(provider, item_id)
+        for pair in self._concrete_refs_cache.get(uri, []):
+            _add(pair[0], pair[1])
         parsed_prov, parsed_id = parse_track_uri(uri)
-        if parsed_prov and parsed_id:
-            self._item_ref_cache[uri] = (parsed_prov, parsed_id)
-            return parsed_prov, parsed_id
+        _add(parsed_prov, parsed_id)
+
+        if refs:
+            return refs
+
         client = self._require_client()
-        item = await client.send_command("music/item_by_uri", uri=uri)
-        p, i = _extract_provider_item_id(item)
-        if not p or not i:
-            raise LookupError(f"Could not resolve provider/item_id for URI: {uri}")
-        self._item_ref_cache[uri] = (p, i)
-        return p, i
+        item: Any = None
+        if (provider and provider.lower() == "library" and item_id) or (
+            parsed_prov and parsed_prov.lower() == "library" and parsed_id
+        ):
+            lib_id = item_id if provider and provider.lower() == "library" else parsed_id
+            with contextlib.suppress(Exception):
+                item = await client.send_command(
+                    "music/tracks/get",
+                    item_id=str(lib_id),
+                    provider_instance_id_or_domain="library",
+                    allow_update_metadata=False,
+                    recursive=False,
+                )
+        if item is None:
+            with contextlib.suppress(Exception):
+                item = await client.send_command(
+                    "music/item_by_uri",
+                    uri=uri,
+                    allow_update_metadata=False,
+                )
+
+        if item is not None:
+            concrete = _extract_concrete_provider_mappings(item)
+            if concrete:
+                self._concrete_refs_cache[uri] = concrete
+                self._item_ref_cache[uri] = concrete[0]
+                for pair in concrete:
+                    _add(pair[0], pair[1])
+
+        return refs
 
     async def async_resolve_preview_url(
         self,
@@ -1179,18 +1297,33 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> tuple[str, dict[str, str]]:
         """Resolve the preview audio URL via MA's `music/tracks/preview` API.
 
-        Uses the server's short-lived token preview endpoint instead of the legacy
-        `/preview?path=...` helper in `music-assistant-client`.
+        Tries concrete non-'library' provider mappings in priority order.
         """
         _ = start  # Range headers drive scrubbing on the proxied stream.
         client = self._require_client()
-        prov, iid = await self._resolve_provider_and_item_id(uri, provider, item_id)
-        raw_preview = await client.send_command(
-            "music/tracks/preview",
-            provider_instance_id_or_domain=prov,
-            item_id=iid,
-        )
-        if not raw_preview or not isinstance(raw_preview, str):
+        mappings = await self._resolve_concrete_provider_mappings(uri, provider, item_id)
+        if not mappings:
+            raise LookupError(f"Could not resolve a concrete music provider for {uri}")
+
+        raw_preview: str | None = None
+        last_err: Exception | None = None
+        for prov, iid in mappings:
+            try:
+                candidate = await client.send_command(
+                    "music/tracks/preview",
+                    provider_instance_id_or_domain=prov,
+                    item_id=iid,
+                )
+                if candidate and isinstance(candidate, str):
+                    raw_preview = candidate
+                    break
+            except Exception as err:
+                last_err = err
+                _LOGGER.debug("Preview lookup failed on %s/%s: %s", prov, iid, err)
+
+        if not raw_preview:
+            if last_err is not None:
+                raise LookupError(f"No preview stream available for {uri}: {last_err}") from last_err
             raise LookupError(f"No preview stream available for {uri}")
 
         headers: dict[str, str] = {}
@@ -1221,16 +1354,26 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if uri in self._waveform_cache:
             return self._waveform_cache[uri]
         client = self._require_client()
-        try:
-            prov, iid = await self._resolve_provider_and_item_id(uri, provider, item_id)
-            raw = await client.send_command(
-                "audio_analysis/wave_form",
-                item_id=iid,
-                provider_instance_id_or_domain=prov,
-            )
-            waveform = downsample_waveform(raw, bins=bins) if isinstance(raw, list) else None
-        except Exception as err:
-            _LOGGER.debug("Waveform lookup failed for %s: %s", uri, err)
-            waveform = None
-        self._waveform_cache[uri] = waveform
-        return waveform
+        mappings = await self._resolve_concrete_provider_mappings(uri, provider, item_id)
+        if not mappings:
+            return None
+
+        had_success = False
+        for prov, iid in mappings:
+            try:
+                raw = await client.send_command(
+                    "audio_analysis/wave_form",
+                    item_id=iid,
+                    provider_instance_id_or_domain=prov,
+                )
+                had_success = True
+                if isinstance(raw, list) and raw:
+                    waveform = downsample_waveform(raw, bins=bins)
+                    self._waveform_cache[uri] = waveform
+                    return waveform
+            except Exception as err:
+                _LOGGER.debug("Waveform lookup failed on %s/%s for %s: %s", prov, iid, uri, err)
+
+        if had_success:
+            self._waveform_cache[uri] = None
+        return None

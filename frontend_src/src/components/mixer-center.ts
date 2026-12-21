@@ -1,6 +1,7 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type {
+  BpmCompatibility,
   DjIntroSkipMode,
   DjOutroTrimMode,
   DjTransitionPreset,
@@ -95,11 +96,36 @@ export class MaDjMixerCenter extends LitElement {
         opacity: 0.85;
       }
 
+      .section-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
       .section-label {
         font-size: 10px;
         font-weight: 800;
         letter-spacing: 0.09em;
         text-transform: uppercase;
+        color: var(--dj-text-muted);
+      }
+
+      .adaptive-badge {
+        font-family: var(--dj-mono);
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--dj-green);
+        background: var(--dj-green-dim);
+        color: var(--dj-green);
+      }
+
+      .adaptive-hint {
+        font-size: 10px;
+        line-height: 1.3;
         color: var(--dj-text-muted);
       }
 
@@ -123,8 +149,13 @@ export class MaDjMixerCenter extends LitElement {
         transition: all 120ms ease;
       }
 
-      .preset-pad:hover {
+      .preset-pad:hover:not(:disabled) {
         background: var(--dj-surface-hover);
+      }
+
+      .preset-pad:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
       }
 
       .preset-pad.active {
@@ -132,6 +163,14 @@ export class MaDjMixerCenter extends LitElement {
         background: var(--dj-deck-a-dim);
         color: var(--dj-deck-a);
         box-shadow: inset 0 0 0 1px var(--dj-deck-a);
+      }
+
+      .preset-pad.auto-active {
+        opacity: 1;
+        border-color: var(--dj-green);
+        background: var(--dj-green-dim);
+        color: var(--dj-green);
+        box-shadow: inset 0 0 0 1px var(--dj-green);
       }
 
       .preset-name {
@@ -267,6 +306,7 @@ export class MaDjMixerCenter extends LitElement {
   @property({ type: Object }) player: MaDjPlayer | null = null;
   @property({ type: Boolean }) canTransition = false;
   @property({ type: Number }) cuePosition: number | null = null;
+  @property({ type: Object }) bpmCompat: BpmCompatibility | null = null;
 
   @state() private _buffering = false;
   private _debounceTimer: number | null = null;
@@ -323,6 +363,10 @@ export class MaDjMixerCenter extends LitElement {
     const cfg = this.config;
     const vol = this.player?.volume_level ?? 0;
     const muted = this.player?.volume_muted ?? false;
+    const adaptive = cfg.dj_adaptive_transitions;
+    const autoPreset = adaptive ? this.bpmCompat?.recommendedPreset ?? null : null;
+    const fallbackPresetLabel =
+      PRESET_PADS.find((p) => p.id === cfg.dj_transition_preset)?.label ?? cfg.dj_transition_preset;
 
     return html`
       <section class="deck-card mixer">
@@ -332,34 +376,51 @@ export class MaDjMixerCenter extends LitElement {
             ?disabled=${!this.canTransition || this._buffering}
             @click=${this._onTransitionClick}
           >
-            ${this._buffering ? 'Übergang im Puffer…' : 'TRANSITION NOW'}
+            ${this._buffering ? 'Übergang gestartet…' : 'TRANSITION NOW'}
             <span class="transition-sub">
               ${this._buffering
-                ? 'Bitte warten (Debounce 1.5s)'
+                ? 'Doppelklick-Schutz (1,5s)'
                 : this.cuePosition !== null
                   ? `Start ab ${formatCuePoint(this.cuePosition)}`
                   : 'Auto Intro-Skip'}
             </span>
           </button>
 
-          <div class="section-label">Transition Preset</div>
+          <div class="section-header">
+            <span class="section-label">Transition Preset</span>
+            ${adaptive ? html`<span class="adaptive-badge">ADAPTIV AKTIV</span>` : ''}
+          </div>
+          ${adaptive
+            ? html`<div class="adaptive-hint">
+                ${autoPreset && this.bpmCompat
+                  ? `Auto gewählt: ${this.bpmCompat.label} (${this.bpmCompat.formattedDelta})`
+                  : `BPM fehlt – Fallback: ${fallbackPresetLabel}`}
+              </div>`
+            : ''}
           <div class="presets-grid">
-            ${PRESET_PADS.map(
-              (pad) => html`
+            ${PRESET_PADS.map((pad) => {
+              const isManualActive = !adaptive && cfg.dj_transition_preset === pad.id;
+              const isAutoActive = adaptive && (autoPreset ?? cfg.dj_transition_preset) === pad.id;
+              return html`
                 <button
-                  class="preset-pad ${cfg.dj_transition_preset === pad.id ? 'active' : ''}"
+                  class="preset-pad ${isManualActive ? 'active' : ''} ${isAutoActive ? 'auto-active' : ''}"
+                  ?disabled=${adaptive}
+                  title=${adaptive
+                    ? 'Deaktiviert solange Adaptive BPM aktiv ist (MA wählt automatisch nach BPM)'
+                    : `${pad.label} – ${pad.hint}`}
                   @click=${() => this._emitConfig({ dj_transition_preset: pad.id })}
                 >
                   <span class="preset-name">${pad.label}</span>
-                  <span class="preset-hint">${pad.hint}</span>
+                  <span class="preset-hint">${isAutoActive ? 'AUTO' : pad.hint}</span>
                 </button>
-              `,
-            )}
+              `;
+            })}
           </div>
 
           <div class="smart-toggles">
             <button
               class="toggle-chip ${cfg.dj_adaptive_transitions ? 'active' : ''}"
+              title="Wählt Preset automatisch nach BPM-Differenz: ≤12% Bass-Swap, ≤20% Echo-Out, >20% Quick-Cut"
               @click=${() =>
                 this._emitConfig({ dj_adaptive_transitions: !cfg.dj_adaptive_transitions })}
             >
@@ -367,10 +428,14 @@ export class MaDjMixerCenter extends LitElement {
             </button>
             <button
               class="toggle-chip ${cfg.dj_bpm_sync ? 'active' : ''}"
+              title="Passt Tempo von Deck B beim Bass-Swap leicht an Deck A an (max. ±6%)"
               @click=${() => this._emitConfig({ dj_bpm_sync: !cfg.dj_bpm_sync })}
             >
               BPM Sync
             </button>
+          </div>
+          <div class="adaptive-hint">
+            Adaptive: ≤12% Bass-Swap · ≤20% Echo-Out · &gt;20% Quick-Cut · Sync: ±6%
           </div>
 
           <div class="selects-row">

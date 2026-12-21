@@ -13,7 +13,6 @@ import {
 import { traktorThemeStyles } from '../styles/traktor-theme';
 
 const LIVE_STREAM_TOOLTIP = 'Kein Cue-Point für Live-Streams';
-const DEFAULT_WAVEFORM_BARS = 72;
 
 @customElement('ma-dj-deck-cue')
 export class MaDjDeckCue extends LitElement {
@@ -252,9 +251,59 @@ export class MaDjDeckCue extends LitElement {
         border-radius: 2px;
       }
 
+      .wf-flat-rail {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+      }
+
+      .wf-rail-track {
+        position: relative;
+        width: 100%;
+        height: 8px;
+        border-radius: 4px;
+        background: rgba(255, 149, 0, 0.16);
+        overflow: hidden;
+      }
+
+      .wf-rail-fill {
+        height: 100%;
+        background: var(--dj-deck-b);
+      }
+
+      .wf-rail-ticks {
+        position: absolute;
+        inset: 0;
+        background-image: repeating-linear-gradient(
+          90deg,
+          rgba(255, 255, 255, 0.08) 0px,
+          rgba(255, 255, 255, 0.08) 1px,
+          transparent 1px,
+          transparent 10%
+        );
+        pointer-events: none;
+      }
+
+      .wf-rail-label {
+        position: absolute;
+        right: 6px;
+        bottom: 3px;
+        font-family: var(--dj-mono);
+        font-size: 9px;
+        color: var(--dj-text-muted);
+        pointer-events: none;
+      }
+
       .preview-error {
         font-size: 11px;
         color: var(--dj-red);
+      }
+
+      .preview-info {
+        font-size: 11px;
+        color: var(--dj-yellow);
       }
 
       /* Cue Point Controls */
@@ -363,12 +412,14 @@ export class MaDjDeckCue extends LitElement {
   @state() private _previewTime = 0;
   @state() private _previewVolume = 0.85;
   @state() private _previewError: string | null = null;
+  @state() private _audioDuration: number | null = null;
   @state() private _isDragging = false;
 
   @query('audio') private _audioEl?: HTMLAudioElement;
   @query('.waveform') private _waveformEl?: HTMLDivElement;
 
   private _loadedTrackId: string | null = null;
+  private _pendingSeekTime: number | null = null;
 
   updated(changed: Map<string, unknown>): void {
     if (changed.has('track')) {
@@ -378,6 +429,12 @@ export class MaDjDeckCue extends LitElement {
         this.stopPreview();
         this._previewTime = 0;
         this._previewError = null;
+        this._audioDuration = null;
+        this._pendingSeekTime = null;
+        if (this._audioEl) {
+          this._audioEl.removeAttribute('src');
+          this._audioEl.load();
+        }
       }
     }
     if (changed.has('previewUrl') && this._previewPlaying && this._audioEl && isSafeMediaUrl(this.previewUrl)) {
@@ -385,7 +442,7 @@ export class MaDjDeckCue extends LitElement {
         this._audioEl.src = this.previewUrl;
         this._audioEl.volume = this._previewVolume;
         void this._audioEl.play().catch((err) => {
-          this._previewError = `Preview konnte nicht gestartet werden: ${String(err)}`;
+          this._previewError = this._formatPlayError(err);
           this._previewPlaying = false;
         });
       }
@@ -410,7 +467,44 @@ export class MaDjDeckCue extends LitElement {
     );
   }
 
-  private async _togglePreview(): Promise<void> {
+  private _formatPlayError(err: unknown): string {
+    const raw = String(err);
+    if (raw.includes('NotSupportedError')) {
+      return 'Preview-Quelle wird von diesem Browser oder Provider nicht unterstützt.';
+    }
+    if (raw.includes('NotAllowedError')) {
+      return 'Wiedergabe blockiert – bitte erneut auf CUE LISTEN tippen.';
+    }
+    return `Preview konnte nicht gestartet werden: ${raw}`;
+  }
+
+  private _getSeekableMax(): number | null {
+    const el = this._audioEl;
+    if (!el) return null;
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      return el.duration;
+    }
+    if (el.seekable && el.seekable.length > 0) {
+      const end = el.seekable.end(el.seekable.length - 1);
+      if (Number.isFinite(end) && end > 0) {
+        return end;
+      }
+    }
+    return this._audioDuration;
+  }
+
+  private _applyAudioSeek(target: number): void {
+    this._pendingSeekTime = target;
+    const el = this._audioEl;
+    if (!el || el.readyState < 1) return;
+    const maxPos = this._getSeekableMax();
+    if (maxPos !== null && maxPos > 0) {
+      el.currentTime = Math.max(0, Math.min(target, maxPos));
+      this._pendingSeekTime = target > maxPos ? target : null;
+    }
+  }
+
+  private _togglePreview(): void {
     if (!this.track) return;
     if (this._previewPlaying) {
       this.stopPreview();
@@ -424,22 +518,21 @@ export class MaDjDeckCue extends LitElement {
       this._previewPlaying = true;
       return;
     }
-    if (this._audioEl) {
-      if (!this._audioEl.src || !this._audioEl.src.includes(this.previewUrl)) {
-        this._audioEl.src = this.previewUrl;
-      }
-      this._audioEl.volume = this._previewVolume;
-      if (isTrackSeekable(this.track) && this._previewTime > 0 && Number.isFinite(this._audioEl.duration)) {
-        this._audioEl.currentTime = Math.min(this._previewTime, this._audioEl.duration);
-      }
-      try {
-        await this._audioEl.play();
-        this._previewPlaying = true;
-      } catch (err) {
-        this._previewError = `Preview konnte nicht gestartet werden: ${String(err)}`;
-        this._previewPlaying = false;
-      }
+    const el = this._audioEl;
+    if (!el) return;
+    if (!el.src || !el.src.includes(this.previewUrl)) {
+      el.src = this.previewUrl;
     }
+    el.volume = this._previewVolume;
+    if (isTrackSeekable(this.track) && this._previewTime > 0) {
+      this._applyAudioSeek(this._previewTime);
+    }
+    // Call play() synchronously inside the tap gesture so mobile browsers allow playback.
+    this._previewPlaying = true;
+    void el.play().catch((err) => {
+      this._previewError = this._formatPlayError(err);
+      this._previewPlaying = false;
+    });
   }
 
   private _onPreviewVolChange(ev: Event): void {
@@ -447,6 +540,17 @@ export class MaDjDeckCue extends LitElement {
     this._previewVolume = Math.max(0, Math.min(1, val));
     if (this._audioEl) {
       this._audioEl.volume = this._previewVolume;
+    }
+  }
+
+  private _onAudioMetadata(): void {
+    const el = this._audioEl;
+    if (!el) return;
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      this._audioDuration = el.duration;
+    }
+    if (this._pendingSeekTime !== null) {
+      this._applyAudioSeek(this._pendingSeekTime);
     }
   }
 
@@ -462,7 +566,7 @@ export class MaDjDeckCue extends LitElement {
 
   private _onAudioError(): void {
     this._previewPlaying = false;
-    this._previewError = 'Audio-Preview stream konnte nicht geladen werden.';
+    this._previewError = 'Audio-Preview konnte nicht geladen werden (Provider oder Netzwerk).';
   }
 
   private _seekFromPointer(clientX: number): void {
@@ -473,9 +577,7 @@ export class MaDjDeckCue extends LitElement {
     const duration = this.track.duration ?? 0;
     const target = Math.round(ratio * duration * 10) / 10;
     this._previewTime = target;
-    if (this._audioEl && this._audioEl.readyState >= 1 && Number.isFinite(this._audioEl.duration)) {
-      this._audioEl.currentTime = Math.min(target, this._audioEl.duration);
-    }
+    this._applyAudioSeek(target);
   }
 
   private _onPointerDown(ev: PointerEvent): void {
@@ -506,31 +608,17 @@ export class MaDjDeckCue extends LitElement {
     const updated = adjustCuePosition(base, delta, this.track.duration);
     this._emitCueChange(updated);
     this._previewTime = updated;
-    if (this._audioEl && this._audioEl.readyState >= 1 && Number.isFinite(this._audioEl.duration)) {
-      this._audioEl.currentTime = Math.min(updated, this._audioEl.duration);
-    }
+    this._applyAudioSeek(updated);
   }
 
   private _onJumpCue(): void {
     if (!this.track || !isTrackSeekable(this.track) || this.cuePosition === null) return;
     this._previewTime = this.cuePosition;
-    if (this._audioEl && this._audioEl.readyState >= 1 && Number.isFinite(this._audioEl.duration)) {
-      this._audioEl.currentTime = Math.min(this.cuePosition, this._audioEl.duration);
-    }
+    this._applyAudioSeek(this.cuePosition);
   }
 
   private _onClearCue(): void {
     this._emitCueChange(null);
-  }
-
-  private _getBars(): number[] {
-    if (this.waveform && this.waveform.length > 0) {
-      return this.waveform;
-    }
-    return Array.from({ length: DEFAULT_WAVEFORM_BARS }, (_, i) => {
-      const wave = 0.28 + 0.45 * Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.13));
-      return Math.min(0.95, wave);
-    });
   }
 
   render() {
@@ -556,7 +644,13 @@ export class MaDjDeckCue extends LitElement {
       duration !== null && this.cuePosition !== null
         ? Math.min(100, (this.cuePosition / duration) * 100)
         : null;
-    const bars = this._getBars();
+    const hasWaveform = Boolean(this.waveform && this.waveform.length > 0);
+    const clipLimit =
+      this._audioDuration !== null && duration !== null && this._audioDuration + 1 < duration
+        ? this._audioDuration
+        : null;
+    const refCueOrTime = this.cuePosition ?? this._previewTime;
+    const beyondPreviewLimit = clipLimit !== null && refCueOrTime > clipLimit;
     const coverSrc = isSafeMediaUrl(this.imageUrl)
       ? this.imageUrl
       : isSafeMediaUrl(track.image_url)
@@ -626,18 +720,34 @@ export class MaDjDeckCue extends LitElement {
             @pointermove=${this._onPointerMove}
             @pointerup=${this._onPointerUp}
           >
-            ${bars.map((val, idx) => {
-              const pct = (idx / bars.length) * 100;
-              return html`<div
-                class="wf-bar ${pct <= progressPct ? 'played' : ''}"
-                style="height: ${Math.max(12, Math.round(val * 100))}%"
-              ></div>`;
-            })}
+            ${hasWaveform
+              ? this.waveform!.map((val, idx) => {
+                  const pct = (idx / this.waveform!.length) * 100;
+                  return html`<div
+                    class="wf-bar ${pct <= progressPct ? 'played' : ''}"
+                    style="height: ${Math.max(12, Math.round(val * 100))}%"
+                  ></div>`;
+                })
+              : html`
+                  <div class="wf-flat-rail">
+                    <div class="wf-rail-ticks"></div>
+                    <div class="wf-rail-track">
+                      <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
+                    </div>
+                    <span class="wf-rail-label">Scrub-Leiste (keine MA-Analyse)</span>
+                  </div>
+                `}
             ${cuePct !== null
               ? html`<div class="wf-cue-pin" style="left: ${cuePct.toFixed(2)}%"></div>`
               : nothing}
             <div class="wf-cursor" style="left: ${progressPct.toFixed(2)}%"></div>
           </div>
+          ${beyondPreviewLimit
+            ? html`<div class="preview-info">
+                Preview-Clip endet bei ${formatMediaTime(clipLimit)} (MA-Limit) – Cue-Point
+                ${formatCuePoint(refCueOrTime)} gilt trotzdem für TRANSITION NOW.
+              </div>`
+            : nothing}
           ${this._previewError ? html`<div class="preview-error">${this._previewError}</div>` : nothing}
         </div>
 
@@ -695,6 +805,8 @@ export class MaDjDeckCue extends LitElement {
         <audio
           preload="none"
           style="display:none"
+          @loadedmetadata=${this._onAudioMetadata}
+          @durationchange=${this._onAudioMetadata}
           @timeupdate=${this._onAudioTimeUpdate}
           @ended=${this._onAudioEnded}
           @error=${this._onAudioError}

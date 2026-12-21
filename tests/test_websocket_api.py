@@ -218,3 +218,15 @@ async def test_ws_queue_actions(hass: Any) -> None:
         assert conn.errors == []
     finally:
         await coordinator.async_stop()
+
+
+async def test_ws_seek_command(hass: Any) -> None:
+    coordinator, fake, conn = await _setup_ws(hass)
+    try:
+        handler = websocket_api._registered_commands["ma_dj/seek"]
+        await handler(hass, conn, {"id": 11, "type": "ma_dj/seek", "queue_id": "living", "position": 45.4})
+        seek_calls = [c[1] for c in fake.commands if c[0] == "player_queues/seek"]
+        assert seek_calls == [{"queue_id": "living", "position": 45}]
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()

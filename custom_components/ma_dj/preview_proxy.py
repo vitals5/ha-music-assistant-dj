@@ -7,6 +7,8 @@ import base64
 import binascii
 import json
 import logging
+import time
+from collections import OrderedDict
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -63,6 +65,34 @@ def _is_same_origin(target_url: str, base_url: str) -> bool:
     return _effective_port(target) == _effective_port(base)
 
 
+_PREVIEW_CACHE_MAX_ITEMS = 5
+_PREVIEW_CACHE_MAX_BYTES = 4 * 1024 * 1024
+_PREVIEW_CACHE_TTL_SECONDS = 120.0
+
+
+def _parse_byte_range(range_header: str, total_len: int) -> tuple[int, int]:
+    """Parse a single HTTP `Range: bytes=start-end` header against `total_len`."""
+    if not range_header.lower().startswith("bytes=") or total_len <= 0:
+        raise ValueError("Invalid range header")
+    spec = range_header[6:].split(",", 1)[0].strip()
+    start_str, sep, end_str = spec.partition("-")
+    if not sep:
+        raise ValueError("Malformed range header")
+    if start_str == "":
+        suffix = int(end_str)
+        if suffix <= 0:
+            raise ValueError("Invalid suffix range")
+        start = max(0, total_len - suffix)
+        end = total_len - 1
+    else:
+        start = int(start_str)
+        end = int(end_str) if end_str else total_len - 1
+        end = min(end, total_len - 1)
+    if start < 0 or start >= total_len or start > end:
+        raise ValueError("Range not satisfiable")
+    return start, end
+
+
 class MaDjPreviewProxyView(HomeAssistantView):
     """Stream Deck B track previews through Home Assistant (Zero-CORS, Range-aware)."""
 
@@ -73,6 +103,74 @@ class MaDjPreviewProxyView(HomeAssistantView):
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize the preview proxy view."""
         self.hass = hass
+        self._clip_cache: OrderedDict[tuple[str, str | None, str | None], tuple[bytes, str, float]] = OrderedDict()
+
+    def _get_cached_clip(
+        self, cache_key: tuple[str, str | None, str | None]
+    ) -> tuple[bytes, str] | None:
+        """Return fresh cached clip bytes and content type, evicting stale entries."""
+        entry = self._clip_cache.get(cache_key)
+        if entry is None:
+            return None
+        data, content_type, stored_at = entry
+        if time.monotonic() - stored_at > _PREVIEW_CACHE_TTL_SECONDS:
+            self._clip_cache.pop(cache_key, None)
+            return None
+        self._clip_cache.move_to_end(cache_key)
+        return data, content_type
+
+    def _store_cached_clip(
+        self,
+        cache_key: tuple[str, str | None, str | None],
+        data: bytes,
+        content_type: str,
+    ) -> None:
+        """Store a bounded preview clip in memory so subsequent Range seeks work cleanly."""
+        if not data or len(data) > _PREVIEW_CACHE_MAX_BYTES:
+            return
+        self._clip_cache[cache_key] = (data, content_type, time.monotonic())
+        self._clip_cache.move_to_end(cache_key)
+        while len(self._clip_cache) > _PREVIEW_CACHE_MAX_ITEMS:
+            self._clip_cache.popitem(last=False)
+
+    def _serve_from_cache(
+        self,
+        request: web.Request,
+        data: bytes,
+        content_type: str,
+    ) -> web.Response:
+        """Serve full or byte-ranged response directly from cached preview bytes."""
+        total_len = len(data)
+        range_header = request.headers.get("Range")
+        if range_header:
+            try:
+                start, end = _parse_byte_range(range_header, total_len)
+            except ValueError as err:
+                raise web.HTTPRequestRangeNotSatisfiable(
+                    headers={"Content-Range": f"bytes */{total_len}"}
+                ) from err
+            sliced = data[start : end + 1]
+            return web.Response(
+                body=sliced,
+                status=206,
+                headers={
+                    "Content-Type": content_type,
+                    "Accept-Ranges": "bytes",
+                    "Content-Range": f"bytes {start}-{end}/{total_len}",
+                    "Content-Length": str(len(sliced)),
+                    "Cache-Control": "no-store",
+                },
+            )
+        return web.Response(
+            body=data,
+            status=200,
+            headers={
+                "Content-Type": content_type,
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(total_len),
+                "Cache-Control": "no-store",
+            },
+        )
 
     async def get(self, request: web.Request) -> web.StreamResponse:
         """Proxy preview audio stream from Music Assistant to the browser."""
@@ -116,6 +214,11 @@ class MaDjPreviewProxyView(HomeAssistantView):
         if coordinator is None:
             raise web.HTTPServiceUnavailable(text="MA DJ Desk integration is not ready")
 
+        cache_key = (uri, provider, item_id)
+        cached = self._get_cached_clip(cache_key)
+        if cached is not None:
+            return self._serve_from_cache(request, cached[0], cached[1])
+
         try:
             upstream_url, upstream_headers = await coordinator.async_resolve_preview_url(
                 uri=uri,
@@ -147,8 +250,9 @@ class MaDjPreviewProxyView(HomeAssistantView):
                     raise web.HTTPRequestRangeNotSatisfiable(text=body or "Range not satisfiable")
                 raise web.HTTPBadGateway(text=f"Upstream preview returned HTTP {status}")
 
+            content_type = upstream_resp.headers.get("Content-Type", "audio/aac")
             out_headers: dict[str, str] = {
-                "Content-Type": upstream_resp.headers.get("Content-Type", "audio/aac"),
+                "Content-Type": content_type,
                 "Accept-Ranges": upstream_resp.headers.get("Accept-Ranges", "bytes"),
                 "Cache-Control": "no-store",
             }
@@ -157,6 +261,12 @@ class MaDjPreviewProxyView(HomeAssistantView):
                 if val is not None:
                     out_headers[passthrough] = val
 
+            should_cache = (
+                upstream_resp.status == 200
+                and upstream_resp.headers.get("Content-Length") is None
+            )
+            buffered = bytearray() if should_cache else None
+
             status_code = 206 if upstream_resp.status == 206 else 200
             resp = web.StreamResponse(status=status_code, headers=out_headers)
             await resp.prepare(request)
@@ -164,9 +274,16 @@ class MaDjPreviewProxyView(HomeAssistantView):
             async for chunk in upstream_resp.content.iter_chunked(PREVIEW_CHUNK_SIZE):
                 if not chunk:
                     continue
+                if buffered is not None:
+                    if len(buffered) + len(chunk) <= _PREVIEW_CACHE_MAX_BYTES:
+                        buffered.extend(chunk)
+                    else:
+                        buffered = None
                 await resp.write(chunk)
 
             await resp.write_eof()
+            if buffered:
+                self._store_cached_clip(cache_key, bytes(buffered), content_type)
             return resp
         except (ConnectionResetError, ClientConnectionResetError, BrokenPipeError):
             _LOGGER.debug("Preview client disconnected early for %s", uri)
