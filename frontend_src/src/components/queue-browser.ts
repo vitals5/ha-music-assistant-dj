@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { MaDjPlaylist, MaDjQueueItem, MaDjSearchTrack } from '../types';
-import { formatBpm, formatMediaTime } from '../utils/dj-helpers';
+import { formatBpm, formatMediaTime, isSafeMediaUrl } from '../utils/dj-helpers';
 import { traktorThemeStyles } from '../styles/traktor-theme';
 
 @customElement('ma-dj-queue-browser')
@@ -264,7 +264,8 @@ export class MaDjQueueBrowser extends LitElement {
 
   private _img(url: string | null): string | null {
     if (!url) return null;
-    return this.signedImages[url] ?? url;
+    const candidate = this.signedImages[url] ?? url;
+    return isSafeMediaUrl(candidate) ? candidate : null;
   }
 
   private _switchTab(tab: 'queue' | 'search'): void {

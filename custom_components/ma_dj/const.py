@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.1.0"
+VERSION: Final = "0.1.1"
 
 # Frontend / sidebar panel registration
 STATIC_URL_BASE: Final = "/ma_dj_static"

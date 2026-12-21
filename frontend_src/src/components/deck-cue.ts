@@ -7,6 +7,7 @@ import {
   formatBpm,
   formatCuePoint,
   formatMediaTime,
+  isSafeMediaUrl,
   isTrackSeekable,
 } from '../utils/dj-helpers';
 import { traktorThemeStyles } from '../styles/traktor-theme';
@@ -379,7 +380,7 @@ export class MaDjDeckCue extends LitElement {
         this._previewError = null;
       }
     }
-    if (changed.has('previewUrl') && this._previewPlaying && this._audioEl && this.previewUrl) {
+    if (changed.has('previewUrl') && this._previewPlaying && this._audioEl && isSafeMediaUrl(this.previewUrl)) {
       if (this._audioEl.src !== this.previewUrl) {
         this._audioEl.src = this.previewUrl;
         this._audioEl.volume = this._previewVolume;
@@ -416,7 +417,7 @@ export class MaDjDeckCue extends LitElement {
       return;
     }
     this._previewError = null;
-    if (!this.previewUrl) {
+    if (!isSafeMediaUrl(this.previewUrl)) {
       this.dispatchEvent(
         new CustomEvent('request-preview', { detail: this.track, bubbles: true, composed: true }),
       );
@@ -556,7 +557,11 @@ export class MaDjDeckCue extends LitElement {
         ? Math.min(100, (this.cuePosition / duration) * 100)
         : null;
     const bars = this._getBars();
-    const coverSrc = this.imageUrl ?? track.image_url;
+    const coverSrc = isSafeMediaUrl(this.imageUrl)
+      ? this.imageUrl
+      : isSafeMediaUrl(track.image_url)
+        ? track.image_url
+        : null;
 
     return html`
       <section class="deck-card deck-b">

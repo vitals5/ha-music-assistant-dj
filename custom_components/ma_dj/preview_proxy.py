@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import json
 import logging
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -19,6 +22,15 @@ if TYPE_CHECKING:
     from .coordinator import MaDjCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _decode_b64url(raw: str) -> str:
+    """Decode an unpadded URL-safe base64 UTF-8 string."""
+    padded = raw + "=" * (-len(raw) % 4)
+    try:
+        return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except (ValueError, UnicodeDecodeError, binascii.Error) as err:
+        raise ValueError("Invalid base64url parameter") from err
 
 
 def _get_coordinator(hass: HomeAssistant, entry_id: str | None = None) -> MaDjCoordinator | None:
@@ -64,29 +76,45 @@ class MaDjPreviewProxyView(HomeAssistantView):
 
     async def get(self, request: web.Request) -> web.StreamResponse:
         """Proxy preview audio stream from Music Assistant to the browser."""
-        uri = request.query.get("uri", "").strip()
+        b64_payload = request.query.get("b64", "").strip()
+        if b64_payload:
+            try:
+                decoded = json.loads(_decode_b64url(b64_payload))
+            except (ValueError, json.JSONDecodeError) as err:
+                raise web.HTTPBadRequest(text="Invalid query parameter: b64") from err
+            if not isinstance(decoded, dict):
+                raise web.HTTPBadRequest(text="Decoded 'b64' payload must be a JSON object")
+            uri = str(decoded.get("uri") or "").strip()
+            provider = str(decoded["provider"]).strip() if decoded.get("provider") else None
+            item_id = str(decoded["item_id"]).strip() if decoded.get("item_id") else None
+            start_raw = decoded.get("start")
+            entry_id = request.query.get("entry_id") or (
+                str(decoded["entry_id"]).strip() if decoded.get("entry_id") else None
+            )
+        else:
+            uri = request.query.get("uri", "").strip()
+            provider = request.query.get("provider") or None
+            item_id = request.query.get("item_id") or None
+            start_raw = request.query.get("start")
+            entry_id = request.query.get("entry_id")
+
         if not uri:
             raise web.HTTPBadRequest(text="Missing required query parameter: uri")
 
-        start_raw = request.query.get("start")
         start_seconds: float | None = None
         if start_raw is not None and start_raw != "":
             try:
                 start_seconds = float(start_raw)
                 if start_seconds < 0:
                     raise ValueError("negative")
-            except ValueError as err:
+            except (TypeError, ValueError) as err:
                 raise web.HTTPBadRequest(
                     text="Query parameter 'start' must be a non-negative number"
                 ) from err
 
-        entry_id = request.query.get("entry_id")
         coordinator = _get_coordinator(self.hass, entry_id)
         if coordinator is None:
             raise web.HTTPServiceUnavailable(text="MA DJ Desk integration is not ready")
-
-        provider = request.query.get("provider") or None
-        item_id = request.query.get("item_id") or None
 
         try:
             upstream_url, upstream_headers = await coordinator.async_resolve_preview_url(
@@ -169,9 +197,16 @@ class MaDjImageProxyView(HomeAssistantView):
 
     async def get(self, request: web.Request) -> web.StreamResponse:
         """Fetch and return an image hosted by the configured Music Assistant server."""
-        raw_url = request.query.get("url", "").strip()
+        b64_url = request.query.get("b64", "").strip()
+        if b64_url:
+            try:
+                raw_url = _decode_b64url(b64_url).strip()
+            except ValueError as err:
+                raise web.HTTPBadRequest(text="Invalid query parameter: b64") from err
+        else:
+            raw_url = request.query.get("url", "").strip()
         if not raw_url:
-            raise web.HTTPBadRequest(text="Missing required query parameter: url")
+            raise web.HTTPBadRequest(text="Missing required query parameter: b64 or url")
 
         entry_id = request.query.get("entry_id")
         coordinator = _get_coordinator(self.hass, entry_id)

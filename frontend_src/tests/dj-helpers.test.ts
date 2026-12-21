@@ -4,10 +4,12 @@ import {
   clampCrossfadeDuration,
   computeBpmCompatibility,
   computeLiveElapsed,
+  encodeBase64Url,
   formatBpm,
   formatCuePoint,
   formatMediaTime,
   formatRemainingTime,
+  isSafeMediaUrl,
   isTrackSeekable,
   isWarningRemaining,
   resolveDeckBTrack,
@@ -169,5 +171,31 @@ describe('playback timing, seekability, and Deck B state helpers', () => {
     expect(resolveDeckBTrack(state, null)?.queue_item_id).toBe('q1');
     expect(resolveDeckBTrack(state, 'q2')?.queue_item_id).toBe('q2');
     expect(resolveDeckBTrack(state, 'missing')?.queue_item_id).toBe('q1');
+  });
+});
+
+describe('media URL safety and base64url encoding', () => {
+  it('blocks unsigned /api/ma_dj/ proxy URLs to prevent HA 401 IP bans', () => {
+    expect(isSafeMediaUrl(null)).toBe(false);
+    expect(isSafeMediaUrl(undefined)).toBe(false);
+    expect(isSafeMediaUrl('')).toBe(false);
+    expect(isSafeMediaUrl('/api/ma_dj/image?b64=abc')).toBe(false);
+    expect(isSafeMediaUrl('/api/ma_dj/preview?b64=xyz')).toBe(false);
+    expect(isSafeMediaUrl('/api/ma_dj/image?b64=abc&authSig=TOKEN')).toBe(true);
+    expect(isSafeMediaUrl('/api/ma_dj/preview?b64=xyz&authSig=TOKEN')).toBe(true);
+    expect(isSafeMediaUrl('https://i.scdn.co/image/cover.jpg')).toBe(true);
+  });
+
+  it('encodes UTF-8 and special URI characters into unpadded base64url', () => {
+    const raw = JSON.stringify({
+      uri: 'filesystem://track/100% Pure & Loud #1 — Café.flac',
+      provider: 'filesystem',
+    });
+    const encoded = encodeBase64Url(raw);
+    expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
+    const padded = encoded.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (encoded.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    expect(new TextDecoder().decode(bytes)).toBe(raw);
   });
 });

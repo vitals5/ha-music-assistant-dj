@@ -6,6 +6,7 @@ import {
   formatBpm,
   formatMediaTime,
   formatRemainingTime,
+  isSafeMediaUrl,
   isWarningRemaining,
 } from '../utils/dj-helpers';
 import { traktorThemeStyles } from '../styles/traktor-theme';
@@ -275,7 +276,11 @@ export class MaDjDeckLive extends LitElement {
         ? Math.min(40, (this.crossfadeDuration / duration) * 100)
         : 0;
     const isPlaying = deck.state === 'playing';
-    const coverSrc = this.imageUrl ?? deck.image_url;
+    const coverSrc = isSafeMediaUrl(this.imageUrl)
+      ? this.imageUrl
+      : isSafeMediaUrl(deck.image_url)
+        ? deck.image_url
+        : null;
 
     return html`
       <section class="deck-card deck-a">

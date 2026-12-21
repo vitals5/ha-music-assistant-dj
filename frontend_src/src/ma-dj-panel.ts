@@ -10,6 +10,8 @@ import type {
 } from './types';
 import {
   clampCrossfadeDuration,
+  encodeBase64Url,
+  isSafeMediaUrl,
   resolveDeckBTrack,
 } from './utils/dj-helpers';
 import { traktorThemeStyles } from './styles/traktor-theme';
@@ -32,6 +34,14 @@ const DEFAULT_CONFIG: MaDjConfig = {
   dj_outro_trim_mode: 'off',
 };
 
+const SIGNED_URL_EXPIRES_SECONDS = 3600;
+const SIGNED_URL_REFRESH_BUFFER_MS = 120_000;
+
+interface SignedUrlEntry {
+  url: string;
+  expiresAt: number;
+}
+
 @customElement('ma-dj-panel')
 export class MaDjPanel extends LitElement {
   static styles = [traktorThemeStyles];
@@ -44,8 +54,9 @@ export class MaDjPanel extends LitElement {
   @state() private _nowMs = Date.now();
   @state() private _manualDeckBId: string | null = null;
   @state() private _cuePosition: number | null = null;
-  @state() private _signedImages: Record<string, string> = {};
+  @state() private _signedImages: Record<string, SignedUrlEntry> = {};
   @state() private _previewSignedUrl: string | null = null;
+  @state() private _previewSignedExpiresAt = 0;
   @state() private _previewForUri: string | null = null;
   @state() private _waveform: number[] | null = null;
   @state() private _waveformForUri: string | null = null;
@@ -94,6 +105,7 @@ export class MaDjPanel extends LitElement {
       }
       if (deckB && deckB.uri !== this._previewForUri) {
         this._previewSignedUrl = null;
+        this._previewSignedExpiresAt = 0;
         this._previewForUri = null;
       }
     }
@@ -119,13 +131,6 @@ export class MaDjPanel extends LitElement {
         },
         { type: 'ma_dj/subscribe_state' },
       );
-      // Initial snapshot may be returned directly via callWS if subscribeMessage only emits events
-      if (!this._state) {
-        const initial = await this.hass.callWS<MaDjState>({ type: 'ma_dj/subscribe_state' });
-        if (initial && typeof initial === 'object' && 'config' in initial) {
-          this._state = initial;
-        }
-      }
     } catch (err) {
       this._wsError = `HA-WebSocket-Fehler: ${String(err)}`;
     } finally {
@@ -133,21 +138,36 @@ export class MaDjPanel extends LitElement {
     }
   }
 
-  private async _signPath(path: string): Promise<string> {
+  private async _signPath(
+    path: string,
+    expiresSec: number = SIGNED_URL_EXPIRES_SECONDS,
+  ): Promise<string | null> {
     if (!path.startsWith('/api/ma_dj/')) return path;
-    if (!this.hass?.callWS) return path;
+    if (isSafeMediaUrl(path)) return path;
+    if (!this.hass?.callWS) return null;
     try {
       const res = await this.hass.callWS<{ path?: string }>({
         type: 'auth/sign_path',
         path,
+        expires: expiresSec,
       });
-      if (res && typeof res.path === 'string') {
+      if (res && isSafeMediaUrl(res.path)) {
         return res.path;
       }
     } catch {
-      // Fallback to raw path in mock environments without auth/sign_path
+      // Never fall back to an unsigned /api/ma_dj/ path (would cause 401 -> IP ban).
     }
-    return path;
+    return null;
+  }
+
+  private _resolveSafeImageUrl(rawUrl: string | null | undefined): string | null {
+    if (!rawUrl) return null;
+    if (isSafeMediaUrl(rawUrl)) return rawUrl;
+    const cached = this._signedImages[rawUrl];
+    if (cached && Date.now() < cached.expiresAt && isSafeMediaUrl(cached.url)) {
+      return cached.url;
+    }
+    return null;
   }
 
   private _signVisibleImages(): void {
@@ -162,13 +182,26 @@ export class MaDjPanel extends LitElement {
       if (track.image_url) urls.add(track.image_url);
     }
 
+    const now = Date.now();
     for (const rawUrl of urls) {
-      if (!rawUrl.startsWith('/api/ma_dj/') || this._signedImages[rawUrl] || this._signingImages.has(rawUrl)) {
+      if (!rawUrl.startsWith('/api/ma_dj/') || isSafeMediaUrl(rawUrl) || this._signingImages.has(rawUrl)) {
+        continue;
+      }
+      const cached = this._signedImages[rawUrl];
+      if (cached && now < cached.expiresAt - SIGNED_URL_REFRESH_BUFFER_MS) {
         continue;
       }
       this._signingImages.add(rawUrl);
-      void this._signPath(rawUrl).then((signed) => {
-        this._signedImages = { ...this._signedImages, [rawUrl]: signed };
+      void this._signPath(rawUrl, SIGNED_URL_EXPIRES_SECONDS).then((signed) => {
+        if (signed) {
+          this._signedImages = {
+            ...this._signedImages,
+            [rawUrl]: {
+              url: signed,
+              expiresAt: Date.now() + SIGNED_URL_EXPIRES_SECONDS * 1000,
+            },
+          };
+        }
         this._signingImages.delete(rawUrl);
       });
     }
@@ -193,13 +226,21 @@ export class MaDjPanel extends LitElement {
 
   private async _onRequestPreview(ev: CustomEvent<MaDjQueueItem>): Promise<void> {
     const track = ev.detail;
-    const params = new URLSearchParams({ uri: track.uri });
-    if (track.provider) params.set('provider', track.provider);
-    if (track.item_id) params.set('item_id', track.item_id);
-    const rawPath = `/api/ma_dj/preview?${params.toString()}`;
-    const signed = await this._signPath(rawPath);
+    const payload: Record<string, string> = { uri: track.uri };
+    if (track.provider) payload.provider = track.provider;
+    if (track.item_id) payload.item_id = track.item_id;
+    const rawPath = `/api/ma_dj/preview?b64=${encodeBase64Url(JSON.stringify(payload))}`;
+    const signed = await this._signPath(rawPath, SIGNED_URL_EXPIRES_SECONDS);
+    if (!signed) {
+      this._wsError = 'Preview-URL konnte nicht signiert werden.';
+      this._previewSignedUrl = null;
+      this._previewSignedExpiresAt = 0;
+      this._previewForUri = null;
+      return;
+    }
     this._previewForUri = track.uri;
     this._previewSignedUrl = signed;
+    this._previewSignedExpiresAt = Date.now() + (SIGNED_URL_EXPIRES_SECONDS * 1000) - SIGNED_URL_REFRESH_BUFFER_MS;
   }
 
   private async _onConfigChange(values: Partial<MaDjConfig>): Promise<void> {
@@ -389,8 +430,21 @@ export class MaDjPanel extends LitElement {
     const activePlayer = players.find((p) => p.queue_id === st?.selected_queue_id) ?? null;
     const deckA = st?.deck_a ?? null;
     const deckB = resolveDeckBTrack(st, this._manualDeckBId);
-    const deckAImg = deckA?.image_url ? this._signedImages[deckA.image_url] ?? deckA.image_url : null;
-    const deckBImg = deckB?.image_url ? this._signedImages[deckB.image_url] ?? deckB.image_url : null;
+    const deckAImg = this._resolveSafeImageUrl(deckA?.image_url);
+    const deckBImg = this._resolveSafeImageUrl(deckB?.image_url);
+    const activePreviewUrl =
+      this._previewForUri === deckB?.uri &&
+      this._previewSignedUrl &&
+      Date.now() < this._previewSignedExpiresAt &&
+      isSafeMediaUrl(this._previewSignedUrl)
+        ? this._previewSignedUrl
+        : null;
+    const signedImageMap: Record<string, string> = {};
+    for (const [raw, entry] of Object.entries(this._signedImages)) {
+      if (Date.now() < entry.expiresAt && isSafeMediaUrl(entry.url)) {
+        signedImageMap[raw] = entry.url;
+      }
+    }
     const disconnected = st !== null && !st.connected;
 
     return html`
@@ -499,7 +553,7 @@ export class MaDjPanel extends LitElement {
             .track=${deckB}
             .deckABpm=${deckA?.bpm ?? null}
             .imageUrl=${deckBImg}
-            .previewUrl=${this._previewForUri === deckB?.uri ? this._previewSignedUrl : null}
+            .previewUrl=${activePreviewUrl}
             .waveform=${this._waveformForUri === deckB?.uri ? this._waveform : null}
             .cuePosition=${this._cuePosition}
             @request-preview=${this._onRequestPreview}
@@ -515,7 +569,7 @@ export class MaDjPanel extends LitElement {
           .searchResults=${this._searchResults}
           .playlists=${this._playlists}
           .loadingSearch=${this._loadingSearch}
-          .signedImages=${this._signedImages}
+          .signedImages=${signedImageMap}
           @load-deck-b=${this._onLoadDeckB}
           @queue-play-next=${this._onQueuePlayNext}
           @queue-move=${this._onQueueMove}

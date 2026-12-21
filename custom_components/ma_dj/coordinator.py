@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import math
@@ -316,7 +317,9 @@ def _build_proxy_image_url(item: Any, ma_url: str, size: int = 256) -> str | Non
     base = urlparse(ma_url)
     target = urlparse(raw_url)
     if target.scheme == base.scheme and (target.hostname or "").lower() == (base.hostname or "").lower():
-        return f"{IMAGE_PROXY_URL}?url={quote(raw_url, safe='')}"
+        # Use unpadded base64url so HA's async_sign_path / yarl never alters encoded characters.
+        b64 = base64.urlsafe_b64encode(raw_url.encode("utf-8")).decode("ascii").rstrip("=")
+        return f"{IMAGE_PROXY_URL}?b64={b64}"
     return raw_url
 
 

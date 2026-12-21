@@ -51,17 +51,72 @@ async def test_ws_subscribe_state_and_unsubscribe(hass: Any) -> None:
         handler = websocket_api._registered_commands["ma_dj/subscribe_state"]
         handler(hass, conn, {"id": 1, "type": "ma_dj/subscribe_state"})
         assert len(conn.results) == 1
-        assert conn.results[0][1]["selected_queue_id"] == "living"
-
-        coordinator._emit_state()
+        assert conn.results[0] == (1, None)
         assert len(conn.messages) == 1
         assert conn.messages[0]["type"] == "event"
+        assert conn.messages[0]["event"]["selected_queue_id"] == "living"
+
+        coordinator._emit_state()
+        assert len(conn.messages) == 2
+        assert conn.messages[1]["type"] == "event"
 
         # Unsubscribe cleans up listener
         conn.subscriptions[1]()
         coordinator._emit_state()
-        assert len(conn.messages) == 1
+        assert len(conn.messages) == 2
     finally:
+        await coordinator.async_stop()
+
+
+async def test_ws_signs_proxy_image_urls_without_mutating_state(hass: Any) -> None:
+    import sys
+    import types
+
+    coordinator, _fake, conn = await _setup_ws(hass)
+    conn.refresh_token_id = "rt-123"
+    # Inject a MA-hosted cover image URL (proxy_id style) onto the active queue item
+    raw_url = "/api/ma_dj/image?b64=aHR0cDovL21hLmxvY2FsOjgwOTUvaW1hZ2Vwcm94eT9wYXRoPTE"
+    coordinator._queues["living"]["current_item"] = {
+        "queue_item_id": "a",
+        "name": "Track A",
+        "duration": 180,
+        "media_item": {"uri": "spotify://track/a", "name": "Track A"},
+    }
+    orig_build = coordinator.build_state_snapshot
+
+    def _build_with_img() -> dict[str, Any]:
+        snap = orig_build()
+        snap["deck_a"]["image_url"] = raw_url
+        snap["queue_items"][0]["image_url"] = raw_url
+        return snap
+
+    coordinator.build_state_snapshot = _build_with_img  # type: ignore[method-assign]
+
+    signed_calls: list[tuple[str, Any]] = []
+    auth_mod = types.ModuleType("homeassistant.components.http.auth")
+
+    def _fake_sign_path(_hass: Any, path: str, expiration: Any, *, refresh_token_id: str | None = None) -> str:
+        signed_calls.append((path, refresh_token_id))
+        return f"{path}&authSig=SIGNED_{int(expiration.total_seconds())}"
+
+    auth_mod.async_sign_path = _fake_sign_path
+    prev_mod = sys.modules.get("homeassistant.components.http.auth")
+    sys.modules["homeassistant.components.http.auth"] = auth_mod
+    try:
+        handler = websocket_api._registered_commands["ma_dj/subscribe_state"]
+        handler(hass, conn, {"id": 99, "type": "ma_dj/subscribe_state"})
+
+        event_payload = conn.messages[0]["event"]
+        assert event_payload["deck_a"]["image_url"] == f"{raw_url}&authSig=SIGNED_3600"
+        assert event_payload["queue_items"][0]["image_url"] == f"{raw_url}&authSig=SIGNED_3600"
+        assert ("/api/ma_dj/image?b64=aHR0cDovL21hLmxvY2FsOjgwOTUvaW1hZ2Vwcm94eT9wYXRoPTE", "rt-123") in signed_calls
+        # Coordinator snapshot must remain unmutated
+        assert coordinator.build_state_snapshot()["deck_a"]["image_url"] == raw_url
+    finally:
+        if prev_mod is None:
+            sys.modules.pop("homeassistant.components.http.auth", None)
+        else:
+            sys.modules["homeassistant.components.http.auth"] = prev_mod
         await coordinator.async_stop()
 
 

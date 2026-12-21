@@ -167,3 +167,119 @@ async def test_image_proxy_blocks_external_hosts(hass: Any) -> None:
     req = make_mocked_request("GET", "/api/ma_dj/image?url=http://169.254.169.254/latest/meta-data/")
     with pytest.raises(web.HTTPForbidden):
         await view.get(req)
+
+
+async def test_image_proxy_b64_roundtrip_with_yarl_signing(hass: Any) -> None:
+    import base64
+
+    from yarl import URL
+
+    hass.data[DOMAIN] = {"e1": _fake_coordinator()}
+    view = MaDjImageProxyView(hass)
+
+    raw_ma = "http://ma.local:8095/imageproxy?path=https%253A%252F%252Fi.scdn.co%252Fimage%252Fab676&provider=spotify&size=256"
+    b64 = base64.urlsafe_b64encode(raw_ma.encode("utf-8")).decode("ascii").rstrip("=")
+    path = f"/api/ma_dj/image?b64={b64}"
+
+    # Verify exact HA Core async_sign_path / async_validate_signed_request yarl round-trip
+    u1 = URL(path)
+    p1 = [list(itm) for itm in u1.query.items()]
+    signed_url = u1.with_query(list(u1.query.items()) + [("authSig", "SIG")])
+    signed_str = f"{signed_url.path}?{signed_url.query_string}"
+    u2 = URL(signed_str)
+    p2 = [list(itm) for itm in u2.query.items() if itm[0] != "authSig"]
+    assert p1 == p2
+
+    upstream = _FakeUpstreamResponse(chunks=[b"JPEGDATA"], headers={"Content-Type": "image/jpeg"})
+    captured_urls: list[str] = []
+
+    class _FakeSession:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _FakeUpstreamResponse:
+            captured_urls.append(url)
+            return upstream
+
+    req = make_mocked_request("GET", signed_str)
+    with patch("custom_components.ma_dj.preview_proxy.async_get_clientsession", return_value=_FakeSession()):
+        resp = await view.get(req)
+
+    assert resp.status == 200
+    assert resp.body == b"JPEGDATA"
+    assert captured_urls == [raw_ma]
+    assert upstream.closed is True
+
+
+async def test_preview_proxy_b64_roundtrip_with_special_uri(hass: Any) -> None:
+    import base64
+    import json
+
+    from yarl import URL
+
+    coord = _fake_coordinator()
+    seen_uris: list[tuple[str, str | None, str | None]] = []
+
+    async def _resolve(
+        uri: str,
+        provider: str | None = None,
+        item_id: str | None = None,
+        start: float | None = None,
+    ) -> tuple[str, dict[str, str]]:
+        seen_uris.append((uri, provider, item_id))
+        return "http://ma.local:8095/preview?token=xyz", {"Authorization": "Bearer tok123"}
+
+    coord.async_resolve_preview_url = _resolve
+    hass.data[DOMAIN] = {"e1": coord}
+    view = MaDjPreviewProxyView(hass)
+
+    payload = {
+        "uri": "filesystem://track/100% Pure & Loud #1.flac",
+        "provider": "filesystem",
+        "item_id": "100% Pure & Loud #1.flac",
+    }
+    b64 = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii").rstrip("=")
+    path = f"/api/ma_dj/preview?b64={b64}"
+
+    # Verify exact HA Core async_sign_path / async_validate_signed_request yarl round-trip
+    u1 = URL(path)
+    p1 = [list(itm) for itm in u1.query.items()]
+    signed_url = u1.with_query(list(u1.query.items()) + [("authSig", "SIG")])
+    signed_str = f"{signed_url.path}?{signed_url.query_string}"
+    u2 = URL(signed_str)
+    p2 = [list(itm) for itm in u2.query.items() if itm[0] != "authSig"]
+    assert p1 == p2
+
+    upstream = _FakeUpstreamResponse(chunks=[b"AUDIO"])
+
+    class _FakeSession:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _FakeUpstreamResponse:
+            return upstream
+
+    req = make_mocked_request("GET", signed_str)
+
+    async def _fake_prepare(self: Any, _req: Any) -> None:
+        self._prepared = True
+
+    async def _fake_write(self: Any, _data: bytes) -> None:
+        pass
+
+    async def _fake_eof(self: Any) -> None:
+        pass
+
+    with (
+        patch("custom_components.ma_dj.preview_proxy.async_get_clientsession", return_value=_FakeSession()),
+        patch.object(web.StreamResponse, "prepare", _fake_prepare),
+        patch.object(web.StreamResponse, "write", _fake_write),
+        patch.object(web.StreamResponse, "write_eof", _fake_eof),
+    ):
+        resp = await view.get(req)
+
+    assert resp.status == 200
+    assert seen_uris == [(payload["uri"], payload["provider"], payload["item_id"])]
+    assert upstream.closed is True
+
+
+async def test_proxy_invalid_b64_returns_400(hass: Any) -> None:
+    hass.data[DOMAIN] = {"e1": _fake_coordinator()}
+    with pytest.raises(web.HTTPBadRequest):
+        await MaDjImageProxyView(hass).get(make_mocked_request("GET", "/api/ma_dj/image?b64=!!!not-b64!!!"))
+    with pytest.raises(web.HTTPBadRequest):
+        await MaDjPreviewProxyView(hass).get(make_mocked_request("GET", "/api/ma_dj/preview?b64=!!!not-b64!!!"))
