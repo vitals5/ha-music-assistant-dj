@@ -1,5 +1,9 @@
 # Music Assistant DJ Desk (`ma_dj`)
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/logo.jpg" alt="Music Assistant DJ Desk Logo" width="380" />
+</p>
+
 Eigenständige, HACS-kompatible Home-Assistant-Integration für den DJ-Modus aus dem Music-Assistant-Fork (`vitals5/server`, Branch `build/ha-dj-mode`). Registriert ein Traktor-inspiriertes 2-Deck-Seitenleisten-Panel (**DJ Desk**) – 100 % lokal, Zero-CORS, ohne externe CDNs.
 
 ## Features
