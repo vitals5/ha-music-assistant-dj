@@ -191,6 +191,19 @@ export interface DjStrings {
     addedToQueueFeedback: (label: string) => string;
     addedNextFeedback: (label: string) => string;
     actionFailed: (err: string) => string;
+    shuffleOn: string;
+    shuffleOff: string;
+    shuffleTitle: string;
+    dynamicLockedTitle: string;
+    repeatLabel: string;
+    repeatOff: string;
+    repeatOne: string;
+    repeatAll: string;
+    repeatOffTitle: string;
+    repeatOneTitle: string;
+    repeatAllTitle: string;
+    showMoreQueue: (step: number, remaining: number) => string;
+    showAllQueue: (total: number) => string;
   };
   guestHost: {
     topBtnLabel: string;
@@ -514,6 +527,19 @@ const DE_STRINGS: DjStrings = {
     addedToQueueFeedback: (label) => `„${label}“ zur Warteschlange hinzugefügt.`,
     addedNextFeedback: (label) => `„${label}“ als Nächstes eingereiht.`,
     actionFailed: (err) => `Aktion fehlgeschlagen: ${err}`,
+    shuffleOn: '🔀 Shuffle: AN',
+    shuffleOff: '🔀 Shuffle: AUS',
+    shuffleTitle: 'Zufallswiedergabe umschalten',
+    dynamicLockedTitle: 'Im dynamischen Mix-Modus fest vorgegeben',
+    repeatLabel: 'Wiederholen',
+    repeatOff: 'Keine',
+    repeatOne: '🔂 1 Track',
+    repeatAll: '🔁 Alle',
+    repeatOffTitle: 'Wiederholen aus',
+    repeatOneTitle: 'Aktuellen Track wiederholen',
+    repeatAllTitle: 'Komplette Warteschlange wiederholen',
+    showMoreQueue: (step, remaining) => `+ ${step} weitere anzeigen (noch ${remaining})`,
+    showAllQueue: (total) => `Alle ${total} anzeigen`,
   },
   guestHost: {
     topBtnLabel: 'Gäste',
@@ -841,6 +867,19 @@ const EN_STRINGS: DjStrings = {
     addedToQueueFeedback: (label) => `Added “${label}” to queue.`,
     addedNextFeedback: (label) => `Queued “${label}” to play next.`,
     actionFailed: (err) => `Action failed: ${err}`,
+    shuffleOn: '🔀 Shuffle: ON',
+    shuffleOff: '🔀 Shuffle: OFF',
+    shuffleTitle: 'Toggle shuffle',
+    dynamicLockedTitle: 'Locked while queue is in dynamic mix mode',
+    repeatLabel: 'Repeat',
+    repeatOff: 'Off',
+    repeatOne: '🔂 1 Track',
+    repeatAll: '🔁 All',
+    repeatOffTitle: 'Repeat off',
+    repeatOneTitle: 'Repeat current track',
+    repeatAllTitle: 'Repeat entire queue',
+    showMoreQueue: (step, remaining) => `Show ${step} more (${remaining} left)`,
+    showAllQueue: (total) => `Show all ${total}`,
   },
   guestHost: {
     topBtnLabel: 'Guests',

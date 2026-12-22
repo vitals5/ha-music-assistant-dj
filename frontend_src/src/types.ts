@@ -1,4 +1,5 @@
 export type DjLanguage = 'de' | 'en';
+export type DjRepeatMode = 'off' | 'one' | 'all';
 export type DjTransitionPreset = 'standard' | 'club_bass_swap' | 'quick_cut' | 'echo_out';
 export type DjIntroSkipMode = 'off' | 'silence' | 'quiet_intro' | 'aggressive' | 'drum_beat';
 export type DjOutroTrimMode = 'off' | 'silence' | 'energy_drop';
@@ -28,6 +29,9 @@ export interface MaDjPlayer {
   crossfade_available: boolean;
   crossfade_enabled: boolean;
   smart_fades_active: boolean;
+  shuffle_enabled?: boolean;
+  repeat_mode?: DjRepeatMode;
+  is_dynamic?: boolean;
   volume_level: number | null;
   volume_muted: boolean;
   is_group: boolean;
@@ -288,6 +292,9 @@ export interface MaDjState {
   current_index?: number | null;
   index_in_buffer?: number | null;
   last_locked_index?: number | null;
+  shuffle_enabled?: boolean;
+  repeat_mode?: DjRepeatMode;
+  is_dynamic?: boolean;
   players: MaDjPlayer[];
   providers?: MaDjProvider[];
   config: MaDjConfig;

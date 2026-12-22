@@ -49,9 +49,12 @@ from .const import (
     MIN_PREVIEW_DURATION,
     NON_SEEKABLE_MEDIA_TYPES,
     OUTRO_ARMED_WINDOW_SECONDS,
+    QUEUE_MAX_PAGES,
+    QUEUE_PAGE_SIZE,
     RADIO_PROVIDER_DOMAINS,
     RECONNECT_INITIAL_DELAY,
     RECONNECT_MAX_DELAY,
+    REPEAT_MODES,
     SEARCH_MEDIA_TYPES,
     WAVEFORM_DEFAULT_BINS,
 )
@@ -462,6 +465,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._players: dict[str, Any] = {}
         self._queues: dict[str, Any] = {}
         self._queue_items: dict[str, list[Any]] = {}
+        self._queue_items_offset: dict[str, int] = {}
         self._dj_config: dict[str, Any] = dict(DEFAULT_DJ_CONFIG)
         self._selected_queue_id: str | None = self.default_player
         self._selected_deck_b_item_id: str | None = None
@@ -739,32 +743,73 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._selected_queue_id:
             await self._refresh_queue_items(self._selected_queue_id)
 
-    async def _refresh_queue_items(self, queue_id: str) -> None:
-        """Fetch queue items for the given queue and schedule background BPM lookup."""
-        if self._client is None:
-            return
-        try:
-            items = list(
+    def _get_queue_item_at(self, queue_id: str, abs_index: int) -> Any | None:
+        """Return cached queue item at `abs_index`, respecting `_queue_items_offset`."""
+        items = self._queue_items.get(queue_id, [])
+        rel = abs_index - self._queue_items_offset.get(queue_id, 0)
+        if 0 <= rel < len(items):
+            return items[rel]
+        return None
+
+    def _queue_abs_index(self, queue_id: str, queue_item_id: str) -> int | None:
+        """Return absolute queue index for `queue_item_id`, respecting `_queue_items_offset`."""
+        items = self._queue_items.get(queue_id, [])
+        base_offset = self._queue_items_offset.get(queue_id, 0)
+        for rel_idx, it in enumerate(items):
+            if str(_get_field(it, "queue_item_id")) == queue_item_id:
+                return base_offset + rel_idx
+        return None
+
+    async def _fetch_queue_items_paginated(
+        self, queue_id: str, start_offset: int
+    ) -> list[Any]:
+        """Fetch all queue items starting at `start_offset` across pages."""
+        assert self._client is not None
+        items: list[Any] = []
+        offset = max(0, start_offset)
+        for _ in range(QUEUE_MAX_PAGES):
+            batch = list(
                 await self._client.send_command(
-                    "player_queues/items", queue_id=queue_id, limit=250, offset=0
+                    "player_queues/items",
+                    queue_id=queue_id,
+                    limit=QUEUE_PAGE_SIZE,
+                    offset=offset,
                 )
                 or []
             )
-            self._queue_items[queue_id] = items
+            if not batch:
+                break
+            items.extend(batch)
+            if len(batch) < QUEUE_PAGE_SIZE:
+                break
+            offset += len(batch)
+        return items
+
+    async def _refresh_queue_items(self, queue_id: str) -> None:
+        """Fetch queue items from `current_index` onward (paginated) and schedule BPM lookup."""
+        if self._client is None:
+            return
+        try:
             queue = self._queues.get(queue_id)
             cur_idx = _get_field(queue, "current_index")
-            start = cur_idx if isinstance(cur_idx, int) and cur_idx >= 0 else 0
+            base_offset = cur_idx if isinstance(cur_idx, int) and cur_idx >= 0 else 0
+            items = await self._fetch_queue_items_paginated(queue_id, base_offset)
+            if not items and base_offset > 0:
+                base_offset = 0
+                items = await self._fetch_queue_items_paginated(queue_id, 0)
+            self._queue_items[queue_id] = items
+            self._queue_items_offset[queue_id] = base_offset
             window: list[Any] = []
             for extra in (_get_field(queue, "current_item"), _get_field(queue, "next_item")):
                 if extra is not None:
                     window.append(extra)
-            window.extend(items[start : start + 20])
+            window.extend(items[:20])
             self._schedule_metadata_fetches(window)
             cur_item = _get_field(queue, "current_item")
             cur_item_id = str(_get_field(cur_item, "queue_item_id") or "") or None
             upcoming_ids = {
                 str(_get_field(it, "queue_item_id") or "")
-                for it in items[start:]
+                for it in items
                 if _get_field(it, "queue_item_id")
             }
             self.guest_manager.cleanup_removed_items(upcoming_ids, cur_item_id)
@@ -817,17 +862,23 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 prev_count = _get_field(prev_queue, "items")
                 prev_cur_id = _get_field(_get_field(prev_queue, "current_item"), "queue_item_id")
                 prev_next_id = _get_field(_get_field(prev_queue, "next_item"), "queue_item_id")
+                prev_shuffle = bool(_get_field(prev_queue, "shuffle_enabled", False))
+                prev_repeat = _enum_str(_get_field(prev_queue, "repeat_mode"), "off").lower()
                 self._queues[qid] = data
                 new_index = _get_field(data, "current_index")
                 new_count = _get_field(data, "items")
                 new_cur_id = _get_field(_get_field(data, "current_item"), "queue_item_id")
                 new_next_id = _get_field(_get_field(data, "next_item"), "queue_item_id")
+                new_shuffle = bool(_get_field(data, "shuffle_enabled", False))
+                new_repeat = _enum_str(_get_field(data, "repeat_mode"), "off").lower()
                 self._ensure_selected_queue()
                 if qid == self._selected_queue_id and (
                     prev_index != new_index
                     or prev_count != new_count
                     or prev_cur_id != new_cur_id
                     or prev_next_id != new_next_id
+                    or prev_shuffle != new_shuffle
+                    or prev_repeat != new_repeat
                 ):
                     self._spawn_task(self._refresh_and_emit(qid))
                     return
@@ -977,6 +1028,9 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "crossfade_available": crossfade_available,
                     "crossfade_enabled": bool(_get_field(queue, "crossfade_enabled", False)),
                     "smart_fades_active": bool(_get_field(queue, "smart_fades_active", False)),
+                    "shuffle_enabled": bool(_get_field(queue, "shuffle_enabled", False)),
+                    "repeat_mode": _enum_str(_get_field(queue, "repeat_mode"), "off").lower(),
+                    "is_dynamic": bool(_get_field(queue, "is_dynamic", False)),
                     "volume_level": int(volume_level) if isinstance(volume_level, (int, float)) else None,
                     "volume_muted": bool(volume_muted) if volume_muted is not None else False,
                     "is_group": is_group,
@@ -1113,9 +1167,12 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             crossfade_on_skip = bool(config.get(CONF_CROSSFADE_ON_SKIP, False))
 
             raw_items = self._queue_items.get(self._selected_queue_id or "", [])
+            base_offset = self._queue_items_offset.get(self._selected_queue_id or "", 0)
             current_item = _get_field(queue, "current_item")
-            if current_item is None and isinstance(current_index, int) and 0 <= current_index < len(raw_items):
-                current_item = raw_items[current_index]
+            if current_item is None and isinstance(current_index, int):
+                current_item = self._get_queue_item_at(
+                    self._selected_queue_id or "", current_index
+                )
 
             if current_item is not None:
                 deck_a = self._serialize_track_item(current_item, index=current_index)
@@ -1166,9 +1223,11 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     is_deck_a=True,
                 )
 
-            start_idx = current_index + 1 if isinstance(current_index, int) else 0
-            for idx in range(max(0, start_idx), len(raw_items)):
-                serialized = self._serialize_track_item(raw_items[idx], index=idx)
+            start_abs = current_index + 1 if isinstance(current_index, int) else 0
+            rel_start = max(0, start_abs - base_offset)
+            for rel_idx in range(rel_start, len(raw_items)):
+                abs_idx = base_offset + rel_idx
+                serialized = self._serialize_track_item(raw_items[rel_idx], index=abs_idx)
                 self._apply_capabilities(
                     serialized,
                     deck_a=deck_a,
@@ -1203,6 +1262,9 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         last_locked_index = _get_field(queue, "last_locked_index") if queue is not None else None
         index_in_buffer = _get_field(queue, "index_in_buffer") if queue is not None else None
         current_index_top = _get_field(queue, "current_index") if queue is not None else None
+        shuffle_enabled = bool(_get_field(queue, "shuffle_enabled", False)) if queue is not None else False
+        repeat_mode = _enum_str(_get_field(queue, "repeat_mode"), "off").lower() if queue is not None else "off"
+        is_dynamic = bool(_get_field(queue, "is_dynamic", False)) if queue is not None else False
         return {
             "connected": self._connected,
             "reconnecting": self._reconnecting,
@@ -1213,6 +1275,9 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "current_index": current_index_top if isinstance(current_index_top, int) else None,
             "index_in_buffer": index_in_buffer if isinstance(index_in_buffer, int) else None,
             "last_locked_index": last_locked_index if isinstance(last_locked_index, int) else None,
+            "shuffle_enabled": shuffle_enabled,
+            "repeat_mode": repeat_mode if repeat_mode in REPEAT_MODES else "off",
+            "is_dynamic": is_dynamic,
             "players": players,
             "providers": list(self._music_providers),
             "config": config,
@@ -1243,6 +1308,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not qid:
             return None, [], None, None
         raw_items = self._queue_items.get(qid, [])
+        base_offset = self._queue_items_offset.get(qid, 0)
         queue = self._queues.get(qid)
         item_ids = [str(_get_field(it, "queue_item_id") or "") for it in raw_items]
         cur_idx = _get_field(queue, "current_index")
@@ -1250,8 +1316,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return (
             qid,
             item_ids,
-            cur_idx if isinstance(cur_idx, int) else None,
-            locked_idx if isinstance(locked_idx, int) else None,
+            (cur_idx - base_offset) if isinstance(cur_idx, int) else None,
+            (locked_idx - base_offset) if isinstance(locked_idx, int) else None,
         )
 
     async def async_move_items_sequence(
@@ -1324,8 +1390,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         current_item = _get_field(queue, "current_item")
         if current_item is None:
             current_index = _get_field(queue, "current_index")
-            if isinstance(current_index, int) and 0 <= current_index < len(raw_items):
-                current_item = raw_items[current_index]
+            if isinstance(current_index, int):
+                current_item = self._get_queue_item_at(queue_id, current_index)
 
         resolved_source_id = source_item_id.strip() if isinstance(source_item_id, str) else ""
         if not resolved_source_id:
@@ -1408,11 +1474,9 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raise ValueError("queue_item_id is required for move")
             pos_shift = kwargs.get("pos_shift")
             items = self._queue_items.get(queue_id, [])
+            total_end = self._queue_items_offset.get(queue_id, 0) + len(items)
             queue = self._queues.get(queue_id)
-            cur_idx = next(
-                (i for i, it in enumerate(items) if str(_get_field(it, "queue_item_id")) == str(queue_item_id)),
-                None,
-            )
+            cur_idx = self._queue_abs_index(queue_id, str(queue_item_id))
             boundary_raw = _get_field(queue, "last_locked_index")
             if not isinstance(boundary_raw, int):
                 cur_q_idx = _get_field(queue, "current_index")
@@ -1422,12 +1486,12 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if pos_shift is None and kwargs.get("target_index") is not None:
                 if cur_idx is None:
                     raise ValueError(f"Queue item {queue_item_id} not found")
-                target_idx = max(lowest_index, min(len(items), int(kwargs["target_index"])))
+                target_idx = max(lowest_index, min(total_end, int(kwargs["target_index"])))
                 shift = target_idx - cur_idx
             else:
                 shift = int(pos_shift or 0)
                 if cur_idx is not None and shift != 0:
-                    target_idx = max(lowest_index, min(len(items), cur_idx + shift))
+                    target_idx = max(lowest_index, min(total_end, cur_idx + shift))
                     shift = target_idx - cur_idx
             if shift != 0:
                 await client.send_command(
@@ -1461,10 +1525,49 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await client.send_command("player_queues/clear", queue_id=queue_id)
             self._selected_deck_b_item_id = None
             self._queue_items[queue_id] = []
+            self._queue_items_offset[queue_id] = 0
             self.guest_manager.cleanup_removed_items(set(), None)
             await self._refresh_all_state()
             self._emit_state()
             return {"ok": True}
+
+        if action == "shuffle":
+            if not queue_id:
+                raise ValueError("queue_id is required for shuffle")
+            if "shuffle_enabled" not in kwargs:
+                raise ValueError("shuffle_enabled is required for shuffle")
+            enabled = bool(kwargs["shuffle_enabled"])
+            await client.send_command(
+                "player_queues/shuffle",
+                queue_id=queue_id,
+                shuffle_enabled=enabled,
+            )
+            with contextlib.suppress(Exception):
+                updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
+                if updated_q is not None:
+                    self._queues[queue_id] = updated_q
+            await self._refresh_queue_items(queue_id)
+            self._emit_state()
+            return {"ok": True, "shuffle_enabled": enabled}
+
+        if action == "repeat":
+            if not queue_id:
+                raise ValueError("queue_id is required for repeat")
+            repeat_mode = str(kwargs.get("repeat_mode") or "").lower()
+            if repeat_mode not in REPEAT_MODES:
+                raise ValueError(f"Invalid repeat_mode: {repeat_mode}")
+            await client.send_command(
+                "player_queues/repeat",
+                queue_id=queue_id,
+                repeat_mode=repeat_mode,
+            )
+            with contextlib.suppress(Exception):
+                updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
+                if updated_q is not None:
+                    self._queues[queue_id] = updated_q
+            await self._refresh_queue_items(queue_id)
+            self._emit_state()
+            return {"ok": True, "repeat_mode": repeat_mode}
 
         if action == "play_next":
             if not queue_id:
@@ -1780,10 +1883,12 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _find_inserted_item_id(self, queue_id: str, uri: str) -> str | None:
         """Find the queue_item_id of a newly inserted track matching `uri`."""
         items = self._queue_items.get(queue_id, [])
+        base_offset = self._queue_items_offset.get(queue_id, 0)
         queue = self._queues.get(queue_id)
         cur_idx = _get_field(queue, "current_index")
-        start = max(0, cur_idx + 1) if isinstance(cur_idx, int) else 0
-        for item in items[start:]:
+        start_abs = max(0, cur_idx + 1) if isinstance(cur_idx, int) else 0
+        rel_start = max(0, start_abs - base_offset)
+        for item in items[rel_start:]:
             item_uri = str(_get_field(_get_field(item, "media_item"), "uri") or _get_field(item, "uri") or "")
             if item_uri == uri:
                 return str(_get_field(item, "queue_item_id"))
@@ -1963,9 +2068,10 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         current_item = _get_field(queue, "current_item")
         if current_item is None:
             current_index = _get_field(queue, "current_index")
-            raw_items = self._queue_items.get(self._selected_queue_id or "", [])
-            if isinstance(current_index, int) and 0 <= current_index < len(raw_items):
-                current_item = raw_items[current_index]
+            if isinstance(current_index, int):
+                current_item = self._get_queue_item_at(
+                    self._selected_queue_id or "", current_index
+                )
         if current_item is None or not _is_item_single_stream(
             current_item, self._single_stream_providers
         ):

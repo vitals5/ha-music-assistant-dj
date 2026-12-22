@@ -546,4 +546,82 @@ describe('clear queue and whole folder/playlist/album enqueue controls', () => {
 
     el.remove();
   });
+
+  it('renders shuffle and repeat controls and dispatches queue-shuffle and queue-repeat', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.hasQueueSelected = true;
+    el.shuffleEnabled = false;
+    el.repeatMode = 'off';
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const shuffleEvents: boolean[] = [];
+    const repeatEvents: string[] = [];
+    el.addEventListener('queue-shuffle', (ev) => {
+      shuffleEvents.push((ev as CustomEvent<{ shuffle_enabled: boolean }>).detail.shuffle_enabled);
+    });
+    el.addEventListener('queue-repeat', (ev) => {
+      repeatEvents.push((ev as CustomEvent<{ repeat_mode: string }>).detail.repeat_mode);
+    });
+
+    const shuffleBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-queue-shuffle]')!;
+    expect(shuffleBtn.textContent).toContain('Shuffle: AUS');
+    shuffleBtn.click();
+
+    el.shuffleEnabled = true;
+    el.repeatMode = 'one';
+    await el.updateComplete;
+    expect(shuffleBtn.classList.contains('active')).toBe(true);
+    expect(shuffleBtn.textContent).toContain('Shuffle: AN');
+    shuffleBtn.click();
+
+    const repeatOneBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-repeat-mode="one"]')!;
+    const repeatAllBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-repeat-mode="all"]')!;
+    const repeatOffBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-repeat-mode="off"]')!;
+    expect(repeatOneBtn.classList.contains('active')).toBe(true);
+    repeatAllBtn.click();
+    repeatOneBtn.click();
+    repeatOffBtn.click();
+
+    expect(shuffleEvents).toEqual([true, false]);
+    expect(repeatEvents).toEqual(['all', 'one', 'off']);
+
+    el.isDynamicQueue = true;
+    await el.updateComplete;
+    expect(shuffleBtn.disabled).toBe(true);
+    expect(repeatAllBtn.disabled).toBe(true);
+
+    el.remove();
+  });
+
+  it('progressively renders large queues over 200 items and expands all on demand', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.hasQueueSelected = true;
+    el.queueItems = Array.from({ length: 260 }, (_, idx) =>
+      makeRadioItem({
+        queue_item_id: `q_${idx}`,
+        index: idx + 1,
+        title: `Track ${idx + 1}`,
+        is_live: false,
+        media_type: 'track',
+        duration: 180,
+      }),
+    );
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector('.tab-count')?.textContent?.trim()).toBe('260');
+    expect(el.shadowRoot!.querySelectorAll('.track-row.queue-row')).toHaveLength(200);
+    expect(el.shadowRoot!.querySelector('[data-queue-load-more]')).not.toBeNull();
+
+    const showAllBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-queue-show-all]')!;
+    showAllBtn.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelectorAll('.track-row.queue-row')).toHaveLength(260);
+    expect(el.shadowRoot!.querySelector('[data-queue-load-more]')).toBeNull();
+
+    el.remove();
+  });
 });

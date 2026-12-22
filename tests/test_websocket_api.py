@@ -23,6 +23,9 @@ async def _setup_ws(hass: Any) -> tuple[MaDjCoordinator, FakeMaClient, Any]:
                 "crossfade_available": True,
                 "current_index": 0,
                 "state": "playing",
+                "shuffle_enabled": False,
+                "repeat_mode": "off",
+                "is_dynamic": False,
             }
         ],
         queue_items={
@@ -447,6 +450,134 @@ async def test_ws_clear_queue_and_enqueue_folders_playlists(hass: Any) -> None:
         assert snap["deck_a"] is None
         assert snap["selected_deck_b_id"] is None
         assert coordinator.guest_manager.get_vote_count("b") == 0
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_ws_paginated_queue_over_250_items_and_nonzero_current_index(hass: Any) -> None:
+    """Queue loading paginates from current_index without any 249-item cap."""
+    all_items = [
+        {
+            "queue_item_id": f"id_{i}",
+            "name": f"Track {i}",
+            "duration": 180,
+            "media_item": {"uri": f"spotify://track/{i}", "name": f"Track {i}"},
+        }
+        for i in range(620)
+    ]
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "current_index": 10,
+                "current_item": all_items[10],
+                "state": "playing",
+                "shuffle_enabled": False,
+                "repeat_mode": "off",
+                "is_dynamic": False,
+            }
+        ],
+        queue_items={"living": all_items},
+        core_config={"values": {"dj_mode_enabled": False}},
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    hass.data.setdefault(DOMAIN, {})["entry_1"] = coordinator
+    websocket_api._registered_commands.clear()
+    async_register_commands(hass)
+    conn = websocket_api.ActiveConnection()
+    try:
+        item_calls = [c[1] for c in fake.commands if c[0] == "player_queues/items"]
+        assert [(c["offset"], c["limit"]) for c in item_calls] == [(10, 500), (510, 500)]
+        snap = coordinator.build_state_snapshot()
+        assert len(snap["queue_items"]) == 609
+        assert snap["queue_items"][0]["index"] == 11
+        assert snap["queue_items"][-1]["index"] == 619
+
+        # Moving item at absolute index 15 down by 2 must still clamp/compute accurately
+        handler = websocket_api._registered_commands["ma_dj/queue_action"]
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 60,
+                "type": "ma_dj/queue_action",
+                "action": "move",
+                "queue_id": "living",
+                "queue_item_id": "id_15",
+                "pos_shift": 2,
+            },
+        )
+        move_calls = [c[1] for c in fake.commands if c[0] == "player_queues/move_item"]
+        assert move_calls == [{"queue_id": "living", "queue_item_id": "id_15", "pos_shift": 2}]
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_ws_shuffle_and_repeat_actions(hass: Any) -> None:
+    """WS queue_action supports shuffle toggle and repeat modes (off/one/all)."""
+    coordinator, fake, conn = await _setup_ws(hass)
+    try:
+        handler = websocket_api._registered_commands["ma_dj/queue_action"]
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 70,
+                "type": "ma_dj/queue_action",
+                "action": "shuffle",
+                "queue_id": "living",
+                "shuffle_enabled": True,
+            },
+        )
+        assert coordinator.build_state_snapshot()["shuffle_enabled"] is True
+
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 71,
+                "type": "ma_dj/queue_action",
+                "action": "shuffle",
+                "queue_id": "living",
+                "shuffle_enabled": False,
+            },
+        )
+        assert coordinator.build_state_snapshot()["shuffle_enabled"] is False
+
+        for idx, mode in enumerate(("one", "all", "off"), start=72):
+            await handler(
+                hass,
+                conn,
+                {
+                    "id": idx,
+                    "type": "ma_dj/queue_action",
+                    "action": "repeat",
+                    "queue_id": "living",
+                    "repeat_mode": mode,
+                },
+            )
+            assert coordinator.build_state_snapshot()["repeat_mode"] == mode
+
+        shuffle_calls = [c[1] for c in fake.commands if c[0] == "player_queues/shuffle"]
+        assert shuffle_calls == [
+            {"queue_id": "living", "shuffle_enabled": True},
+            {"queue_id": "living", "shuffle_enabled": False},
+        ]
+        repeat_calls = [c[1] for c in fake.commands if c[0] == "player_queues/repeat"]
+        assert repeat_calls == [
+            {"queue_id": "living", "repeat_mode": "one"},
+            {"queue_id": "living", "repeat_mode": "all"},
+            {"queue_id": "living", "repeat_mode": "off"},
+        ]
         assert conn.errors == []
     finally:
         await coordinator.async_stop()

@@ -3,6 +3,7 @@ import { customElement, property, query, state } from 'lit/decorators.js';
 import type {
   ActiveTransitionState,
   DjLanguage,
+  DjRepeatMode,
   EnqueueContainerDetail,
   HomeAssistant,
   MaDjBrowseBreadcrumb,
@@ -870,6 +871,48 @@ export class MaDjPanel extends LitElement {
     }
   }
 
+  private async _onQueueShuffle(ev: CustomEvent<{ shuffle_enabled: boolean }>): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    try {
+      await this.hass.callWS({
+        type: 'ma_dj/queue_action',
+        action: 'shuffle',
+        queue_id: queueId,
+        shuffle_enabled: ev.detail.shuffle_enabled,
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: getStrings(this._lang).queue.actionFailed(String(err)),
+        },
+        6000,
+      );
+    }
+  }
+
+  private async _onQueueRepeat(ev: CustomEvent<{ repeat_mode: DjRepeatMode }>): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    try {
+      await this.hass.callWS({
+        type: 'ma_dj/queue_action',
+        action: 'repeat',
+        queue_id: queueId,
+        repeat_mode: ev.detail.repeat_mode,
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: getStrings(this._lang).queue.actionFailed(String(err)),
+        },
+        6000,
+      );
+    }
+  }
+
   private async _onEnqueueContainer(ev: CustomEvent<EnqueueContainerDetail>): Promise<void> {
     const queueId = this._state?.selected_queue_id;
     if (!queueId || !this.hass?.callWS) return;
@@ -1275,6 +1318,10 @@ export class MaDjPanel extends LitElement {
           .signedImages=${signedImageMap}
           .guestModeEnabled=${Boolean(guest?.enabled)}
           .hasDeckA=${Boolean(deckA)}
+          .hasQueueSelected=${Boolean(st?.selected_queue_id)}
+          .shuffleEnabled=${Boolean(st?.shuffle_enabled ?? activePlayer?.shuffle_enabled)}
+          .repeatMode=${st?.repeat_mode ?? activePlayer?.repeat_mode ?? 'off'}
+          .isDynamicQueue=${Boolean(st?.is_dynamic ?? activePlayer?.is_dynamic)}
           .isPlaying=${deckA?.state === 'playing'}
           .busyQueueAction=${this._busyQueueAction}
           .queueFeedback=${this._queueFeedback}
@@ -1284,6 +1331,8 @@ export class MaDjPanel extends LitElement {
           @queue-move=${this._onQueueMove}
           @queue-remove=${this._onQueueRemove}
           @queue-clear=${this._onQueueClear}
+          @queue-shuffle=${this._onQueueShuffle}
+          @queue-repeat=${this._onQueueRepeat}
           @enqueue-container=${this._onEnqueueContainer}
           @search-tracks=${this._onSearchTracks}
           @load-library-radios=${this._onLoadLibraryRadios}

@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import type {
   DjLanguage,
+  DjRepeatMode,
   EnqueueContainerDetail,
   MaDjBrowseBreadcrumb,
   MaDjBrowseFolder,
@@ -19,6 +20,7 @@ import { traktorThemeStyles } from '../styles/traktor-theme';
 
 const AUTOSCROLL_EDGE_PX = 68;
 const AUTOSCROLL_MAX_SPEED = 28;
+const QUEUE_RENDER_PAGE_SIZE = 200;
 
 @customElement('ma-dj-queue-browser')
 export class MaDjQueueBrowser extends LitElement {
@@ -370,6 +372,66 @@ export class MaDjQueueBrowser extends LitElement {
         flex-shrink: 0;
       }
 
+      .queue-controls-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--dj-border);
+        background: var(--dj-surface-elevated);
+      }
+
+      .queue-ctrl-btn {
+        padding: 5px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface);
+        color: var(--dj-text-muted);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all 120ms ease;
+      }
+
+      .queue-ctrl-btn.active {
+        border-color: var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+        color: var(--dj-deck-a);
+      }
+
+      .queue-ctrl-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .repeat-group {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .repeat-label {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--dj-text-muted);
+        margin-right: 2px;
+      }
+
+      .load-more-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin-top: 8px;
+        padding: 6px 0 2px;
+      }
+
       /* Search & Playlists */
       .search-bar {
         display: flex;
@@ -556,6 +618,10 @@ export class MaDjQueueBrowser extends LitElement {
   @property({ type: Object }) signedImages: Record<string, string> = {};
   @property({ type: Boolean }) guestModeEnabled = false;
   @property({ type: Boolean }) hasDeckA = false;
+  @property({ type: Boolean }) hasQueueSelected = false;
+  @property({ type: Boolean }) shuffleEnabled = false;
+  @property({ type: String }) repeatMode: DjRepeatMode = 'off';
+  @property({ type: Boolean }) isDynamicQueue = false;
   @property({ type: Boolean }) isPlaying = false;
   @property({ type: Boolean }) busyQueueAction = false;
   @property({ type: Object }) queueFeedback: QueueFeedback | null = null;
@@ -572,6 +638,7 @@ export class MaDjQueueBrowser extends LitElement {
   @state() private _dropTargetIdx: number | null = null;
   @state() private _activePlaylistId: string | null = null;
   @state() private _confirmClearQueue = false;
+  @state() private _visibleQueueLimit = QUEUE_RENDER_PAGE_SIZE;
 
   @query('.tab-body') private _scrollEl?: HTMLDivElement;
 
@@ -879,6 +946,61 @@ export class MaDjQueueBrowser extends LitElement {
 
   private _renderQueueTab() {
     const t = getStrings(this.lang).queue;
+    const lockedTitle = this.isDynamicQueue ? t.dynamicLockedTitle : undefined;
+    const repeatModes: Array<{ mode: DjRepeatMode; label: string; title: string }> = [
+      { mode: 'off', label: t.repeatOff, title: t.repeatOffTitle },
+      { mode: 'one', label: t.repeatOne, title: t.repeatOneTitle },
+      { mode: 'all', label: t.repeatAll, title: t.repeatAllTitle },
+    ];
+    const controlsBar = this.hasQueueSelected
+      ? html`
+          <div class="queue-controls-bar">
+            <button
+              type="button"
+              class="queue-ctrl-btn ${this.shuffleEnabled ? 'active' : ''}"
+              data-queue-shuffle
+              aria-pressed=${String(this.shuffleEnabled)}
+              title=${lockedTitle ?? t.shuffleTitle}
+              ?disabled=${this.busyQueueAction || this.isDynamicQueue}
+              @click=${() =>
+                this.dispatchEvent(
+                  new CustomEvent('queue-shuffle', {
+                    detail: { shuffle_enabled: !this.shuffleEnabled },
+                    bubbles: true,
+                    composed: true,
+                  }),
+                )}
+            >
+              ${this.shuffleEnabled ? t.shuffleOn : t.shuffleOff}
+            </button>
+            <div class="repeat-group" role="group" aria-label=${t.repeatLabel}>
+              <span class="repeat-label">${t.repeatLabel}:</span>
+              ${repeatModes.map(
+                (entry) => html`
+                  <button
+                    type="button"
+                    class="queue-ctrl-btn ${this.repeatMode === entry.mode ? 'active' : ''}"
+                    data-repeat-mode=${entry.mode}
+                    aria-pressed=${String(this.repeatMode === entry.mode)}
+                    title=${lockedTitle ?? entry.title}
+                    ?disabled=${this.busyQueueAction || this.isDynamicQueue}
+                    @click=${() =>
+                      this.dispatchEvent(
+                        new CustomEvent('queue-repeat', {
+                          detail: { repeat_mode: entry.mode },
+                          bubbles: true,
+                          composed: true,
+                        }),
+                      )}
+                  >
+                    ${entry.label}
+                  </button>
+                `,
+              )}
+            </div>
+          </div>
+        `
+      : nothing;
     const confirmBar = this._confirmClearQueue
       ? html`
           <div class="clear-confirm-bar" role="alertdialog" aria-label=${t.clearQueueTitle}>
@@ -909,10 +1031,17 @@ export class MaDjQueueBrowser extends LitElement {
         `
       : nothing;
     if (this.queueItems.length === 0) {
-      return html`${confirmBar}<div class="empty-hint">${t.emptyQueue}</div>`;
+      return html`${controlsBar}${confirmBar}<div class="empty-hint">${t.emptyQueue}</div>`;
     }
     const dragging = this._dragSourceId !== null;
+    const effectiveLimit =
+      this.queueItems.length <= QUEUE_RENDER_PAGE_SIZE
+        ? QUEUE_RENDER_PAGE_SIZE
+        : this._visibleQueueLimit;
+    const visibleItems = this.queueItems.slice(0, effectiveLimit);
+    const remainingCount = this.queueItems.length - visibleItems.length;
     return html`
+      ${controlsBar}
       ${confirmBar}
       ${dragging && this._dropTargetIdx !== null
         ? html`<div class="drag-banner">
@@ -920,7 +1049,7 @@ export class MaDjQueueBrowser extends LitElement {
           </div>`
         : nothing}
       <div class="track-list">
-        ${this.queueItems.map((item, idx) => {
+        ${visibleItems.map((item, idx) => {
           const isLoaded = item.queue_item_id === this.loadedDeckBId;
           const isDraggingThis = item.queue_item_id === this._dragSourceId;
           const isDropBefore =
@@ -1029,6 +1158,32 @@ export class MaDjQueueBrowser extends LitElement {
           `;
         })}
       </div>
+      ${remainingCount > 0
+        ? html`
+            <div class="load-more-bar">
+              <button
+                type="button"
+                class="row-btn"
+                data-queue-load-more
+                @click=${() => {
+                  this._visibleQueueLimit = effectiveLimit + QUEUE_RENDER_PAGE_SIZE;
+                }}
+              >
+                ${t.showMoreQueue(Math.min(QUEUE_RENDER_PAGE_SIZE, remainingCount), remainingCount)}
+              </button>
+              <button
+                type="button"
+                class="row-btn deck-b"
+                data-queue-show-all
+                @click=${() => {
+                  this._visibleQueueLimit = this.queueItems.length;
+                }}
+              >
+                ${t.showAllQueue(this.queueItems.length)}
+              </button>
+            </div>
+          `
+        : nothing}
     `;
   }
 

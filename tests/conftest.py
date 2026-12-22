@@ -502,7 +502,24 @@ class FakeMaClient:
         if command == "player_queues/all":
             return self.queues
         if command == "player_queues/items":
-            return self.queue_items.get(kwargs["queue_id"], [])
+            items = self.queue_items.get(kwargs["queue_id"], [])
+            offset = int(kwargs.get("offset", 0))
+            limit = int(kwargs.get("limit", 500))
+            return items[offset : offset + limit]
+        if command == "player_queues/shuffle":
+            qid = kwargs["queue_id"]
+            for q in self.queues:
+                if q.get("queue_id") == qid:
+                    q["shuffle_enabled"] = bool(kwargs["shuffle_enabled"])
+                    break
+            return None
+        if command == "player_queues/repeat":
+            qid = kwargs["queue_id"]
+            for q in self.queues:
+                if q.get("queue_id") == qid:
+                    q["repeat_mode"] = str(kwargs["repeat_mode"])
+                    break
+            return None
         if command == "player_queues/move_item":
             qid = kwargs["queue_id"]
             target_id = str(kwargs["queue_item_id"])

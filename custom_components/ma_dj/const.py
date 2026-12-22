@@ -6,7 +6,7 @@ import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.4.2"
+VERSION: Final = "0.5.0"
 
 # Frontend / sidebar panel registration
 FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")
@@ -171,12 +171,19 @@ WS_GUEST_ROTATE_TOKEN: Final = "ma_dj/guest_rotate_token"
 WS_GUEST_INBOX_ACTION: Final = "ma_dj/guest_inbox_action"
 WS_QUEUE_PIN_ITEM: Final = "ma_dj/queue_pin_item"
 
+QUEUE_PAGE_SIZE: Final = 500
+QUEUE_MAX_PAGES: Final = 20
+
+REPEAT_MODES: Final[tuple[str, ...]] = ("off", "one", "all")
+
 QUEUE_ACTIONS: Final[tuple[str, ...]] = (
     "move",
     "remove",
     "clear",
     "play_next",
     "add",
+    "shuffle",
+    "repeat",
     "search",
     "playlists",
     "playlist_tracks",
