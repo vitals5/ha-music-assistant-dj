@@ -399,6 +399,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._queue_items: dict[str, list[Any]] = {}
         self._dj_config: dict[str, Any] = dict(DEFAULT_DJ_CONFIG)
         self._selected_queue_id: str | None = self.default_player
+        self._selected_deck_b_item_id: str | None = None
+        self._last_guest_time_push: float = 0.0
 
         # Metadata / waveform caches keyed by track URI
         self._audio_meta_cache: dict[str, dict[str, Any]] = {}
@@ -443,8 +445,29 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return _unsubscribe
 
-    def _emit_state(self) -> dict[str, Any]:
-        """Build state snapshot, update HA coordinator entities, and notify WS clients."""
+    @property
+    def selected_deck_b_id(self) -> str | None:
+        """Return the host- or guest-selected Deck B queue item ID, if any."""
+        return self._selected_deck_b_item_id
+
+    def set_selected_deck_b(self, queue_item_id: str | None, *, emit: bool = True) -> None:
+        """Set or clear the explicitly selected Deck B item and notify listeners."""
+        cleaned = str(queue_item_id).strip() if queue_item_id else None
+        if cleaned is not None:
+            snapshot = self.build_state_snapshot()
+            upcoming_ids = {
+                str(it.get("queue_item_id") or "")
+                for it in (snapshot.get("queue_items") or [])
+            }
+            if cleaned not in upcoming_ids:
+                cleaned = None
+        changed = cleaned != self._selected_deck_b_item_id
+        self._selected_deck_b_item_id = cleaned
+        if emit and changed:
+            self._emit_state()
+
+    def _emit_state(self, *, time_only: bool = False) -> dict[str, Any]:
+        """Build state snapshot, update HA coordinator entities, and notify WS/SSE clients."""
         snapshot = self.build_state_snapshot()
         self.async_set_updated_data(snapshot)
         for listener in list(self._ws_listeners):
@@ -453,9 +476,15 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception:
                 _LOGGER.debug("Error in MA DJ WS listener", exc_info=True)
         if not self._guest_notifying:
-            for guest_cb in list(self.guest_manager._change_listeners):
-                with contextlib.suppress(Exception):
-                    guest_cb()
+            now = time.monotonic()
+            should_push_guests = (not time_only) or (
+                now - self._last_guest_time_push >= 5.0
+            )
+            if should_push_guests:
+                self._last_guest_time_push = now
+                for guest_cb in list(self.guest_manager._change_listeners):
+                    with contextlib.suppress(Exception):
+                        guest_cb()
         return snapshot
 
     def _spawn_task(self, coro: Any) -> None:
@@ -630,6 +659,11 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if _get_field(it, "queue_item_id")
             }
             self.guest_manager.cleanup_removed_items(upcoming_ids, cur_item_id)
+            if self._selected_deck_b_item_id and (
+                self._selected_deck_b_item_id not in upcoming_ids
+                or self._selected_deck_b_item_id == cur_item_id
+            ):
+                self._selected_deck_b_item_id = None
         except Exception as err:
             _LOGGER.debug("Failed to fetch queue items for %s: %s", queue_id, err)
 
@@ -669,11 +703,23 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if evt_type in ("queue_added", "queue_updated"):
             if data is not None:
                 qid = str(_get_field(data, "queue_id") or object_id)
-                prev_index = _get_field(self._queues.get(qid), "current_index")
+                prev_queue = self._queues.get(qid)
+                prev_index = _get_field(prev_queue, "current_index")
+                prev_count = _get_field(prev_queue, "items")
+                prev_cur_id = _get_field(_get_field(prev_queue, "current_item"), "queue_item_id")
+                prev_next_id = _get_field(_get_field(prev_queue, "next_item"), "queue_item_id")
                 self._queues[qid] = data
                 new_index = _get_field(data, "current_index")
+                new_count = _get_field(data, "items")
+                new_cur_id = _get_field(_get_field(data, "current_item"), "queue_item_id")
+                new_next_id = _get_field(_get_field(data, "next_item"), "queue_item_id")
                 self._ensure_selected_queue()
-                if qid == self._selected_queue_id and prev_index != new_index:
+                if qid == self._selected_queue_id and (
+                    prev_index != new_index
+                    or prev_count != new_count
+                    or prev_cur_id != new_cur_id
+                    or prev_next_id != new_next_id
+                ):
                     self._spawn_task(self._refresh_and_emit(qid))
                     return
                 current_item = _get_field(data, "current_item")
@@ -697,7 +743,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         q.elapsed_time = elapsed
                         q.elapsed_time_last_updated = time.time()
                     if qid == self._selected_queue_id:
-                        self._emit_state()
+                        self._emit_state(time_only=True)
         elif evt_type in ("player_added", "player_updated"):
             if data is not None:
                 pid = str(_get_field(data, "player_id") or object_id)
@@ -948,14 +994,15 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 serialized["pinned"] = self.guest_manager.is_pinned(qid)
                 upcoming_items.append(serialized)
 
-            next_item = _get_field(queue, "next_item")
-            if next_item is not None:
-                deck_b_default = self._serialize_track_item(
-                    next_item,
-                    index=(current_index + 1) if isinstance(current_index, int) else None,
-                )
-            elif upcoming_items:
+            if upcoming_items:
                 deck_b_default = upcoming_items[0]
+            else:
+                next_item = _get_field(queue, "next_item")
+                if next_item is not None:
+                    deck_b_default = self._serialize_track_item(
+                        next_item,
+                        index=(current_index + 1) if isinstance(current_index, int) else None,
+                    )
 
         last_locked_index = _get_field(queue, "last_locked_index") if queue is not None else None
         index_in_buffer = _get_field(queue, "index_in_buffer") if queue is not None else None
@@ -966,6 +1013,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "reconnect_attempt": self._reconnect_attempt,
             "last_error": self._last_error,
             "selected_queue_id": self._selected_queue_id,
+            "selected_deck_b_id": self._selected_deck_b_item_id,
             "current_index": current_index_top if isinstance(current_index_top, int) else None,
             "index_in_buffer": index_in_buffer if isinstance(index_in_buffer, int) else None,
             "last_locked_index": last_locked_index if isinstance(last_locked_index, int) else None,
@@ -1097,7 +1145,10 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if isinstance(raw_result, dict) and raw_result.get("status")
             else "not_ready"
         )
-        if status in ("source_changed", "busy", "not_ready"):
+        if status == "accepted":
+            self._selected_deck_b_item_id = None
+            self._emit_state()
+        elif status in ("source_changed", "busy", "not_ready"):
             await self._refresh_all_state()
             self._emit_state()
         return {"status": status, "ok": status == "accepted"}
@@ -1341,6 +1392,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_select_queue(self, queue_id: str) -> None:
         """Switch the active target player/queue shown in DJ Desk."""
         self._selected_queue_id = queue_id
+        self._selected_deck_b_item_id = None
         await self._refresh_queue_items(queue_id)
         self._emit_state()
 

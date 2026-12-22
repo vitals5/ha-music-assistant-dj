@@ -408,6 +408,8 @@ export class MaDjGuestApp extends LitElement {
   private _pollTimer: number | null = null;
   private _tickTimer: number | null = null;
   private _toastTimer: number | null = null;
+  private _lastSseActivityAtMs = 0;
+  private _lastFetchAtMs = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -420,10 +422,26 @@ export class MaDjGuestApp extends LitElement {
       if (this._reqCooldown > 0) this._reqCooldown = Math.max(0, this._reqCooldown - 1);
       if (this._skipCooldown > 0) this._skipCooldown = Math.max(0, this._skipCooldown - 1);
     }, 1000);
+    window.addEventListener('online', this._onWakeResume);
+    window.addEventListener('focus', this._onWakeResume);
+    document.addEventListener('visibilitychange', this._onWakeResume);
     void this._bootstrap();
   }
 
+  private _onWakeResume = (): void => {
+    if (document.hidden || this._status !== 'ready') return;
+    void this._fetchState();
+    const stale = Date.now() - this._lastSseActivityAtMs > 18_000;
+    const closed = !this._eventSource || this._eventSource.readyState === EventSource.CLOSED;
+    if (stale || closed) {
+      this._openEventSource();
+    }
+  };
+
   disconnectedCallback(): void {
+    window.removeEventListener('online', this._onWakeResume);
+    window.removeEventListener('focus', this._onWakeResume);
+    document.removeEventListener('visibilitychange', this._onWakeResume);
     this._closeStreams();
     if (this._tickTimer !== null) {
       window.clearInterval(this._tickTimer);
@@ -558,8 +576,11 @@ export class MaDjGuestApp extends LitElement {
     }
   }
 
-  private _startEvents(): void {
-    this._closeStreams();
+  private _openEventSource(): void {
+    if (this._eventSource) {
+      this._eventSource.close();
+      this._eventSource = null;
+    }
     const qs = new URLSearchParams();
     if (this._partyToken) qs.set('token', this._partyToken);
     if (this._guestToken) qs.set('guest_token', this._guestToken);
@@ -570,9 +591,17 @@ export class MaDjGuestApp extends LitElement {
       this._eventSource = es;
       es.onopen = () => {
         this._sseConnected = true;
+        this._lastSseActivityAtMs = Date.now();
       };
-      es.addEventListener('state', (ev) => {
+      es.addEventListener('ping', () => {
         this._sseConnected = true;
+        this._lastSseActivityAtMs = Date.now();
+      });
+      es.addEventListener('state', (ev) => {
+        const now = Date.now();
+        this._sseConnected = true;
+        this._lastSseActivityAtMs = now;
+        this._lastFetchAtMs = now;
         try {
           const parsed = JSON.parse((ev as MessageEvent).data) as GuestPublicState;
           this._applyState(parsed);
@@ -591,16 +620,37 @@ export class MaDjGuestApp extends LitElement {
     } catch {
       this._sseConnected = false;
     }
+  }
 
-    // Gentle fallback polling if SSE is unavailable on strict mobile networks
+  private _startEvents(): void {
+    this._closeStreams();
+    this._lastFetchAtMs = Date.now();
+    this._lastSseActivityAtMs = Date.now();
+    this._openEventSource();
+
+    // Active watchdog: fast fallback when SSE drops/buffers on mobile proxies
+    // plus a gentle 10s reconciliation fetch to guarantee freshness.
     this._pollTimer = window.setInterval(() => {
-      if (!this._sseConnected && this._status === 'ready') {
+      if (this._status !== 'ready') return;
+      const now = Date.now();
+      const sseStale = !this._sseConnected || now - this._lastSseActivityAtMs > 22_000;
+      const needsReconcile = now - this._lastFetchAtMs >= 10_000;
+      if (sseStale || needsReconcile) {
         void this._fetchState();
       }
-    }, 4500);
+      if (
+        sseStale &&
+        (!this._eventSource ||
+          this._eventSource.readyState === EventSource.CLOSED ||
+          now - this._lastSseActivityAtMs > 22_000)
+      ) {
+        this._openEventSource();
+      }
+    }, 3000);
   }
 
   private async _fetchState(): Promise<void> {
+    this._lastFetchAtMs = Date.now();
     try {
       const resp = await fetch(`${this._apiBase}/api/ma_dj/guest/state`, {
         credentials: 'include',

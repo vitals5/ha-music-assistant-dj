@@ -9,6 +9,7 @@ import {
 import { generateQrSvgSync } from '../src/utils/qr-code';
 import { getStrings } from '../src/utils/i18n';
 import {
+  HAWebSocketClient,
   buildHostedPwaLaunchUrl,
   buildOAuthAuthorizeUrl,
   createAndStoreOAuthState,
@@ -100,5 +101,74 @@ describe('Standalone PWA routing and OAuth helpers', () => {
     expect(result).toEqual({ valid: true, haBaseUrl: 'https://ha.example.com' });
     // Single-use token
     expect(verifyAndConsumeOAuthStateWithContext(state).valid).toBe(false);
+  });
+
+  it('reconnects HAWebSocketClient and automatically re-subscribes after drop', async () => {
+    interface FakeSocket {
+      readyState: number;
+      sent: Array<Record<string, unknown>>;
+      onmessage: ((ev: { data: string }) => void) | null;
+      onclose: (() => void) | null;
+      onerror: (() => void) | null;
+      send: (raw: string) => void;
+      close: () => void;
+    }
+
+    const sockets: FakeSocket[] = [];
+    const client = new HAWebSocketClient({
+      baseUrl: 'https://ha.example.com',
+      accessToken: 'tok',
+      pingIntervalMs: 0,
+      initialReconnectMs: 20,
+      maxReconnectMs: 40,
+      createWebSocket: () => {
+        const sock: FakeSocket = {
+          readyState: 1,
+          sent: [],
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+          send(raw: string) {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            this.sent.push(parsed);
+            if (parsed.type === 'auth') {
+              this.onmessage?.({ data: JSON.stringify({ type: 'auth_ok' }) });
+            } else if (parsed.type === 'ma_dj/subscribe_state') {
+              this.onmessage?.({
+                data: JSON.stringify({ id: parsed.id, type: 'result', success: true, result: null }),
+              });
+              this.onmessage?.({
+                data: JSON.stringify({
+                  id: parsed.id,
+                  type: 'event',
+                  event: { seq: sockets.length },
+                }),
+              });
+            }
+          },
+          close() {
+            this.readyState = 3;
+            this.onclose?.();
+          },
+        };
+        sockets.push(sock);
+        queueMicrotask(() => {
+          sock.onmessage?.({ data: JSON.stringify({ type: 'auth_required' }) });
+        });
+        return sock;
+      },
+    });
+
+    const received: unknown[] = [];
+    await client.subscribeMessage((msg) => received.push(msg), { type: 'ma_dj/subscribe_state' });
+    expect(received).toEqual([{ seq: 1 }]);
+    expect(sockets.length).toBe(1);
+
+    // Simulate unexpected network drop
+    sockets[0].close();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(sockets.length).toBeGreaterThanOrEqual(2);
+    expect(received).toEqual([{ seq: 1 }, { seq: 2 }]);
+    client.close();
   });
 });

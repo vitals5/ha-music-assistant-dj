@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 from custom_components.ma_dj.const import DOMAIN, GUEST_COOKIE_NAME
 from custom_components.ma_dj.coordinator import MaDjCoordinator
 from custom_components.ma_dj.guest_api import (
+    MaDjGuestEventsView,
     MaDjGuestRequestView,
     MaDjGuestSessionView,
     MaDjGuestSkipView,
@@ -21,6 +23,7 @@ from custom_components.ma_dj.guest_manager import GuestManager, compute_vote_sor
 from custom_components.ma_dj.websocket_api import (
     ws_guest_inbox_action,
     ws_queue_pin_item,
+    ws_set_deck_b,
 )
 from tests.conftest import FakeMaClient
 
@@ -388,3 +391,97 @@ def test_register_guest_views_idempotent(hass):
     assert len(registered) == 8
     async_register_guest_views(hass)
     assert len(registered) == 8
+
+
+async def test_queue_updated_refreshes_deck_b_and_set_deck_b_syncs_to_guest(hass):
+    coord, client = await _make_coordinator(hass)
+    gm = coord.guest_manager
+    await gm.async_update_config({"enabled": True})
+    guest_tok = gm.sign_guest_session("g1")
+
+    # Swap queue order in MA and emit queue_updated with SAME current_index=0 but new next_item
+    client.queue_items["club"] = [
+        _make_item("a", "spotify://track/a", "Deck A Track"),
+        _make_item("z", "spotify://track/z", "New Up Next"),
+        _make_item("c", "spotify://track/c", "Track C"),
+        _make_item("d", "spotify://track/d", "Track D"),
+    ]
+    updated_queue = dict(client.queues[0])
+    updated_queue["items"] = 4
+    updated_queue["next_item"] = client.queue_items["club"][1]
+    client.emit_event("queue_updated", "club", updated_queue)
+    await asyncio.sleep(0.05)
+
+    host_snap = coord.build_state_snapshot()
+    assert host_snap["deck_b_default"]["queue_item_id"] == "z"
+    guest_snap = gm.build_guest_state_snapshot(coord, "g1", guest_token=guest_tok)
+    assert guest_snap["deck_b"]["queue_item_id"] == "z"
+
+    # DJ selects Track "d" onto Deck B via ma_dj/set_deck_b -> syncs immediately to Guest
+    conn = MagicMock()
+    ws_set_deck_b(
+        hass, conn, {"id": 10, "type": "ma_dj/set_deck_b", "queue_item_id": "d"}
+    )
+    assert coord.selected_deck_b_id == "d"
+    guest_snap2 = gm.build_guest_state_snapshot(coord, "g1", guest_token=guest_tok)
+    assert guest_snap2["deck_b"]["queue_item_id"] == "d"
+    d_row = next(it for it in guest_snap2["queue_items"] if it["queue_item_id"] == "d")
+    assert d_row["is_deck_b"] is True
+    assert d_row["can_vote"] is False
+
+    # Voting on "c" must never reorder selected Deck B ("d")
+    await gm.async_toggle_vote(coord, "c", "g1")
+    await gm.async_toggle_vote(coord, "c", "g2")
+    assert [it["queue_item_id"] for it in client.queue_items["club"]][3] == "d"
+
+    # Once "d" becomes Deck A, selected_deck_b_id clears automatically
+    advanced_queue = dict(updated_queue)
+    advanced_queue["current_index"] = 3
+    advanced_queue["current_item"] = client.queue_items["club"][3]
+    client.emit_event("queue_updated", "club", advanced_queue)
+    await asyncio.sleep(0.05)
+    assert coord.selected_deck_b_id is None
+    await coord.async_stop()
+
+
+async def test_guest_events_sse_pushes_updates_without_lost_event_and_ends(hass, monkeypatch):
+    from aiohttp import web
+
+    coord, _ = await _make_coordinator(hass)
+    gm = coord.guest_manager
+    await gm.async_update_config({"enabled": True})
+    guest_tok = gm.sign_guest_session("g1")
+
+    chunks: list[bytes] = []
+    second_chunk_seen = asyncio.Event()
+
+    class _FakeStreamResponse:
+        def __init__(self, status=200, headers=None):
+            self.status = status
+            self.headers = headers or {}
+
+        async def prepare(self, request):
+            return None
+
+        async def write(self, data: bytes):
+            chunks.append(data)
+            if len(chunks) == 1:
+                # Trigger an update right inside initial write to verify no lost-event race
+                gm._party_name = "Live Updated Party"
+                gm._notify_change()
+            elif len(chunks) == 2:
+                second_chunk_seen.set()
+                # Disable guest mode to cleanly terminate SSE on next push
+                gm._enabled = False
+                gm._notify_change()
+
+    monkeypatch.setattr(web, "StreamResponse", _FakeStreamResponse)
+    events_view = MaDjGuestEventsView(hass)
+    await events_view.get(_fake_req(cookies={GUEST_COOKIE_NAME: guest_tok}))
+
+    assert second_chunk_seen.is_set()
+    decoded = b"".join(chunks).decode("utf-8")
+    assert "event: state" in decoded
+    assert "Live Updated Party" in decoded
+    assert "event: session_ended" in decoded
+    await coord.async_stop()

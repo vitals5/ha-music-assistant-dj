@@ -306,23 +306,27 @@ class MaDjGuestEventsView(_MaDjGuestBaseView):
 
         unsub = gm.register_change_listener(_on_update)
         try:
-            # Push initial snapshot immediately
+            # Clear before reading initial state so any concurrent update stays latched.
+            notify.clear()
             initial = gm.build_guest_state_snapshot(
                 coordinator, guest_id, guest_token=guest_token, party_token=party_token
             )
             await resp.write(f"event: state\ndata: {json.dumps(initial)}\n\n".encode())
 
             while True:
-                notify.clear()
-                try:
-                    await asyncio.wait_for(notify.wait(), timeout=20.0)
-                except TimeoutError:
-                    if not gm.is_session_active() or not gm.verify_guest_session(guest_token):
-                        await resp.write(b'event: session_ended\ndata: {"reason":"ended"}\n\n')
-                        break
-                    await resp.write(b": heartbeat\n\n")
-                    continue
+                if not notify.is_set():
+                    try:
+                        await asyncio.wait_for(notify.wait(), timeout=15.0)
+                    except TimeoutError:
+                        if not gm.is_session_active() or not gm.verify_guest_session(guest_token):
+                            await resp.write(b'event: session_ended\ndata: {"reason":"ended"}\n\n')
+                            break
+                        await resp.write(
+                            f'event: ping\ndata: {{"ts":{int(asyncio.get_running_loop().time())}}}\n\n'.encode()
+                        )
+                        continue
 
+                notify.clear()
                 if not gm.is_session_active() or not gm.verify_guest_session(guest_token):
                     await resp.write(b'event: session_ended\ndata: {"reason":"ended"}\n\n')
                     break

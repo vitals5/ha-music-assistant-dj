@@ -461,14 +461,127 @@ export class HAWebSocketClient {
     this.getAccessToken = options.getAccessToken;
     this.createWebSocket = options.createWebSocket ?? ((url) => new WebSocket(url));
     this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.pingIntervalMs = options.pingIntervalMs ?? 25_000;
+    this.initialReconnectMs = options.initialReconnectMs ?? 1000;
+    this.maxReconnectMs = options.maxReconnectMs ?? 15_000;
     this.ws = null;
     this.connectPromise = null;
     this.nextId = 1;
+    this.nextSubKey = 1;
     this.pending = new Map();
     this.eventListeners = new Map();
+    this.activeSubscriptions = new Map();
+    this._closedByUser = false;
+    this._reconnectTimer = null;
+    this._reconnectDelayMs = this.initialReconnectMs;
+    this._pingTimer = null;
+  }
+
+  _clearTimers() {
+    if (this._reconnectTimer !== null) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    if (this._pingTimer !== null) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
+  }
+
+  _startHeartbeat() {
+    if (this._pingTimer !== null) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
+    if (this.pingIntervalMs <= 0) return;
+    this._pingTimer = setInterval(() => {
+      if (this._closedByUser || !this.ws || this.ws.readyState !== 1) return;
+      const socket = this.ws;
+      const id = this.nextId++;
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        try {
+          socket.close();
+        } catch {
+          // ignore
+        }
+      }, 10_000);
+      this.pending.set(id, {
+        resolve: () => undefined,
+        reject: () => undefined,
+        timer,
+      });
+      try {
+        socket.send(JSON.stringify({ id, type: "ping" }));
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+      }
+    }, this.pingIntervalMs);
+  }
+
+  _scheduleReconnect() {
+    if (this._closedByUser || this.activeSubscriptions.size === 0) return;
+    if (this._reconnectTimer !== null) return;
+    const delay = this._reconnectDelayMs;
+    this._reconnectDelayMs = Math.min(this._reconnectDelayMs * 2, this.maxReconnectMs);
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      if (this._closedByUser || this.activeSubscriptions.size === 0) return;
+      void this.ensureConnected().catch(() => {
+        this._scheduleReconnect();
+      });
+    }, delay);
+  }
+
+  reconnectNow() {
+    if (this._closedByUser || this.activeSubscriptions.size === 0) return;
+    if (this._reconnectTimer !== null) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    this._reconnectDelayMs = this.initialReconnectMs;
+    if (this.ws && this.ws.readyState === 1) return;
+    void this.ensureConnected().catch(() => {
+      this._scheduleReconnect();
+    });
+  }
+
+  _resubscribeAll() {
+    const socket = this.ws;
+    if (!socket || socket.readyState !== 1) return;
+    for (const [subKey, entry] of this.activeSubscriptions.entries()) {
+      const id = this.nextId++;
+      entry.currentId = id;
+      this.eventListeners.set(id, entry.callback);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+      }, this.timeoutMs);
+      this.pending.set(id, {
+        resolve: () => undefined,
+        reject: () => {
+          this.eventListeners.delete(id);
+        },
+        timer,
+      });
+      try {
+        socket.send(JSON.stringify({ id, ...entry.message }));
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        this.eventListeners.delete(id);
+        if (this.activeSubscriptions.get(subKey) === entry) {
+          entry.currentId = null;
+        }
+      }
+    }
   }
 
   _cleanupSocket(err) {
+    if (this._pingTimer !== null) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
     const failure = err ?? new HAWebSocketError("ws_closed", "WebSocket disconnected");
     for (const [, req] of this.pending) {
       clearTimeout(req.timer);
@@ -572,6 +685,9 @@ export class HAWebSocketClient {
           clearTimeout(authTimer);
           this.ws = socket;
           settled = true;
+          this._reconnectDelayMs = this.initialReconnectMs;
+          this._startHeartbeat();
+          this._resubscribeAll();
           resolve();
           return;
         }
@@ -633,12 +749,16 @@ export class HAWebSocketClient {
       socket.onclose = () => {
         clearTimeout(authTimer);
         const err = new HAWebSocketError("ws_closed", "WebSocket connection closed");
+        const wasOpen = Boolean(this.ws === socket);
         if (!settled) {
           settled = true;
           this._cleanupSocket(err);
           reject(err);
         } else {
           this._cleanupSocket(err);
+        }
+        if (wasOpen && !this._closedByUser) {
+          this._scheduleReconnect();
         }
       };
     });
@@ -664,35 +784,52 @@ export class HAWebSocketClient {
   }
 
   async subscribeMessage(callback, message) {
+    const subKey = this.nextSubKey++;
+    const entry = { callback, message, currentId: null };
+    this.activeSubscriptions.set(subKey, entry);
     await this.ensureConnected();
-    const socket = this.ws;
-    if (!socket || socket.readyState !== 1) {
-      throw new HAWebSocketError("ws_not_ready", "WebSocket is not ready");
-    }
-    const id = this.nextId++;
-    this.eventListeners.set(id, callback);
-    try {
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          this.pending.delete(id);
-          reject(new HAWebSocketError("ws_timeout", "WebSocket subscribe timed out"));
-        }, this.timeoutMs);
-        this.pending.set(id, { resolve, reject, timer });
-        socket.send(JSON.stringify({ id, ...message }));
-      });
-    } catch (err) {
-      this.eventListeners.delete(id);
-      throw err;
+    // _resubscribeAll() already sent this subscription during auth_ok if we just connected.
+    if (entry.currentId === null) {
+      const socket = this.ws;
+      if (!socket || socket.readyState !== 1) {
+        this.activeSubscriptions.delete(subKey);
+        throw new HAWebSocketError("ws_not_ready", "WebSocket is not ready");
+      }
+      const id = this.nextId++;
+      entry.currentId = id;
+      this.eventListeners.set(id, callback);
+      try {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            this.pending.delete(id);
+            reject(new HAWebSocketError("ws_timeout", "WebSocket subscribe timed out"));
+          }, this.timeoutMs);
+          this.pending.set(id, { resolve, reject, timer });
+          socket.send(JSON.stringify({ id, ...message }));
+        });
+      } catch (err) {
+        this.eventListeners.delete(id);
+        this.activeSubscriptions.delete(subKey);
+        throw err;
+      }
     }
     return () => {
-      this.eventListeners.delete(id);
-      if (this.ws && this.ws.readyState === 1) {
-        this.sendCommand({ type: "unsubscribe_events", subscription: id }).catch(() => undefined);
+      const active = this.activeSubscriptions.get(subKey);
+      this.activeSubscriptions.delete(subKey);
+      if (active?.currentId !== null && active?.currentId !== undefined) {
+        const subId = active.currentId;
+        this.eventListeners.delete(subId);
+        if (this.ws && this.ws.readyState === 1) {
+          this.sendCommand({ type: "unsubscribe_events", subscription: subId }).catch(() => undefined);
+        }
       }
     };
   }
 
   close() {
+    this._closedByUser = true;
+    this._clearTimers();
+    this.activeSubscriptions.clear();
     if (this.ws) {
       try {
         this.ws.close();
@@ -827,6 +964,13 @@ function bootstrapHostPwa(root) {
   let haBaseUrl = sameOriginPwa ? normalizeOrigin(window.location.origin) : "";
   let wsClient = null;
   let activePanel = null;
+
+  const onHostWake = () => {
+    if (typeof document !== "undefined" && document.hidden) return;
+    wsClient?.reconnectNow?.();
+  };
+  window.addEventListener("online", onHostWake);
+  document.addEventListener("visibilitychange", onHostWake);
 
   const tr = (key, params) => {
     const dict = AUTH_I18N[uiLang] || AUTH_I18N.en;

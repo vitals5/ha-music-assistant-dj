@@ -651,12 +651,16 @@ class GuestManager:
             )
             if not queue_id or not raw_ids:
                 return []
+            protected_pins = set(self._pinned_items)
+            selected_b = getattr(coordinator, "selected_deck_b_id", None)
+            if selected_b:
+                protected_pins.add(str(selected_b))
             _, moves = compute_vote_sorted_order(
                 raw_ids,
                 current_index,
                 last_locked_index,
                 self._votes,
-                set(self._pinned_items),
+                protected_pins,
             )
             if moves:
                 await coordinator.async_move_items_sequence(queue_id, moves)
@@ -858,6 +862,8 @@ class GuestManager:
         inserted_id = res.get("queue_item_id")
         if action == "load_deck_b":
             self._guest_deck_b_item_id = str(inserted_id) if inserted_id else None
+            if hasattr(coordinator, "set_selected_deck_b"):
+                coordinator.set_selected_deck_b(self._guest_deck_b_item_id, emit=False)
             self._guest_deck_b_notice = {
                 "id": uuid.uuid4().hex[:10],
                 "queue_item_id": self._guest_deck_b_item_id,
@@ -1009,8 +1015,16 @@ class GuestManager:
         """
         snapshot = coordinator.build_state_snapshot()
         raw_deck_a = snapshot.get("deck_a")
-        raw_deck_b = snapshot.get("deck_b_default")
         raw_queue = snapshot.get("queue_items") or []
+        selected_b_id = snapshot.get("selected_deck_b_id")
+        raw_deck_b = (
+            next(
+                (it for it in raw_queue if it.get("queue_item_id") == selected_b_id),
+                None,
+            )
+            if selected_b_id
+            else None
+        ) or snapshot.get("deck_b_default")
 
         deck_a: dict[str, Any] | None = None
         if isinstance(raw_deck_a, dict):

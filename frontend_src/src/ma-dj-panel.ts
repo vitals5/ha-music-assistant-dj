@@ -113,10 +113,21 @@ export class MaDjPanel extends LitElement {
         this._activeTransition = null;
       }
     }, 250);
+    window.addEventListener('online', this._onWakeResume);
+    document.addEventListener('visibilitychange', this._onWakeResume);
     void this._ensureSubscribed();
   }
 
+  private _onWakeResume = (): void => {
+    if (document.hidden) return;
+    if (this.hass?.connection && !this._unsubState && !this._subscribing) {
+      void this._ensureSubscribed();
+    }
+  };
+
   disconnectedCallback(): void {
+    window.removeEventListener('online', this._onWakeResume);
+    document.removeEventListener('visibilitychange', this._onWakeResume);
     if (this._tickInterval !== null) {
       window.clearInterval(this._tickInterval);
       this._tickInterval = null;
@@ -200,6 +211,12 @@ export class MaDjPanel extends LitElement {
         (snapshot) => {
           this._state = snapshot;
           this._wsError = null;
+          const prevDeckBId = this._manualDeckBId;
+          const serverDeckBId = snapshot.selected_deck_b_id ?? null;
+          if (serverDeckBId !== prevDeckBId) {
+            this._manualDeckBId = serverDeckBId;
+            this._cuePosition = null;
+          }
           // If the currently playing Deck A equals our manual Deck B pick, clear manual selection
           if (
             this._manualDeckBId &&
@@ -510,9 +527,14 @@ export class MaDjPanel extends LitElement {
   }
 
   private _onLoadDeckB(ev: CustomEvent<MaDjQueueItem>): void {
-    this._manualDeckBId = ev.detail.queue_item_id;
+    const queueItemId = ev.detail.queue_item_id;
+    this._manualDeckBId = queueItemId;
     this._cuePosition = null;
     this._clearTransitionFeedback();
+    void this.hass?.callWS?.({
+      type: 'ma_dj/set_deck_b',
+      queue_item_id: queueItemId,
+    });
   }
 
   private async _onQueuePlayNext(ev: CustomEvent<{ queue_item_id: string }>): Promise<void> {
@@ -608,6 +630,10 @@ export class MaDjPanel extends LitElement {
     if (res?.queue_item_id) {
       this._manualDeckBId = res.queue_item_id;
       this._cuePosition = null;
+      void this.hass.callWS({
+        type: 'ma_dj/set_deck_b',
+        queue_item_id: res.queue_item_id,
+      });
     }
   }
 

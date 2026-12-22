@@ -6,7 +6,7 @@ import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.2.1"
 
 # Frontend / sidebar panel registration
 FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")
@@ -161,6 +161,7 @@ WS_SET_CROSSFADE: Final = "ma_dj/set_crossfade"
 WS_TRANSPORT: Final = "ma_dj/transport"
 WS_SEEK: Final = "ma_dj/seek"
 WS_GET_WAVEFORM: Final = "ma_dj/get_waveform"
+WS_SET_DECK_B: Final = "ma_dj/set_deck_b"
 WS_GUEST_CONFIG_GET: Final = "ma_dj/guest_config_get"
 WS_GUEST_CONFIG_SET: Final = "ma_dj/guest_config_set"
 WS_GUEST_ROTATE_TOKEN: Final = "ma_dj/guest_rotate_token"

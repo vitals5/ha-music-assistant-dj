@@ -44,6 +44,7 @@ from .const import (
     WS_SELECT_PLAYER,
     WS_SET_CONFIG,
     WS_SET_CROSSFADE,
+    WS_SET_DECK_B,
     WS_SET_VOLUME,
     WS_SUBSCRIBE_STATE,
     WS_TRANSPORT,
@@ -186,6 +187,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_transport)
     websocket_api.async_register_command(hass, ws_seek)
     websocket_api.async_register_command(hass, ws_get_waveform)
+    websocket_api.async_register_command(hass, ws_set_deck_b)
     websocket_api.async_register_command(hass, ws_guest_config_get)
     websocket_api.async_register_command(hass, ws_guest_config_set)
     websocket_api.async_register_command(hass, ws_guest_rotate_token)
@@ -681,3 +683,27 @@ async def ws_queue_pin_item(
         connection.send_error(msg["id"], "invalid_input", str(err))
     else:
         connection.send_result(msg["id"], {"guest": updated})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SET_DECK_B,
+        vol.Required("queue_item_id"): vol.Any(None, str),
+        vol.Optional("entry_id"): str,
+    }
+)
+@callback
+def ws_set_deck_b(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Select or clear the active Deck B cue track across Host and Guest views."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    coordinator.set_selected_deck_b(msg["queue_item_id"])
+    connection.send_result(
+        msg["id"], {"ok": True, "selected_deck_b_id": coordinator.selected_deck_b_id}
+    )

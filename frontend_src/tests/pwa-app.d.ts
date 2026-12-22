@@ -14,4 +14,20 @@ declare module '*pwa-app.js' {
     receivedState: string | null,
     nowMs?: number,
   ): { valid: boolean; haBaseUrl: string | null };
+  export class HAWebSocketClient {
+    constructor(options: {
+      baseUrl: string;
+      accessToken?: string;
+      pingIntervalMs?: number;
+      initialReconnectMs?: number;
+      maxReconnectMs?: number;
+      createWebSocket?: (url: string) => unknown;
+    });
+    subscribeMessage(
+      callback: (msg: unknown) => void,
+      message: Record<string, unknown>,
+    ): Promise<() => void>;
+    reconnectNow(): void;
+    close(): void;
+  }
 }

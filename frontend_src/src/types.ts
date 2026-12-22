@@ -217,6 +217,7 @@ export interface MaDjState {
   reconnect_attempt: number;
   last_error: string | null;
   selected_queue_id: string | null;
+  selected_deck_b_id?: string | null;
   current_index?: number | null;
   index_in_buffer?: number | null;
   last_locked_index?: number | null;

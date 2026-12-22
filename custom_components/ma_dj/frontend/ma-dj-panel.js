@@ -7041,7 +7041,9 @@ const bi = {
 }, ke = 3600, _i = 12e4;
 let M = class extends G {
   constructor() {
-    super(...arguments), this.narrow = !1, this._state = null, this._guestModalOpen = !1, this._guestModalTab = "session", this._guestDeckBToast = null, this._wsError = null, this._nowMs = Date.now(), this._manualDeckBId = null, this._cuePosition = null, this._signedImages = {}, this._previewSignedUrl = null, this._previewSignedExpiresAt = 0, this._previewForUri = null, this._previewWindowStart = 0, this._previewRequestToken = 0, this._waveform = null, this._waveformForUri = null, this._searchResults = [], this._playlists = [], this._loadingSearch = !1, this._activeTransition = null, this._transitionPending = !1, this._transitionAcceptedLock = !1, this._transitionFeedback = null, this._unsubState = null, this._tickInterval = null, this._acceptLockTimer = null, this._feedbackTimer = null, this._subscribing = !1, this._signingImages = /* @__PURE__ */ new Set(), this._previewSignSeq = 0, this._seenGuestDeckBNoticeId = null, this._guestToastTimer = null;
+    super(...arguments), this.narrow = !1, this._state = null, this._guestModalOpen = !1, this._guestModalTab = "session", this._guestDeckBToast = null, this._wsError = null, this._nowMs = Date.now(), this._manualDeckBId = null, this._cuePosition = null, this._signedImages = {}, this._previewSignedUrl = null, this._previewSignedExpiresAt = 0, this._previewForUri = null, this._previewWindowStart = 0, this._previewRequestToken = 0, this._waveform = null, this._waveformForUri = null, this._searchResults = [], this._playlists = [], this._loadingSearch = !1, this._activeTransition = null, this._transitionPending = !1, this._transitionAcceptedLock = !1, this._transitionFeedback = null, this._unsubState = null, this._tickInterval = null, this._acceptLockTimer = null, this._feedbackTimer = null, this._subscribing = !1, this._signingImages = /* @__PURE__ */ new Set(), this._previewSignSeq = 0, this._seenGuestDeckBNoticeId = null, this._guestToastTimer = null, this._onWakeResume = () => {
+      document.hidden || this.hass?.connection && !this._unsubState && !this._subscribing && this._ensureSubscribed();
+    };
   }
   get _lang() {
     const e = typeof navigator < "u" ? navigator.language : void 0;
@@ -7051,10 +7053,10 @@ let M = class extends G {
     super.connectedCallback(), this._tickInterval = window.setInterval(() => {
       const e = Date.now();
       this._nowMs = e, this._activeTransition && e > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1e3 + 2500 && (this._activeTransition = null);
-    }, 250), this._ensureSubscribed();
+    }, 250), window.addEventListener("online", this._onWakeResume), document.addEventListener("visibilitychange", this._onWakeResume), this._ensureSubscribed();
   }
   disconnectedCallback() {
-    this._tickInterval !== null && (window.clearInterval(this._tickInterval), this._tickInterval = null), this._acceptLockTimer !== null && (window.clearTimeout(this._acceptLockTimer), this._acceptLockTimer = null), this._feedbackTimer !== null && (window.clearTimeout(this._feedbackTimer), this._feedbackTimer = null), this._guestToastTimer !== null && (window.clearTimeout(this._guestToastTimer), this._guestToastTimer = null), this._unsubState && (this._unsubState(), this._unsubState = null), super.disconnectedCallback();
+    window.removeEventListener("online", this._onWakeResume), document.removeEventListener("visibilitychange", this._onWakeResume), this._tickInterval !== null && (window.clearInterval(this._tickInterval), this._tickInterval = null), this._acceptLockTimer !== null && (window.clearTimeout(this._acceptLockTimer), this._acceptLockTimer = null), this._feedbackTimer !== null && (window.clearTimeout(this._feedbackTimer), this._feedbackTimer = null), this._guestToastTimer !== null && (window.clearTimeout(this._guestToastTimer), this._guestToastTimer = null), this._unsubState && (this._unsubState(), this._unsubState = null), super.disconnectedCallback();
   }
   _setAcceptedLock() {
     this._acceptLockTimer !== null && window.clearTimeout(this._acceptLockTimer), this._transitionAcceptedLock = !0, this._acceptLockTimer = window.setTimeout(() => {
@@ -7082,10 +7084,12 @@ let M = class extends G {
       try {
         this._unsubState = await this.hass.connection.subscribeMessage(
           (e) => {
-            this._state = e, this._wsError = null, this._manualDeckBId && e.deck_a?.queue_item_id === this._manualDeckBId && (this._manualDeckBId = null, this._cuePosition = null);
-            const t = e.guest?.guest_deck_b_notice;
-            t && t.id && t.id !== this._seenGuestDeckBNoticeId && (this._seenGuestDeckBNoticeId = t.id, t.queue_item_id && !e.guest?.deck_b_locked && (this._manualDeckBId = t.queue_item_id, this._cuePosition = null), this._guestDeckBToast = D(this._lang).guestHost.guestLoadedDeckBToast(
-              t.title || "Track"
+            this._state = e, this._wsError = null;
+            const t = this._manualDeckBId, i = e.selected_deck_b_id ?? null;
+            i !== t && (this._manualDeckBId = i, this._cuePosition = null), this._manualDeckBId && e.deck_a?.queue_item_id === this._manualDeckBId && (this._manualDeckBId = null, this._cuePosition = null);
+            const r = e.guest?.guest_deck_b_notice;
+            r && r.id && r.id !== this._seenGuestDeckBNoticeId && (this._seenGuestDeckBNoticeId = r.id, r.queue_item_id && !e.guest?.deck_b_locked && (this._manualDeckBId = r.queue_item_id, this._cuePosition = null), this._guestDeckBToast = D(this._lang).guestHost.guestLoadedDeckBToast(
+              r.title || "Track"
             ), this._guestToastTimer !== null && window.clearTimeout(this._guestToastTimer), this._guestToastTimer = window.setTimeout(() => {
               this._guestDeckBToast = null, this._guestToastTimer = null;
             }, 6e3));
@@ -7270,7 +7274,11 @@ let M = class extends G {
     });
   }
   _onLoadDeckB(e) {
-    this._manualDeckBId = e.detail.queue_item_id, this._cuePosition = null, this._clearTransitionFeedback();
+    const t = e.detail.queue_item_id;
+    this._manualDeckBId = t, this._cuePosition = null, this._clearTransitionFeedback(), this.hass?.callWS?.({
+      type: "ma_dj/set_deck_b",
+      queue_item_id: t
+    });
   }
   async _onQueuePlayNext(e) {
     const t = this._state?.selected_queue_id;
@@ -7349,7 +7357,10 @@ let M = class extends G {
       queue_id: t,
       uri: e.detail.uri
     });
-    i?.queue_item_id && (this._manualDeckBId = i.queue_item_id, this._cuePosition = null);
+    i?.queue_item_id && (this._manualDeckBId = i.queue_item_id, this._cuePosition = null, this.hass.callWS({
+      type: "ma_dj/set_deck_b",
+      queue_item_id: i.queue_item_id
+    }));
   }
   async _onSearchAddQueue(e) {
     const t = this._state?.selected_queue_id;
