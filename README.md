@@ -56,7 +56,8 @@ Standalone, Home-Assistant-Marketplace-compatible integration for the DJ Mode ba
 <table align="center">
   <tr>
     <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/queue.jpg" alt="Queue / Up Next" width="240" /><br /><strong>Queue (Up Next)</strong></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/search-playlists.jpg" alt="Search &amp; Playlists" width="240" /><br /><strong>Search &amp; Playlists</strong></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/search-playlists.jpg" alt="Search &amp; Sources" width="240" /><br /><strong>Search &amp; Sources</strong></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/guest-pwa.jpg" alt="Guest Mode &amp; PWA App" width="240" /><br /><strong>Guest Mode &amp; PWA App</strong></td>
   </tr>
 </table>
 
@@ -317,7 +318,7 @@ ha-music-assistant-dj/
 ├── README.md
 ├── docs/
 │   ├── logo.jpg
-│   └── screenshots/                    # deck-a, mixer, deck-b, queue, search-playlists
+│   └── screenshots/                    # deck-a, mixer, deck-b, queue, search-playlists, guest-pwa
 ├── custom_components/
 │   └── ma_dj/
 │       ├── __init__.py                 # Integration setup, panel & view registration
