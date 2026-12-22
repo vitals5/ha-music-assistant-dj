@@ -242,6 +242,18 @@
   </head>
   <body>
     <div id="app-root"></div>
+    <script>
+      window.__maDjDeferredInstallPrompt = null;
+      window.__maDjAppInstalled = false;
+      window.addEventListener("beforeinstallprompt", function (ev) {
+        ev.preventDefault();
+        window.__maDjDeferredInstallPrompt = ev;
+      });
+      window.addEventListener("appinstalled", function () {
+        window.__maDjDeferredInstallPrompt = null;
+        window.__maDjAppInstalled = true;
+      });
+    </script>
     <script type="module" src="./pwa-app.js"></script>
   </body>
 </html>

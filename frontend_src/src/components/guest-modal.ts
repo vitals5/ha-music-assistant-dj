@@ -418,6 +418,7 @@ export class MaDjGuestModal extends LitElement {
   @state() private _tab: ModalTab = 'session';
   @state() private _copied = false;
   @state() private _fullscreenQr = false;
+  @state() private _showInstallHelp = false;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -708,11 +709,78 @@ export class MaDjGuestModal extends LitElement {
     `;
   }
 
+  private async _onPwaInstallClick(): Promise<void> {
+    if (this.pwaContext?.canPromptInstall && this.pwaContext.promptInstall) {
+      const accepted = await this.pwaContext.promptInstall();
+      if (!accepted) {
+        this._showInstallHelp = true;
+      }
+    } else {
+      this._showInstallHelp = true;
+    }
+  }
+
   private _renderPwaTab() {
     const t = getStrings(this.lang).guestHost;
     const haUrl = this.guest.resolved_public_ha_url || this.guest.public_ha_url || this.haOrigin;
     const launchUrl = resolvePwaLaunchUrl(haUrl);
     const localPwaUrl = this.haOrigin ? `${this.haOrigin.replace(/\/+$/, '')}/ma-dj-app/` : '/ma-dj-app/';
+    const ctx = this.pwaContext;
+
+    if (ctx) {
+      const showManualHint =
+        this._showInstallHelp || (ctx.isIos && !ctx.canPromptInstall);
+      return html`
+        <div class="pwa-card">
+          <h3>✓ ${t.pwaConnectedTitle}</h3>
+          ${ctx.haBaseUrl
+            ? html`<div class="url-box">${ctx.haBaseUrl}</div>`
+            : nothing}
+          ${ctx.isStandalone
+            ? html`<div class="hint" style="color:var(--dj-green);font-weight:700;">
+                ✓ ${t.pwaRunningStandalone}
+              </div>`
+            : html`
+                <div class="hint" style="font-size:13px;">${t.pwaInstallCardDesc}</div>
+                <div class="actions-row">
+                  <button
+                    type="button"
+                    class="action-btn green"
+                    data-pwa-install
+                    @click=${() => void this._onPwaInstallClick()}
+                  >
+                    ⬇️ ${t.pwaInstallBtn}
+                  </button>
+                </div>
+                ${showManualHint
+                  ? html`<div class="hint">
+                      ${ctx.isIos ? t.pwaIosHint : t.pwaBrowserInstallHint}
+                    </div>`
+                  : nothing}
+              `}
+          <div class="actions-row">
+            ${ctx.mode === 'same_origin'
+              ? html`
+                  <a class="action-btn primary" href=${launchUrl} target="_blank" rel="noopener">
+                    🚀 ${t.pwaOpenHosted}
+                  </a>
+                `
+              : nothing}
+            ${ctx.logoutOAuth
+              ? html`
+                  <button
+                    type="button"
+                    class="action-btn danger"
+                    @click=${() => void ctx.logoutOAuth?.()}
+                  >
+                    ${t.pwaLogout}
+                  </button>
+                `
+              : nothing}
+          </div>
+        </div>
+      `;
+    }
 
     return html`
       <div class="pwa-card">
@@ -722,32 +790,7 @@ export class MaDjGuestModal extends LitElement {
           <a class="action-btn primary" href=${launchUrl} target="_blank" rel="noopener">
             🚀 ${t.pwaOpenHosted}
           </a>
-          ${this.pwaContext?.canPromptInstall
-            ? html`
-                <button
-                  type="button"
-                  class="action-btn green"
-                  @click=${() => void this.pwaContext?.promptInstall?.()}
-                >
-                  ⬇️ ${t.pwaInstallBtn}
-                </button>
-              `
-            : nothing}
-          ${this.pwaContext?.logoutOAuth
-            ? html`
-                <button
-                  type="button"
-                  class="action-btn danger"
-                  @click=${() => void this.pwaContext?.logoutOAuth?.()}
-                >
-                  ${t.pwaLogout}
-                </button>
-              `
-            : nothing}
         </div>
-        ${this.pwaContext?.isIos && !this.pwaContext.isStandalone
-          ? html`<div class="hint">${t.pwaIosHint}</div>`
-          : nothing}
         <div class="hint">
           <a href=${localPwaUrl} target="_blank" rel="noopener" style="color:var(--dj-deck-a);">
             ${t.pwaLocalLink}

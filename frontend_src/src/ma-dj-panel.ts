@@ -1148,6 +1148,9 @@ export class MaDjPanel extends LitElement {
               : nothing}
             <button
               class="limiter-btn"
+              style=${this.pwaContext && !this.pwaContext.isStandalone && this.pwaContext.canPromptInstall
+                ? 'border-color:var(--dj-green);color:var(--dj-green);'
+                : ''}
               @click=${() => this._openGuestModal('pwa')}
               title=${t.guestHost.pwaTitle}
             >

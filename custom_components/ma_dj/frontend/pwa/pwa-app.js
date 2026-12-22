@@ -889,10 +889,14 @@ function detectUiLang() {
 
 function detectStandalone() {
   if (typeof window === "undefined") return false;
-  const mediaStandalone =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(display-mode: standalone)").matches;
-  return Boolean(mediaStandalone || window.navigator?.standalone === true);
+  const check = (query) =>
+    typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+  return Boolean(
+    check("(display-mode: standalone)") ||
+      check("(display-mode: fullscreen)") ||
+      check("(display-mode: window-controls-overlay)") ||
+      window.navigator?.standalone === true,
+  );
 }
 
 function detectIos() {
@@ -956,9 +960,9 @@ function bootstrapHostPwa(root) {
   const sameOriginPwa = isSameOriginHAPwa();
   const hostedPwa = !sameOriginPwa && isHostedPwaOrigin();
   const isIos = detectIos();
-  let isStandalone = detectStandalone();
+  let isStandalone = detectStandalone() || Boolean(window.__maDjAppInstalled);
   let uiLang = detectUiLang();
-  let deferredPrompt = null;
+  let deferredPrompt = window.__maDjDeferredInstallPrompt || null;
   let oauthStatus = "unauthenticated";
   let oauthError = "";
   let haBaseUrl = sameOriginPwa ? normalizeOrigin(window.location.origin) : "";
@@ -1009,7 +1013,9 @@ function bootstrapHostPwa(root) {
     await deferredPrompt.prompt();
     const choice = await deferredPrompt.userChoice;
     deferredPrompt = null;
+    window.__maDjDeferredInstallPrompt = null;
     if (choice.outcome === "accepted") {
+      window.__maDjAppInstalled = true;
       isStandalone = true;
       updateInstallState();
       return true;
@@ -1053,7 +1059,7 @@ function bootstrapHostPwa(root) {
   const updateInstallState = () => {
     if (activePanel) {
       activePanel.pwaContext = buildPwaContext();
-    } else {
+    } else if (oauthStatus !== "authenticated") {
       renderSignIn();
     }
   };
@@ -1061,12 +1067,24 @@ function bootstrapHostPwa(root) {
   window.addEventListener("beforeinstallprompt", (ev) => {
     ev.preventDefault();
     deferredPrompt = ev;
+    window.__maDjDeferredInstallPrompt = ev;
     updateInstallState();
   });
 
   window.addEventListener("appinstalled", () => {
     deferredPrompt = null;
+    window.__maDjDeferredInstallPrompt = null;
+    window.__maDjAppInstalled = true;
     isStandalone = true;
+    updateInstallState();
+  });
+
+  const standaloneMq =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(display-mode: standalone)")
+      : null;
+  standaloneMq?.addEventListener?.("change", () => {
+    isStandalone = detectStandalone() || Boolean(window.__maDjAppInstalled);
     updateInstallState();
   });
 

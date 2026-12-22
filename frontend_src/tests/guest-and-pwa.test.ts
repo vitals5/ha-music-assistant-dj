@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { GuestAdminState } from '../src/types';
+import '../src/components/guest-modal';
+import type { MaDjGuestModal } from '../src/components/guest-modal';
 import {
   formatCooldownLabel,
   isSafeMediaUrl,
@@ -170,5 +173,129 @@ describe('Standalone PWA routing and OAuth helpers', () => {
     expect(sockets.length).toBeGreaterThanOrEqual(2);
     expect(received).toEqual([{ seq: 1 }, { seq: 2 }]);
     client.close();
+  });
+});
+
+function makeGuestState(): GuestAdminState {
+  return {
+    enabled: true,
+    party_name: 'DJ Desk Party',
+    party_token: 'tok123',
+    expires_at: null,
+    auto_expire_hours: 0,
+    public_ha_url: 'https://ha.example.com',
+    resolved_public_ha_url: 'https://ha.example.com',
+    active_guest_count: 0,
+    permissions: {
+      guest_allow_queue_add: true,
+      guest_require_approval: false,
+      guest_allow_play_next: false,
+      guest_allow_load_deck_b: false,
+      guest_allow_skip: false,
+    },
+    cooldowns: {
+      request_cooldown_seconds: 300,
+      skip_track_min_elapsed_seconds: 30,
+      skip_global_cooldown_seconds: 60,
+      skip_guest_cooldown_seconds: 900,
+    },
+    deck_b_locked: false,
+    guest_deck_b_item_id: null,
+    guest_deck_b_notice: null,
+    inbox: [],
+    pinned_items: [],
+    vote_counts: {},
+  };
+}
+
+describe('Guest modal PWA tab install button', () => {
+  it('shows install button and triggers promptInstall when canPromptInstall is true in hosted browser PWA', async () => {
+    const promptInstall = vi.fn().mockResolvedValue(true);
+    const logoutOAuth = vi.fn().mockResolvedValue(undefined);
+    const el = document.createElement('ma-dj-guest-modal') as MaDjGuestModal;
+    el.lang = 'de';
+    el.guest = makeGuestState();
+    el.haOrigin = 'https://ha.example.com';
+    el.initialTab = 'pwa';
+    el.pwaContext = {
+      mode: 'hosted',
+      haBaseUrl: 'https://ha.example.com',
+      isStandalone: false,
+      isIos: false,
+      canPromptInstall: true,
+      promptInstall,
+      logoutOAuth,
+    };
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    const installBtn = root.querySelector<HTMLButtonElement>('[data-pwa-install]');
+    expect(installBtn).not.toBeNull();
+    expect(root.textContent).not.toContain('In PWA öffnen');
+    installBtn!.click();
+    await el.updateComplete;
+    expect(promptInstall).toHaveBeenCalledTimes(1);
+    el.remove();
+  });
+
+  it('still shows install button when canPromptInstall is false and reveals browser hint on click', async () => {
+    const el = document.createElement('ma-dj-guest-modal') as MaDjGuestModal;
+    el.lang = 'de';
+    el.guest = makeGuestState();
+    el.haOrigin = 'https://ha.example.com';
+    el.initialTab = 'pwa';
+    el.pwaContext = {
+      mode: 'hosted',
+      haBaseUrl: 'https://ha.example.com',
+      isStandalone: false,
+      isIos: false,
+      canPromptInstall: false,
+    };
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    const installBtn = root.querySelector<HTMLButtonElement>('[data-pwa-install]');
+    expect(installBtn).not.toBeNull();
+    expect(root.textContent).not.toContain('Browser-Menü');
+    installBtn!.click();
+    await el.updateComplete;
+    expect(root.textContent).toContain('Browser-Menü');
+    el.remove();
+  });
+
+  it('hides install button when already running standalone and shows open-hosted link in HA sidebar', async () => {
+    const el = document.createElement('ma-dj-guest-modal') as MaDjGuestModal;
+    el.lang = 'de';
+    el.guest = makeGuestState();
+    el.haOrigin = 'https://ha.example.com';
+    el.initialTab = 'pwa';
+    el.pwaContext = {
+      mode: 'hosted',
+      haBaseUrl: 'https://ha.example.com',
+      isStandalone: true,
+      isIos: false,
+      canPromptInstall: false,
+    };
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    expect(el.shadowRoot!.querySelector('[data-pwa-install]')).toBeNull();
+    expect(el.shadowRoot!.textContent).toContain('Als App installiert (Standalone-Modus).');
+    el.remove();
+
+    const sidebarEl = document.createElement('ma-dj-guest-modal') as MaDjGuestModal;
+    sidebarEl.lang = 'de';
+    sidebarEl.guest = makeGuestState();
+    sidebarEl.haOrigin = 'https://ha.example.com';
+    sidebarEl.initialTab = 'pwa';
+    sidebarEl.pwaContext = null;
+    document.body.appendChild(sidebarEl);
+    await sidebarEl.updateComplete;
+
+    expect(sidebarEl.shadowRoot!.querySelector('[data-pwa-install]')).toBeNull();
+    expect(sidebarEl.shadowRoot!.textContent).toContain('In PWA öffnen');
+    sidebarEl.remove();
   });
 });

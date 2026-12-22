@@ -249,6 +249,10 @@ export interface DjStrings {
     pwaDesc: string;
     pwaOpenHosted: string;
     pwaInstallBtn: string;
+    pwaConnectedTitle: string;
+    pwaRunningStandalone: string;
+    pwaInstallCardDesc: string;
+    pwaBrowserInstallHint: string;
     pwaIosHint: string;
     pwaLocalLink: string;
     pwaLogout: string;
@@ -570,6 +574,12 @@ const DE_STRINGS: DjStrings = {
       'Öffne das DJ Desk auf ma-dj.vs-net.uk, um es als eigene App neben der Home-Assistant-App auf iPhone, iPad, Android und Desktop zu installieren – ohne manuelles CORS-Setup oder Token.',
     pwaOpenHosted: 'In PWA öffnen (ma-dj.vs-net.uk)',
     pwaInstallBtn: 'App installieren',
+    pwaConnectedTitle: 'Mit Home Assistant verbunden',
+    pwaRunningStandalone: 'Als App installiert (Standalone-Modus).',
+    pwaInstallCardDesc:
+      'Installiere DJ Desk direkt als eigenständige App auf diesem Gerät.',
+    pwaBrowserInstallHint:
+      'Falls kein automatisches Installationsfenster erscheint, öffne das Browser-Menü (⋮ / ☰) und wähle „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.',
     pwaIosHint: 'Auf iPhone / iPad in Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.',
     pwaLocalLink: 'Alternativ lokal auf Home Assistant (/ma-dj-app/)',
     pwaLogout: 'Abmelden',
@@ -891,6 +901,12 @@ const EN_STRINGS: DjStrings = {
       'Open DJ Desk on ma-dj.vs-net.uk to install it alongside the Home Assistant app on iPhone, iPad, Android, and desktop – zero manual CORS or tokens.',
     pwaOpenHosted: 'Open in PWA (ma-dj.vs-net.uk)',
     pwaInstallBtn: 'Install app',
+    pwaConnectedTitle: 'Connected to Home Assistant',
+    pwaRunningStandalone: 'Installed as app (standalone mode).',
+    pwaInstallCardDesc:
+      'Install DJ Desk directly as a standalone app on this device.',
+    pwaBrowserInstallHint:
+      'If no automatic install prompt appears, open your browser menu (⋮ / ☰) and choose “Install app” or “Add to Home screen”.',
     pwaIosHint: 'On iPhone / iPad, tap Share in Safari and choose “Add to Home Screen”.',
     pwaLocalLink: 'Or open locally on Home Assistant (/ma-dj-app/)',
     pwaLogout: 'Sign out',
