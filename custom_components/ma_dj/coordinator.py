@@ -1455,11 +1455,28 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._emit_state()
             return {"ok": True}
 
+        if action == "clear":
+            if not queue_id:
+                raise ValueError("queue_id is required for clear")
+            await client.send_command("player_queues/clear", queue_id=queue_id)
+            self._selected_deck_b_item_id = None
+            self._queue_items[queue_id] = []
+            self.guest_manager.cleanup_removed_items(set(), None)
+            await self._refresh_all_state()
+            self._emit_state()
+            return {"ok": True}
+
         if action == "play_next":
             if not queue_id:
                 raise ValueError("queue_id is required for play_next")
             queue_item_id = kwargs.get("queue_item_id")
-            uri = kwargs.get("uri")
+            uri = str(kwargs.get("uri") or "").strip()
+            raw_uris = kwargs.get("uris")
+            clean_uris = (
+                [str(u).strip() for u in raw_uris if str(u).strip()]
+                if isinstance(raw_uris, (list, tuple))
+                else []
+            )
             if queue_item_id:
                 # MA server contract: pos_shift=0 moves item to the front of upcoming items
                 # (last_locked_index + 1), cleanly respecting buffered tracks.
@@ -1473,31 +1490,56 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._emit_state()
                 return {"ok": True, "queue_item_id": str(queue_item_id)}
 
-            if not uri:
-                raise ValueError("Either queue_item_id or uri is required for play_next")
+            if not clean_uris and not uri:
+                raise ValueError("Either queue_item_id, uri, or uris is required for play_next")
+            media_arg: str | list[str] = (
+                (clean_uris[0] if len(clean_uris) == 1 else clean_uris)
+                if clean_uris
+                else uri
+            )
             await client.send_command(
                 "player_queues/play_media",
                 queue_id=queue_id,
-                media=str(uri),
+                media=media_arg,
                 option="next",
             )
+            with contextlib.suppress(Exception):
+                updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
+                if updated_q is not None:
+                    self._queues[queue_id] = updated_q
             await self._refresh_queue_items(queue_id)
             self._emit_state()
-            inserted_id = self._find_inserted_item_id(queue_id, str(uri))
+            first_uri = clean_uris[0] if clean_uris else uri
+            inserted_id = self._find_inserted_item_id(queue_id, first_uri)
             return {"ok": True, "queue_item_id": inserted_id}
 
         if action == "add":
             if not queue_id:
                 raise ValueError("queue_id is required for add")
-            uri = kwargs.get("uri")
-            if not uri:
-                raise ValueError("uri is required for add")
+            uri = str(kwargs.get("uri") or "").strip()
+            raw_uris = kwargs.get("uris")
+            clean_uris = (
+                [str(u).strip() for u in raw_uris if str(u).strip()]
+                if isinstance(raw_uris, (list, tuple))
+                else []
+            )
+            if not clean_uris and not uri:
+                raise ValueError("uri or uris is required for add")
+            media_arg = (
+                (clean_uris[0] if len(clean_uris) == 1 else clean_uris)
+                if clean_uris
+                else uri
+            )
             await client.send_command(
                 "player_queues/play_media",
                 queue_id=queue_id,
-                media=str(uri),
+                media=media_arg,
                 option="add",
             )
+            with contextlib.suppress(Exception):
+                updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
+                if updated_q is not None:
+                    self._queues[queue_id] = updated_q
             await self._refresh_queue_items(queue_id)
             self._emit_state()
             return {"ok": True}
@@ -1638,12 +1680,22 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     folder_path = str(_get_field(entry, "path") or _get_field(entry, "uri") or "").strip()
                     if not folder_path:
                         continue
+                    raw_uri = str(_get_field(entry, "uri") or "").strip()
+                    prov_str = str(_get_field(entry, "provider") or "").strip()
+                    iid_str = str(_get_field(entry, "item_id") or "").strip()
+                    if raw_uri and "://folder/" in raw_uri:
+                        folder_uri = raw_uri
+                    elif prov_str and iid_str and iid_str not in ("root", "back"):
+                        folder_uri = f"{prov_str}://folder/{iid_str}"
+                    else:
+                        folder_uri = raw_uri
                     folders.append(
                         {
                             "name": name or folder_path,
                             "path": folder_path,
-                            "provider": str(_get_field(entry, "provider") or ""),
-                            "item_id": str(_get_field(entry, "item_id") or ""),
+                            "uri": folder_uri,
+                            "provider": prov_str,
+                            "item_id": iid_str,
                             "is_playable": bool(_get_field(entry, "is_playable", False)),
                             "image_url": _build_proxy_image_url(entry, self.ma_url, size=128),
                         }

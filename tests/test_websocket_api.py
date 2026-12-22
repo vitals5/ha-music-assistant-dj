@@ -353,3 +353,100 @@ async def test_ws_multi_source_search_radio_genres_and_browse(hass: Any) -> None
         assert conn.errors == []
     finally:
         await coordinator.async_stop()
+
+
+async def test_ws_clear_queue_and_enqueue_folders_playlists(hass: Any) -> None:
+    """Browse exposes folder URIs, add/play_next accept folder/playlist URIs & lists, and clear wipes state."""
+    coordinator, fake, conn = await _setup_ws(hass)
+    try:
+        handler = websocket_api._registered_commands["ma_dj/queue_action"]
+
+        # 1. Browse playable filesystem folder -> includes MA BrowseFolder uri
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 50,
+                "type": "ma_dj/queue_action",
+                "action": "browse",
+                "path": "filesystem_local--1://",
+            },
+        )
+        browse_res = dict(conn.results)[50]
+        assert len(browse_res["folders"]) == 1
+        assert browse_res["folders"][0]["uri"] == "filesystem_local--1://folder/Party/90s"
+        assert browse_res["folders"][0]["is_playable"] is True
+
+        # 2. Add whole folder via BrowseFolder URI
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 51,
+                "type": "ma_dj/queue_action",
+                "action": "add",
+                "queue_id": "living",
+                "uri": "filesystem_local--1://folder/Party/90s",
+            },
+        )
+        # 3. Play next whole playlist URI
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 52,
+                "type": "ma_dj/queue_action",
+                "action": "play_next",
+                "queue_id": "living",
+                "uri": "library://playlist/p1",
+            },
+        )
+        # 4. Add multiple track URIs at once
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 53,
+                "type": "ma_dj/queue_action",
+                "action": "add",
+                "queue_id": "living",
+                "uris": ["spotify--1://track/a", "spotify--1://track/b"],
+            },
+        )
+        play_media_calls = [c[1] for c in fake.commands if c[0] == "player_queues/play_media"]
+        assert play_media_calls == [
+            {
+                "queue_id": "living",
+                "media": "filesystem_local--1://folder/Party/90s",
+                "option": "add",
+            },
+            {
+                "queue_id": "living",
+                "media": "library://playlist/p1",
+                "option": "next",
+            },
+            {
+                "queue_id": "living",
+                "media": ["spotify--1://track/a", "spotify--1://track/b"],
+                "option": "add",
+            },
+        ]
+
+        # 5. Seed Deck B selection & guest vote, then clear queue
+        coordinator._selected_deck_b_item_id = "b"
+        coordinator.guest_manager._votes["b"] = ["guest-1"]
+        await handler(
+            hass,
+            conn,
+            {"id": 54, "type": "ma_dj/queue_action", "action": "clear", "queue_id": "living"},
+        )
+        clear_calls = [c[1] for c in fake.commands if c[0] == "player_queues/clear"]
+        assert clear_calls == [{"queue_id": "living"}]
+        snap = coordinator.build_state_snapshot()
+        assert snap["queue_items"] == []
+        assert snap["deck_a"] is None
+        assert snap["selected_deck_b_id"] is None
+        assert coordinator.guest_manager.get_vote_count("b") == 0
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()

@@ -310,6 +310,7 @@ async def ws_trigger_transition(
         vol.Optional("pos_shift"): vol.Coerce(int),
         vol.Optional("target_index"): vol.Coerce(int),
         vol.Optional("uri"): str,
+        vol.Optional("uris"): [str],
         vol.Optional("query"): str,
         vol.Optional("search"): str,
         vol.Optional("path"): str,

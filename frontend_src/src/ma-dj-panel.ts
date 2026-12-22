@@ -3,7 +3,9 @@ import { customElement, property, query, state } from 'lit/decorators.js';
 import type {
   ActiveTransitionState,
   DjLanguage,
+  EnqueueContainerDetail,
   HomeAssistant,
+  MaDjBrowseBreadcrumb,
   MaDjBrowseFolder,
   MaDjConfig,
   MaDjPlaylist,
@@ -13,6 +15,7 @@ import type {
   MaDjState,
   PreviewRequestDetail,
   PwaContext,
+  QueueFeedback,
   SearchRequestDetail,
   TransitionFeedback,
 } from './types';
@@ -83,10 +86,12 @@ export class MaDjPanel extends LitElement {
   @state() private _searchResults: MaDjSearchTrack[] = [];
   @state() private _playlists: MaDjPlaylist[] = [];
   @state() private _browseFolders: MaDjBrowseFolder[] = [];
-  @state() private _browseBreadcrumbs: Array<{ label: string; path: string }> = [];
+  @state() private _browseBreadcrumbs: MaDjBrowseBreadcrumb[] = [];
   @state() private _radioGenres: MaDjRadioGenre[] = [];
   @state() private _radioProviderId: string | null = null;
   @state() private _loadingSearch = false;
+  @state() private _busyQueueAction = false;
+  @state() private _queueFeedback: QueueFeedback | null = null;
   @state() private _activeTransition: ActiveTransitionState | null = null;
   @state() private _transitionPending = false;
   @state() private _transitionAcceptedLock = false;
@@ -103,6 +108,7 @@ export class MaDjPanel extends LitElement {
   private _previewSignSeq = 0;
   private _seenGuestDeckBNoticeId: string | null = null;
   private _guestToastTimer: number | null = null;
+  private _queueFeedbackTimer: number | null = null;
 
   private get _lang(): DjLanguage {
     const navLang = typeof navigator !== 'undefined' ? navigator.language : undefined;
@@ -152,6 +158,10 @@ export class MaDjPanel extends LitElement {
       window.clearTimeout(this._guestToastTimer);
       this._guestToastTimer = null;
     }
+    if (this._queueFeedbackTimer !== null) {
+      window.clearTimeout(this._queueFeedbackTimer);
+      this._queueFeedbackTimer = null;
+    }
     if (this._unsubState) {
       this._unsubState();
       this._unsubState = null;
@@ -186,6 +196,18 @@ export class MaDjPanel extends LitElement {
       this._transitionFeedback = null;
       this._feedbackTimer = null;
     }, 7000);
+  }
+
+  private _showQueueFeedback(feedback: QueueFeedback, durationMs = 4500): void {
+    if (this._queueFeedbackTimer !== null) {
+      window.clearTimeout(this._queueFeedbackTimer);
+      this._queueFeedbackTimer = null;
+    }
+    this._queueFeedback = feedback;
+    this._queueFeedbackTimer = window.setTimeout(() => {
+      this._queueFeedback = null;
+      this._queueFeedbackTimer = null;
+    }, durationMs);
   }
 
   updated(changed: Map<string, unknown>): void {
@@ -680,10 +702,16 @@ export class MaDjPanel extends LitElement {
   }
 
   private async _onBrowsePath(
-    ev: CustomEvent<{ path: string; label: string; reset?: boolean }>,
+    ev: CustomEvent<{
+      path: string;
+      label: string;
+      uri?: string | null;
+      isPlayable?: boolean;
+      reset?: boolean;
+    }>,
   ): Promise<void> {
     if (!this.hass?.callWS) return;
-    const { path, label, reset } = ev.detail;
+    const { path, label, uri, isPlayable, reset } = ev.detail;
     this._loadingSearch = true;
     try {
       const res = await this.hass.callWS<{
@@ -698,10 +726,16 @@ export class MaDjPanel extends LitElement {
       });
       this._browseFolders = res?.folders ?? [];
       this._searchResults = res?.tracks ?? [];
+      const crumb: MaDjBrowseBreadcrumb = {
+        label,
+        path,
+        uri: uri ?? null,
+        isPlayable: Boolean(isPlayable),
+      };
       if (reset) {
-        this._browseBreadcrumbs = [{ label, path }];
+        this._browseBreadcrumbs = [crumb];
       } else {
-        this._browseBreadcrumbs = [...this._browseBreadcrumbs, { label, path }];
+        this._browseBreadcrumbs = [...this._browseBreadcrumbs, crumb];
       }
       this._signVisibleImages();
     } finally {
@@ -709,11 +743,15 @@ export class MaDjPanel extends LitElement {
     }
   }
 
+  private _onBrowseReset(): void {
+    this._browseFolders = [];
+    this._browseBreadcrumbs = [];
+    this._searchResults = [];
+  }
+
   private async _onBrowseBack(): Promise<void> {
     if (this._browseBreadcrumbs.length <= 1) {
-      this._browseFolders = [];
-      this._browseBreadcrumbs = [];
-      this._searchResults = [];
+      this._onBrowseReset();
       return;
     }
     const nextCrumbs = this._browseBreadcrumbs.slice(0, -1);
@@ -721,7 +759,13 @@ export class MaDjPanel extends LitElement {
     this._browseBreadcrumbs = nextCrumbs.slice(0, -1);
     await this._onBrowsePath(
       new CustomEvent('browse-path', {
-        detail: { path: target.path, label: target.label, reset: false },
+        detail: {
+          path: target.path,
+          label: target.label,
+          uri: target.uri,
+          isPlayable: target.isPlayable,
+          reset: false,
+        },
       }),
     );
   }
@@ -751,12 +795,17 @@ export class MaDjPanel extends LitElement {
         item_id: item.item_id,
         provider: item.provider,
       });
+      this._browseFolders = [];
+      const crumb: MaDjBrowseBreadcrumb = {
+        label,
+        path: item.uri,
+        uri: item.uri,
+        isPlayable: true,
+      };
       if (fromContainer) {
-        this._browseFolders = [];
-        this._browseBreadcrumbs = [
-          ...this._browseBreadcrumbs,
-          { label, path: item.uri },
-        ];
+        this._browseBreadcrumbs = [...this._browseBreadcrumbs, crumb];
+      } else {
+        this._browseBreadcrumbs = [crumb];
       }
       this._searchResults = res?.tracks ?? [];
       this._signVisibleImages();
@@ -780,12 +829,83 @@ export class MaDjPanel extends LitElement {
       this._browseFolders = [];
       this._browseBreadcrumbs = [
         ...this._browseBreadcrumbs,
-        { label: album.title, path: album.uri },
+        { label: album.title, path: album.uri, uri: album.uri, isPlayable: true },
       ];
       this._searchResults = res?.tracks ?? [];
       this._signVisibleImages();
     } finally {
       this._loadingSearch = false;
+    }
+  }
+
+  private async _onQueueClear(): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    this._deckCue?.stopPreview();
+    this._manualDeckBId = null;
+    this._cuePosition = null;
+    this._activeTransition = null;
+    this._clearTransitionFeedback();
+    this._busyQueueAction = true;
+    try {
+      await this.hass.callWS({
+        type: 'ma_dj/queue_action',
+        action: 'clear',
+        queue_id: queueId,
+      });
+      this._showQueueFeedback({
+        kind: 'ok',
+        message: getStrings(this._lang).queue.queueCleared,
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: getStrings(this._lang).queue.actionFailed(String(err)),
+        },
+        6000,
+      );
+    } finally {
+      this._busyQueueAction = false;
+    }
+  }
+
+  private async _onEnqueueContainer(ev: CustomEvent<EnqueueContainerDetail>): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    const { uri, uris, label, option } = ev.detail;
+    if (!uri && (!uris || uris.length === 0)) return;
+    this._busyQueueAction = true;
+    const qStrings = getStrings(this._lang).queue;
+    try {
+      const msg: Record<string, unknown> = {
+        type: 'ma_dj/queue_action',
+        action: option === 'next' ? 'play_next' : 'add',
+        queue_id: queueId,
+      };
+      if (uri) {
+        msg.uri = uri;
+      } else if (uris && uris.length > 0) {
+        msg.uris = uris;
+      }
+      await this.hass.callWS(msg);
+      this._showQueueFeedback({
+        kind: 'ok',
+        message:
+          option === 'next'
+            ? qStrings.addedNextFeedback(label)
+            : qStrings.addedToQueueFeedback(label),
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: qStrings.actionFailed(String(err)),
+        },
+        6000,
+      );
+    } finally {
+      this._busyQueueAction = false;
     }
   }
 
@@ -811,12 +931,27 @@ export class MaDjPanel extends LitElement {
   private async _onSearchAddQueue(ev: CustomEvent<MaDjSearchTrack>): Promise<void> {
     const queueId = this._state?.selected_queue_id;
     if (!queueId || !this.hass?.callWS) return;
-    await this.hass.callWS({
-      type: 'ma_dj/queue_action',
-      action: 'add',
-      queue_id: queueId,
-      uri: ev.detail.uri,
-    });
+    const qStrings = getStrings(this._lang).queue;
+    try {
+      await this.hass.callWS({
+        type: 'ma_dj/queue_action',
+        action: 'add',
+        queue_id: queueId,
+        uri: ev.detail.uri,
+      });
+      this._showQueueFeedback({
+        kind: 'ok',
+        message: qStrings.addedToQueueFeedback(ev.detail.title),
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: qStrings.actionFailed(String(err)),
+        },
+        6000,
+      );
+    }
   }
 
   private _toggleHaMenu(): void {
@@ -1136,16 +1271,23 @@ export class MaDjPanel extends LitElement {
           .loadingSearch=${this._loadingSearch}
           .signedImages=${signedImageMap}
           .guestModeEnabled=${Boolean(guest?.enabled)}
+          .hasDeckA=${Boolean(deckA)}
+          .isPlaying=${deckA?.state === 'playing'}
+          .busyQueueAction=${this._busyQueueAction}
+          .queueFeedback=${this._queueFeedback}
           @queue-pin-toggle=${this._onQueuePinToggle}
           @load-deck-b=${this._onLoadDeckB}
           @queue-play-next=${this._onQueuePlayNext}
           @queue-move=${this._onQueueMove}
           @queue-remove=${this._onQueueRemove}
+          @queue-clear=${this._onQueueClear}
+          @enqueue-container=${this._onEnqueueContainer}
           @search-tracks=${this._onSearchTracks}
           @load-library-radios=${this._onLoadLibraryRadios}
           @load-radio-genres=${this._onLoadRadioGenres}
           @browse-path=${this._onBrowsePath}
           @browse-back=${this._onBrowseBack}
+          @browse-reset=${this._onBrowseReset}
           @load-playlists=${this._onLoadPlaylists}
           @select-playlist=${this._onSelectPlaylist}
           @select-album=${this._onSelectAlbum}

@@ -2,12 +2,15 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import type {
   DjLanguage,
+  EnqueueContainerDetail,
+  MaDjBrowseBreadcrumb,
   MaDjBrowseFolder,
   MaDjPlaylist,
   MaDjProvider,
   MaDjQueueItem,
   MaDjRadioGenre,
   MaDjSearchTrack,
+  QueueFeedback,
   SearchRequestDetail,
 } from '../types';
 import { formatBpm, formatMediaTime, isSafeMediaUrl } from '../utils/dj-helpers';
@@ -292,12 +295,18 @@ export class MaDjQueueBrowser extends LitElement {
 
         .row-actions {
           width: 100%;
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+          display: flex;
+          flex-wrap: wrap;
           gap: 6px;
         }
 
-        .row-btn {
+        .track-row.queue-row .row-actions {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        }
+
+        .row-actions .row-btn {
+          flex: 1 1 auto;
           text-align: center;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -307,6 +316,58 @@ export class MaDjQueueBrowser extends LitElement {
         .row-btn.danger {
           min-width: 34px;
         }
+      }
+
+      .clear-queue-btn {
+        margin-left: auto;
+        margin-bottom: 6px;
+        padding: 5px 10px;
+      }
+
+      .clear-queue-btn:disabled,
+      .row-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .queue-toast {
+        padding: 7px 12px;
+        font-size: 12px;
+        font-weight: 700;
+        border-bottom: 1px solid var(--dj-border);
+      }
+
+      .queue-toast.ok {
+        background: rgba(52, 199, 89, 0.14);
+        color: #7ee29a;
+      }
+
+      .queue-toast.error {
+        background: rgba(255, 59, 48, 0.16);
+        color: #ff9f9a;
+      }
+
+      .clear-confirm-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 59, 48, 0.5);
+        background: rgba(255, 59, 48, 0.14);
+        color: var(--dj-text);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .clear-confirm-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
       }
 
       /* Search & Playlists */
@@ -418,6 +479,7 @@ export class MaDjQueueBrowser extends LitElement {
 
       .breadcrumb-bar {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 8px;
         margin-bottom: 8px;
@@ -429,12 +491,22 @@ export class MaDjQueueBrowser extends LitElement {
       }
 
       .breadcrumb-label {
+        flex: 1 1 120px;
+        min-width: 0;
         font-size: 12px;
         font-weight: 700;
         color: var(--dj-text);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+
+      .breadcrumb-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
       }
 
       .folder-row {
@@ -477,12 +549,16 @@ export class MaDjQueueBrowser extends LitElement {
   @property({ type: Array }) playlists: MaDjPlaylist[] = [];
   @property({ type: Array }) providers: MaDjProvider[] = [];
   @property({ type: Array }) browseFolders: MaDjBrowseFolder[] = [];
-  @property({ type: Array }) browseBreadcrumbs: Array<{ label: string; path: string }> = [];
+  @property({ type: Array }) browseBreadcrumbs: MaDjBrowseBreadcrumb[] = [];
   @property({ type: Array }) radioGenres: MaDjRadioGenre[] = [];
   @property({ type: String }) radioProviderId: string | null = null;
   @property({ type: Boolean }) loadingSearch = false;
   @property({ type: Object }) signedImages: Record<string, string> = {};
   @property({ type: Boolean }) guestModeEnabled = false;
+  @property({ type: Boolean }) hasDeckA = false;
+  @property({ type: Boolean }) isPlaying = false;
+  @property({ type: Boolean }) busyQueueAction = false;
+  @property({ type: Object }) queueFeedback: QueueFeedback | null = null;
 
   @state() private _activeTab: 'queue' | 'search' = 'queue';
   @state() private _searchMode: 'all' | 'tracks' | 'radio' | 'playlists' | 'browse' = 'all';
@@ -495,6 +571,7 @@ export class MaDjQueueBrowser extends LitElement {
   @state() private _dragSourceIdx = -1;
   @state() private _dropTargetIdx: number | null = null;
   @state() private _activePlaylistId: string | null = null;
+  @state() private _confirmClearQueue = false;
 
   @query('.tab-body') private _scrollEl?: HTMLDivElement;
 
@@ -515,6 +592,7 @@ export class MaDjQueueBrowser extends LitElement {
 
   private _switchTab(tab: 'queue' | 'search'): void {
     this._activeTab = tab;
+    this._confirmClearQueue = false;
     if (tab === 'search' && this.playlists.length === 0) {
       this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
     }
@@ -523,7 +601,13 @@ export class MaDjQueueBrowser extends LitElement {
   private _getSearchMediaTypes(): SearchRequestDetail['mediaTypes'] {
     if (this._searchMode === 'radio') return ['radio'];
     if (this._searchMode === 'tracks') return ['track', 'playlist', 'album'];
-    return ['track', 'radio'];
+    return ['track', 'radio', 'playlist', 'album'];
+  }
+
+  private _emitEnqueueContainer(detail: EnqueueContainerDetail): void {
+    this.dispatchEvent(
+      new CustomEvent('enqueue-container', { detail, bubbles: true, composed: true }),
+    );
   }
 
   private _getVisibleProviders(): MaDjProvider[] {
@@ -562,6 +646,7 @@ export class MaDjQueueBrowser extends LitElement {
     this._searchMode = mode;
     this._activePlaylistId = null;
     if (mode === 'playlists') {
+      this.dispatchEvent(new CustomEvent('browse-reset', { bubbles: true, composed: true }));
       if (this.playlists.length === 0) {
         this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
       }
@@ -794,11 +879,41 @@ export class MaDjQueueBrowser extends LitElement {
 
   private _renderQueueTab() {
     const t = getStrings(this.lang).queue;
+    const confirmBar = this._confirmClearQueue
+      ? html`
+          <div class="clear-confirm-bar" role="alertdialog" aria-label=${t.clearQueueTitle}>
+            <span>${this.isPlaying ? t.clearConfirmPlaying : t.clearConfirmIdle}</span>
+            <div class="clear-confirm-actions">
+              <button
+                type="button"
+                class="row-btn danger"
+                ?disabled=${this.busyQueueAction}
+                @click=${() => {
+                  this._confirmClearQueue = false;
+                  this.dispatchEvent(new CustomEvent('queue-clear', { bubbles: true, composed: true }));
+                }}
+              >
+                ${t.clearConfirmYes}
+              </button>
+              <button
+                type="button"
+                class="row-btn"
+                @click=${() => {
+                  this._confirmClearQueue = false;
+                }}
+              >
+                ${t.clearConfirmCancel}
+              </button>
+            </div>
+          </div>
+        `
+      : nothing;
     if (this.queueItems.length === 0) {
-      return html`<div class="empty-hint">${t.emptyQueue}</div>`;
+      return html`${confirmBar}<div class="empty-hint">${t.emptyQueue}</div>`;
     }
     const dragging = this._dragSourceId !== null;
     return html`
+      ${confirmBar}
       ${dragging && this._dropTargetIdx !== null
         ? html`<div class="drag-banner">
             ${t.dragBanner(this._dropTargetIdx + 1)}
@@ -815,7 +930,7 @@ export class MaDjQueueBrowser extends LitElement {
           const img = this._img(item.image_url);
           return html`
             <div
-              class="track-row ${isLoaded ? 'loaded-b' : ''} ${isDraggingThis ? 'dragging' : ''} ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}"
+              class="track-row queue-row ${isLoaded ? 'loaded-b' : ''} ${isDraggingThis ? 'dragging' : ''} ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}"
               data-queue-idx=${String(idx)}
               data-drop-label=${`→ Pos #${idx + 1}`}
             >
@@ -937,6 +1052,33 @@ export class MaDjQueueBrowser extends LitElement {
         )
       : this.radioGenres;
     const showFolders = this._searchMode === 'browse' && this.browseFolders.length > 0;
+    const isTopLevelPlaylists =
+      this._searchMode === 'playlists' && this.browseBreadcrumbs.length === 0;
+    const currentCrumb =
+      this.browseBreadcrumbs.length > 0
+        ? this.browseBreadcrumbs[this.browseBreadcrumbs.length - 1]
+        : null;
+    const directTrackUris = this.searchResults
+      .filter(
+        (r) =>
+          !r.is_container &&
+          r.media_type !== 'playlist' &&
+          r.media_type !== 'album' &&
+          Boolean(r.uri),
+      )
+      .map((r) => r.uri);
+    const canEnqueueAll = Boolean(
+      currentCrumb &&
+        ((currentCrumb.isPlayable && currentCrumb.uri) || directTrackUris.length > 0),
+    );
+    const emitBreadcrumbEnqueue = (option: 'add' | 'next'): void => {
+      if (!currentCrumb) return;
+      if (currentCrumb.isPlayable && currentCrumb.uri) {
+        this._emitEnqueueContainer({ uri: currentCrumb.uri, label: currentCrumb.label, option });
+      } else if (directTrackUris.length > 0) {
+        this._emitEnqueueContainer({ uris: directTrackUris, label: currentCrumb.label, option });
+      }
+    };
     const emptyHint =
       this._searchMode === 'radio'
         ? t.emptyRadioHint
@@ -1086,22 +1228,66 @@ export class MaDjQueueBrowser extends LitElement {
           `
         : nothing}
 
-      ${this._searchMode === 'playlists' && this.playlists.length > 0
-        ? html`
-            <div class="playlist-strip">
-              ${this.playlists.map(
-                (pl) => html`
-                  <button
-                    type="button"
-                    class="playlist-chip ${this._activePlaylistId === pl.item_id ? 'active' : ''}"
-                    @click=${() => this._onPlaylistClick(pl)}
-                  >
-                    ♫ ${pl.name}
-                  </button>
-                `,
-              )}
-            </div>
-          `
+      ${isTopLevelPlaylists
+        ? this.playlists.length === 0
+          ? html`<div class="empty-hint">
+              ${this.loadingSearch ? t.loadingResults : t.emptyPlaylistsHint}
+            </div>`
+          : html`
+              <div class="track-list">
+                ${this.playlists.map((pl) => {
+                  const img = this._img(pl.image_url);
+                  return html`
+                    <div class="track-row ${this._activePlaylistId === pl.item_id ? 'loaded-b' : ''}">
+                      <div class="row-main">
+                        <div class="row-cover">
+                          ${img ? html`<img src=${img} alt=${pl.name} />` : '♫'}
+                        </div>
+                        <div class="row-info">
+                          <div class="row-title" title=${pl.name}>${pl.name}</div>
+                        </div>
+                        <div class="row-meta">
+                          <span class="pill" style="padding:2px 6px;font-size:10px;">
+                            ${t.playlistBadge}
+                          </span>
+                        </div>
+                      </div>
+                      <div class="row-actions">
+                        <button
+                          type="button"
+                          class="row-btn"
+                          title=${t.containerAddQueueTitle}
+                          ?disabled=${!pl.uri || this.busyQueueAction}
+                          @click=${() =>
+                            this._emitEnqueueContainer({
+                              uri: pl.uri,
+                              label: pl.name,
+                              option: 'add',
+                            })}
+                        >${t.containerAddQueue}</button>
+                        <button
+                          type="button"
+                          class="row-btn"
+                          title=${t.containerPlayNextTitle}
+                          ?disabled=${!pl.uri || this.busyQueueAction}
+                          @click=${() =>
+                            this._emitEnqueueContainer({
+                              uri: pl.uri,
+                              label: pl.name,
+                              option: 'next',
+                            })}
+                        >${t.containerPlayNext}</button>
+                        <button
+                          type="button"
+                          class="row-btn deck-b"
+                          @click=${() => this._onPlaylistClick(pl)}
+                        >${t.openContainer}</button>
+                      </div>
+                    </div>
+                  `;
+                })}
+              </div>
+            `
         : nothing}
 
       ${this.browseBreadcrumbs.length > 0
@@ -1110,12 +1296,34 @@ export class MaDjQueueBrowser extends LitElement {
               <button
                 type="button"
                 class="row-btn"
-                @click=${() =>
-                  this.dispatchEvent(new CustomEvent('browse-back', { bubbles: true, composed: true }))}
+                @click=${() => {
+                  this._activePlaylistId = null;
+                  this.dispatchEvent(new CustomEvent('browse-back', { bubbles: true, composed: true }));
+                }}
               >${t.backBtn}</button>
               <span class="breadcrumb-label">
                 ${this.browseBreadcrumbs.map((b) => b.label).join(' / ')}
               </span>
+              ${canEnqueueAll
+                ? html`
+                    <div class="breadcrumb-actions">
+                      <button
+                        type="button"
+                        class="row-btn"
+                        title=${t.containerAddQueueTitle}
+                        ?disabled=${this.busyQueueAction}
+                        @click=${() => emitBreadcrumbEnqueue('add')}
+                      >${t.addAllInView}</button>
+                      <button
+                        type="button"
+                        class="row-btn deck-b"
+                        title=${t.containerPlayNextTitle}
+                        ?disabled=${this.busyQueueAction}
+                        @click=${() => emitBreadcrumbEnqueue('next')}
+                      >${t.playAllNextInView}</button>
+                    </div>
+                  `
+                : nothing}
             </div>
           `
         : nothing}
@@ -1125,18 +1333,24 @@ export class MaDjQueueBrowser extends LitElement {
             <div class="track-list" style="margin-bottom: ${this.searchResults.length > 0 ? '8px' : '0'}">
               ${this.browseFolders.map((folder) => {
                 const img = this._img(folder.image_url);
+                const canEnqueueFolder = Boolean(folder.is_playable && folder.uri);
+                const openFolder = (): void => {
+                  this.dispatchEvent(
+                    new CustomEvent('browse-path', {
+                      detail: {
+                        path: folder.path,
+                        label: folder.name,
+                        uri: folder.uri ?? null,
+                        isPlayable: folder.is_playable,
+                        reset: false,
+                      },
+                      bubbles: true,
+                      composed: true,
+                    }),
+                  );
+                };
                 return html`
-                  <div
-                    class="track-row folder-row"
-                    @click=${() =>
-                      this.dispatchEvent(
-                        new CustomEvent('browse-path', {
-                          detail: { path: folder.path, label: folder.name, reset: false },
-                          bubbles: true,
-                          composed: true,
-                        }),
-                      )}
-                  >
+                  <div class="track-row folder-row" @click=${openFolder}>
                     <div class="row-main">
                       <div class="row-cover">
                         ${img ? html`<img src=${img} alt=${folder.name} />` : '📂'}
@@ -1144,20 +1358,51 @@ export class MaDjQueueBrowser extends LitElement {
                       <div class="row-info">
                         <div class="row-title" title=${folder.name}>${folder.name}</div>
                       </div>
+                      <div class="row-meta">
+                        <span class="pill" style="padding:2px 6px;font-size:10px;">
+                          ${t.folderBadge}
+                        </span>
+                      </div>
                     </div>
                     <div class="row-actions">
+                      ${canEnqueueFolder
+                        ? html`
+                            <button
+                              type="button"
+                              class="row-btn"
+                              title=${t.containerAddQueueTitle}
+                              ?disabled=${this.busyQueueAction}
+                              @click=${(ev: Event) => {
+                                ev.stopPropagation();
+                                this._emitEnqueueContainer({
+                                  uri: folder.uri!,
+                                  label: folder.name,
+                                  option: 'add',
+                                });
+                              }}
+                            >${t.containerAddQueue}</button>
+                            <button
+                              type="button"
+                              class="row-btn"
+                              title=${t.containerPlayNextTitle}
+                              ?disabled=${this.busyQueueAction}
+                              @click=${(ev: Event) => {
+                                ev.stopPropagation();
+                                this._emitEnqueueContainer({
+                                  uri: folder.uri!,
+                                  label: folder.name,
+                                  option: 'next',
+                                });
+                              }}
+                            >${t.containerPlayNext}</button>
+                          `
+                        : nothing}
                       <button
                         type="button"
-                        class="row-btn"
+                        class="row-btn ${canEnqueueFolder ? 'deck-b' : ''}"
                         @click=${(ev: Event) => {
                           ev.stopPropagation();
-                          this.dispatchEvent(
-                            new CustomEvent('browse-path', {
-                              detail: { path: folder.path, label: folder.name, reset: false },
-                              bubbles: true,
-                              composed: true,
-                            }),
-                          );
+                          openFolder();
                         }}
                       >${t.openContainer}</button>
                     </div>
@@ -1168,12 +1413,14 @@ export class MaDjQueueBrowser extends LitElement {
           `
         : nothing}
 
-      ${this.searchResults.length === 0 && !showFolders
-        ? html`<div class="empty-hint">
-            ${this.loadingSearch ? t.loadingResults : emptyHint}
-          </div>`
-        : this.searchResults.length > 0
-          ? html`
+      ${isTopLevelPlaylists
+        ? nothing
+        : this.searchResults.length === 0 && !showFolders
+          ? html`<div class="empty-hint">
+              ${this.loadingSearch ? t.loadingResults : emptyHint}
+            </div>`
+          : this.searchResults.length > 0
+            ? html`
               <div class="track-list">
                 ${this.searchResults.map((track) => {
                   const img = this._img(track.image_url);
@@ -1221,6 +1468,30 @@ export class MaDjQueueBrowser extends LitElement {
                       <div class="row-actions">
                         ${isContainer
                           ? html`
+                              <button
+                                type="button"
+                                class="row-btn"
+                                title=${t.containerAddQueueTitle}
+                                ?disabled=${!track.uri || this.busyQueueAction}
+                                @click=${() =>
+                                  this._emitEnqueueContainer({
+                                    uri: track.uri,
+                                    label: track.title,
+                                    option: 'add',
+                                  })}
+                              >${t.containerAddQueue}</button>
+                              <button
+                                type="button"
+                                class="row-btn"
+                                title=${t.containerPlayNextTitle}
+                                ?disabled=${!track.uri || this.busyQueueAction}
+                                @click=${() =>
+                                  this._emitEnqueueContainer({
+                                    uri: track.uri,
+                                    label: track.title,
+                                    option: 'next',
+                                  })}
+                              >${t.containerPlayNext}</button>
                               <button
                                 type="button"
                                 class="row-btn deck-b"
@@ -1279,6 +1550,8 @@ export class MaDjQueueBrowser extends LitElement {
 
   render() {
     const t = getStrings(this.lang).queue;
+    const canClearQueue =
+      this._activeTab === 'queue' && (this.queueItems.length > 0 || this.hasDeckA);
     return html`
       <section class="browser-card">
         <div class="tabs-bar">
@@ -1295,7 +1568,27 @@ export class MaDjQueueBrowser extends LitElement {
           >
             ${t.tabSearch}
           </button>
+          ${canClearQueue
+            ? html`
+                <button
+                  type="button"
+                  class="row-btn danger clear-queue-btn"
+                  title=${t.clearQueueTitle}
+                  ?disabled=${this.busyQueueAction}
+                  @click=${() => {
+                    this._confirmClearQueue = true;
+                  }}
+                >${t.clearQueue}</button>
+              `
+            : nothing}
         </div>
+        ${this.queueFeedback
+          ? html`
+              <div class="queue-toast ${this.queueFeedback.kind}" role="status">
+                ${this.queueFeedback.message}
+              </div>
+            `
+          : nothing}
         <div class="tab-body">
           ${this._activeTab === 'queue' ? this._renderQueueTab() : this._renderSearchTab()}
         </div>

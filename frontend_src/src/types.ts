@@ -107,10 +107,30 @@ export interface MaDjProvider {
 export interface MaDjBrowseFolder {
   name: string;
   path: string;
+  uri?: string;
   provider: string;
   item_id: string;
   is_playable: boolean;
   image_url: string | null;
+}
+
+export interface MaDjBrowseBreadcrumb {
+  label: string;
+  path: string;
+  uri?: string | null;
+  isPlayable?: boolean;
+}
+
+export interface EnqueueContainerDetail {
+  uri?: string;
+  uris?: string[];
+  label: string;
+  option: 'add' | 'next';
+}
+
+export interface QueueFeedback {
+  kind: 'ok' | 'error';
+  message: string;
 }
 
 export interface MaDjRadioGenre {

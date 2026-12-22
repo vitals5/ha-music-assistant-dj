@@ -173,6 +173,24 @@ export interface DjStrings {
     searchAddQueue: string;
     pinTitle: string;
     unpinTitle: string;
+    clearQueue: string;
+    clearQueueTitle: string;
+    clearConfirmPlaying: string;
+    clearConfirmIdle: string;
+    clearConfirmYes: string;
+    clearConfirmCancel: string;
+    queueCleared: string;
+    containerAddQueue: string;
+    containerAddQueueTitle: string;
+    containerPlayNext: string;
+    containerPlayNextTitle: string;
+    addAllInView: string;
+    playAllNextInView: string;
+    emptyPlaylistsHint: string;
+    folderBadge: string;
+    addedToQueueFeedback: (label: string) => string;
+    addedNextFeedback: (label: string) => string;
+    actionFailed: (err: string) => string;
   };
   guestHost: {
     topBtnLabel: string;
@@ -473,6 +491,25 @@ const DE_STRINGS: DjStrings = {
     searchAddQueue: '+ Warteschlange',
     pinTitle: 'Position fixieren (Voting sortiert diesen Track nicht um)',
     unpinTitle: 'Fixierung aufheben',
+    clearQueue: '🗑 Leeren',
+    clearQueueTitle: 'Komplette Warteschlange leeren',
+    clearConfirmPlaying:
+      'Warteschlange wirklich leeren? Die aktuelle Wiedergabe auf Deck A wird gestoppt.',
+    clearConfirmIdle: 'Komplette Warteschlange wirklich leeren?',
+    clearConfirmYes: 'Ja, leeren',
+    clearConfirmCancel: 'Abbrechen',
+    queueCleared: 'Warteschlange geleert.',
+    containerAddQueue: '+ Warteschlange',
+    containerAddQueueTitle: 'Alle Titel hinten an die Warteschlange anhängen',
+    containerPlayNext: '↑ Als Nächstes',
+    containerPlayNextTitle: 'Alle Titel direkt nach dem aktuellen Song einreihen',
+    addAllInView: '+ Alle in Queue',
+    playAllNextInView: '↑ Alle als Nächstes',
+    emptyPlaylistsHint: 'Keine Playlists in der Bibliothek gefunden.',
+    folderBadge: 'ORDNER',
+    addedToQueueFeedback: (label) => `„${label}“ zur Warteschlange hinzugefügt.`,
+    addedNextFeedback: (label) => `„${label}“ als Nächstes eingereiht.`,
+    actionFailed: (err) => `Aktion fehlgeschlagen: ${err}`,
   },
   guestHost: {
     topBtnLabel: 'Gäste',
@@ -775,6 +812,25 @@ const EN_STRINGS: DjStrings = {
     searchAddQueue: '+ Add to Queue',
     pinTitle: 'Pin position (guest votes will not reorder this track)',
     unpinTitle: 'Unpin position',
+    clearQueue: '🗑 Clear',
+    clearQueueTitle: 'Clear entire queue',
+    clearConfirmPlaying:
+      'Clear the entire queue? Current playback on Deck A will be stopped.',
+    clearConfirmIdle: 'Clear the entire queue?',
+    clearConfirmYes: 'Yes, clear',
+    clearConfirmCancel: 'Cancel',
+    queueCleared: 'Queue cleared.',
+    containerAddQueue: '+ Add to Queue',
+    containerAddQueueTitle: 'Append all tracks to end of queue',
+    containerPlayNext: '↑ Play Next',
+    containerPlayNextTitle: 'Insert all tracks directly after the current track',
+    addAllInView: '+ Add All',
+    playAllNextInView: '↑ All Next',
+    emptyPlaylistsHint: 'No playlists found in library.',
+    folderBadge: 'FOLDER',
+    addedToQueueFeedback: (label) => `Added “${label}” to queue.`,
+    addedNextFeedback: (label) => `Queued “${label}” to play next.`,
+    actionFailed: (err) => `Action failed: ${err}`,
   },
   guestHost: {
     topBtnLabel: 'Guests',

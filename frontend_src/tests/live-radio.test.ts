@@ -8,7 +8,7 @@ import '../src/components/mixer-center';
 import type { MaDjMixerCenter } from '../src/components/mixer-center';
 import '../src/components/queue-browser';
 import type { MaDjQueueBrowser } from '../src/components/queue-browser';
-import type { SearchRequestDetail } from '../src/types';
+import type { EnqueueContainerDetail, SearchRequestDetail } from '../src/types';
 
 function makeRadioItem(overrides: Partial<MaDjQueueItem> = {}): MaDjQueueItem {
   return {
@@ -274,7 +274,7 @@ describe('mixer hard-cut mode and multi-source queue browser', () => {
     await el.updateComplete;
 
     expect(searchEvents).toEqual([
-      { query: 'club', mediaTypes: ['track', 'radio'], providers: ['spotify--1'] },
+      { query: 'club', mediaTypes: ['track', 'radio', 'playlist', 'album'], providers: ['spotify--1'] },
     ]);
 
     // Switch to Radio mode -> opens quick bar with Genres
@@ -316,6 +316,233 @@ describe('mixer hard-cut mode and multi-source queue browser', () => {
     await el.updateComplete;
     expect(el.shadowRoot!.textContent).toContain('Genres & Moods');
     expect(el.shadowRoot!.textContent).toContain('← Zurück');
+
+    el.remove();
+  });
+});
+
+describe('clear queue and whole folder/playlist/album enqueue controls', () => {
+  it('shows inline confirmation before dispatching queue-clear', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.hasDeckA = true;
+    el.isPlaying = true;
+    el.queueItems = [makeRadioItem({ queue_item_id: 'q1', is_live: false, media_type: 'track' })];
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    let cleared = 0;
+    el.addEventListener('queue-clear', () => {
+      cleared += 1;
+    });
+
+    const clearBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('.clear-queue-btn')!;
+    expect(clearBtn).not.toBeNull();
+    clearBtn.click();
+    await el.updateComplete;
+
+    const confirmBar = el.shadowRoot!.querySelector('.clear-confirm-bar')!;
+    expect(confirmBar.textContent).toContain('Wiedergabe auf Deck A wird gestoppt');
+
+    const confirmBtns = Array.from(confirmBar.querySelectorAll<HTMLButtonElement>('button'));
+    confirmBtns.find((b) => b.textContent?.includes('Abbrechen'))!.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.clear-confirm-bar')).toBeNull();
+    expect(cleared).toBe(0);
+
+    clearBtn.click();
+    await el.updateComplete;
+    const confirmBar2 = el.shadowRoot!.querySelector('.clear-confirm-bar')!;
+    Array.from(confirmBar2.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => b.textContent?.includes('Ja, leeren'))!
+      .click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.clear-confirm-bar')).toBeNull();
+    expect(cleared).toBe(1);
+
+    el.remove();
+  });
+
+  it('enqueues playable folders without browsing into them and hides enqueue on non-playable folders', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.browseFolders = [
+      {
+        name: 'Party 90s',
+        path: 'filesystem_local--1://Party/90s',
+        uri: 'filesystem_local--1://folder/Party/90s',
+        provider: 'filesystem_local--1',
+        item_id: 'Party/90s',
+        is_playable: true,
+        image_url: null,
+      },
+      {
+        name: 'Genres & Moods',
+        path: 'spotify--1://categories',
+        uri: 'spotify--1://folder/categories',
+        provider: 'spotify--1',
+        item_id: 'categories',
+        is_playable: false,
+        image_url: null,
+      },
+    ];
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-btn'))[1].click();
+    await el.updateComplete;
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.mode-pill'))
+      .find((b) => b.textContent?.includes('Quellen'))!
+      .click();
+    await el.updateComplete;
+
+    const enqueueEvents: EnqueueContainerDetail[] = [];
+    const browseEvents: unknown[] = [];
+    el.addEventListener('enqueue-container', (ev) => {
+      enqueueEvents.push((ev as CustomEvent<EnqueueContainerDetail>).detail);
+    });
+    el.addEventListener('browse-path', (ev) => {
+      browseEvents.push((ev as CustomEvent).detail);
+    });
+    browseEvents.length = 0;
+
+    const folderRows = Array.from(el.shadowRoot!.querySelectorAll<HTMLElement>('.folder-row'));
+    expect(folderRows).toHaveLength(2);
+    const playableButtons = Array.from(folderRows[0].querySelectorAll<HTMLButtonElement>('button'));
+    expect(playableButtons.map((b) => b.textContent?.trim())).toEqual([
+      '+ Warteschlange',
+      '↑ Als Nächstes',
+      'Öffnen →',
+    ]);
+    const nonPlayableButtons = Array.from(folderRows[1].querySelectorAll<HTMLButtonElement>('button'));
+    expect(nonPlayableButtons.map((b) => b.textContent?.trim())).toEqual(['Öffnen →']);
+
+    playableButtons[0].click();
+    expect(enqueueEvents).toEqual([
+      {
+        uri: 'filesystem_local--1://folder/Party/90s',
+        label: 'Party 90s',
+        option: 'add',
+      },
+    ]);
+    expect(browseEvents).toEqual([]);
+
+    el.remove();
+  });
+
+  it('renders enqueue actions on library playlists, search containers, and breadcrumb bars', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.playlists = [
+      {
+        uri: 'library://playlist/p1',
+        name: 'Party Mix',
+        provider: 'library',
+        item_id: 'p1',
+        image_url: null,
+      },
+    ];
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const enqueueEvents: EnqueueContainerDetail[] = [];
+    const selectPlaylistEvents: unknown[] = [];
+    el.addEventListener('enqueue-container', (ev) => {
+      enqueueEvents.push((ev as CustomEvent<EnqueueContainerDetail>).detail);
+    });
+    el.addEventListener('select-playlist', (ev) => {
+      selectPlaylistEvents.push((ev as CustomEvent).detail);
+    });
+
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-btn'))[1].click();
+    await el.updateComplete;
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.mode-pill'))
+      .find((b) => b.textContent?.includes('Playlists'))!
+      .click();
+    await el.updateComplete;
+
+    const plButtons = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.track-row button'));
+    expect(plButtons.map((b) => b.textContent?.trim())).toEqual([
+      '+ Warteschlange',
+      '↑ Als Nächstes',
+      'Öffnen →',
+    ]);
+    plButtons[1].click();
+    plButtons[2].click();
+    expect(enqueueEvents).toEqual([
+      { uri: 'library://playlist/p1', label: 'Party Mix', option: 'next' },
+    ]);
+    expect(selectPlaylistEvents).toHaveLength(1);
+
+    // Search container (album) + non-playable breadcrumb with track URIs
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.mode-pill'))
+      .find((b) => b.textContent?.includes('Alle'))!
+      .click();
+    el.browseBreadcrumbs = [{ label: 'House Mix', path: 'radiobrowser--1://category/tag/house', isPlayable: false }];
+    el.searchResults = [
+      {
+        uri: 'spotify--1://album/al1',
+        title: 'Peak Time EP',
+        artist: 'DJ Album',
+        album: null,
+        duration: null,
+        image_url: null,
+        bpm: null,
+        provider: 'spotify--1',
+        item_id: 'al1',
+        media_type: 'album',
+        is_seekable: false,
+        is_container: true,
+      },
+      {
+        uri: 'spotify--1://track/t1',
+        title: 'Track 1',
+        artist: 'DJ 1',
+        album: null,
+        duration: 180,
+        image_url: null,
+        bpm: null,
+        provider: 'spotify--1',
+        item_id: 't1',
+        media_type: 'track',
+        is_seekable: true,
+      },
+    ];
+    await el.updateComplete;
+
+    const containerBtns = Array.from(
+      el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.track-list .track-row:first-child button'),
+    );
+    expect(containerBtns.map((b) => b.textContent?.trim())).toEqual([
+      '+ Warteschlange',
+      '↑ Als Nächstes',
+      'Öffnen →',
+    ]);
+    containerBtns[0].click();
+
+    const crumbAddAll = Array.from(
+      el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.breadcrumb-actions button'),
+    );
+    crumbAddAll[0].click();
+
+    // Now test playable breadcrumb -> uses container uri instead of uris list
+    el.browseBreadcrumbs = [
+      {
+        label: 'Party 90s',
+        path: 'filesystem_local--1://Party/90s',
+        uri: 'filesystem_local--1://folder/Party/90s',
+        isPlayable: true,
+      },
+    ];
+    await el.updateComplete;
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.breadcrumb-actions button'))[1].click();
+
+    expect(enqueueEvents).toEqual([
+      { uri: 'library://playlist/p1', label: 'Party Mix', option: 'next' },
+      { uri: 'spotify--1://album/al1', label: 'Peak Time EP', option: 'add' },
+      { uris: ['spotify--1://track/t1'], label: 'House Mix', option: 'add' },
+      { uri: 'filesystem_local--1://folder/Party/90s', label: 'Party 90s', option: 'next' },
+    ]);
 
     el.remove();
   });

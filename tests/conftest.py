@@ -517,28 +517,51 @@ class FakeMaClient:
                 dest = 0 if shift == 0 else max(0, min(len(items), cur_idx + shift))
                 items.insert(dest, item)
             return None
+        if command == "player_queues/get":
+            qid = kwargs["queue_id"]
+            return next((q for q in self.queues if q.get("queue_id") == qid), None)
+        if command == "player_queues/clear":
+            qid = kwargs["queue_id"]
+            self.queue_items[qid] = []
+            for q in self.queues:
+                if q.get("queue_id") == qid:
+                    q["current_index"] = None
+                    q["current_item"] = None
+                    q["next_item"] = None
+                    q["state"] = "idle"
+                    q["items"] = 0
+                    break
+            return None
         if command == "player_queues/play_media":
             qid = kwargs["queue_id"]
-            uri = str(kwargs["media"])
+            raw_media = kwargs["media"]
+            media_list = list(raw_media) if isinstance(raw_media, (list, tuple)) else [raw_media]
             opt = str(kwargs.get("option", "add"))
             items = self.queue_items.setdefault(qid, [])
-            new_item = {
-                "queue_item_id": f"gen_{len(items) + 1}",
-                "uri": uri,
-                "name": f"Added {uri}",
-                "duration": 180,
-                "media_item": {
-                    "uri": uri,
-                    "name": f"Added {uri}",
-                    "artists": [{"name": "Guest Artist"}],
-                },
-            }
+            new_items = []
+            for offset, entry in enumerate(media_list):
+                uri = str(entry)
+                new_items.append(
+                    {
+                        "queue_item_id": f"gen_{len(items) + offset + 1}",
+                        "uri": uri,
+                        "name": f"Added {uri}",
+                        "duration": 180,
+                        "media_item": {
+                            "uri": uri,
+                            "name": f"Added {uri}",
+                            "artists": [{"name": "Guest Artist"}],
+                        },
+                    }
+                )
             if opt == "next":
                 q = next((x for x in self.queues if x.get("queue_id") == qid), None)
                 cur = q.get("current_index", 0) if isinstance(q, dict) else 0
-                items.insert(min(len(items), (cur if isinstance(cur, int) else 0) + 1), new_item)
+                insert_at = min(len(items), (cur if isinstance(cur, int) else 0) + 1)
+                for offset, new_item in enumerate(new_items):
+                    items.insert(insert_at + offset, new_item)
             else:
-                items.append(new_item)
+                items.extend(new_items)
             return None
         if command == "config/core/get":
             return self.core_config
@@ -675,6 +698,18 @@ class FakeMaClient:
                         "item_id": f"tag_{tag}",
                         "media_type": "radio",
                         "metadata": {"genres": [tag]},
+                    }
+                ]
+            if path == "filesystem_local--1://":
+                return [
+                    {
+                        "name": "Party 90s",
+                        "path": "filesystem_local--1://Party/90s",
+                        "uri": "filesystem_local--1://folder/Party/90s",
+                        "provider": "filesystem_local--1",
+                        "item_id": "Party/90s",
+                        "media_type": "folder",
+                        "is_playable": True,
                     }
                 ]
             if path == "root":
