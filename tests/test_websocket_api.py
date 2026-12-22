@@ -581,3 +581,84 @@ async def test_ws_shuffle_and_repeat_actions(hass: Any) -> None:
         assert conn.errors == []
     finally:
         await coordinator.async_stop()
+
+
+async def test_ws_load_deck_b_stage_next_and_clear_set(hass: Any) -> None:
+    """WebSocket queue_action exposes load_deck_b, stage_next, and clear_set."""
+    items = [
+        {
+            "queue_item_id": tid,
+            "name": f"Track {tid}",
+            "duration": 180,
+            "media_item": {"uri": f"spotify://track/{tid}", "name": f"Track {tid}"},
+        }
+        for tid in ("a", "b", "c", "d")
+    ]
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "current_index": 0,
+                "current_item": items[0],
+                "state": "playing",
+            }
+        ],
+        queue_items={"living": items},
+        core_config={"values": {"dj_mode_enabled": True}},
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    hass.data.setdefault(DOMAIN, {})["entry_1"] = coordinator
+    websocket_api._registered_commands.clear()
+    async_register_commands(hass)
+    conn = websocket_api.ActiveConnection()
+    handler = websocket_api._registered_commands["ma_dj/queue_action"]
+    try:
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 90,
+                "type": "ma_dj/queue_action",
+                "action": "load_deck_b",
+                "queue_id": "living",
+                "queue_item_id": "c",
+            },
+        )
+        assert conn.results[-1] == (90, {"ok": True, "queue_item_id": "c"})
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 91,
+                "type": "ma_dj/queue_action",
+                "action": "stage_next",
+                "queue_id": "living",
+                "queue_item_id": "d",
+            },
+        )
+        assert conn.results[-1][0] == 91
+        assert conn.results[-1][1]["ok"] is True
+        assert conn.results[-1][1]["set_position"] == 1
+        assert coordinator.build_state_snapshot()["staged_count"] == 1
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 92,
+                "type": "ma_dj/queue_action",
+                "action": "clear_set",
+                "queue_id": "living",
+            },
+        )
+        assert conn.results[-1] == (92, {"ok": True})
+        assert coordinator.build_state_snapshot()["staged_count"] == 0
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()

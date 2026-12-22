@@ -469,6 +469,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._dj_config: dict[str, Any] = dict(DEFAULT_DJ_CONFIG)
         self._selected_queue_id: str | None = self.default_player
         self._selected_deck_b_item_id: str | None = None
+        self._staged_item_ids: dict[str, list[str]] = {}
         self._last_guest_time_push: float = 0.0
 
         # Metadata / waveform caches keyed by track URI
@@ -760,6 +761,123 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return base_offset + rel_idx
         return None
 
+    def _queue_lowest_movable_index(self, queue_id: str) -> int:
+        """Return the first queue index not locked by current or buffered playback."""
+        queue = self._queues.get(queue_id)
+        boundary_raw = _get_field(queue, "last_locked_index")
+        if not isinstance(boundary_raw, int):
+            cur_q_idx = _get_field(queue, "current_index")
+            boundary_raw = cur_q_idx if isinstance(cur_q_idx, int) else -1
+        return boundary_raw + 1
+
+    def _prune_staged_items(self, queue_id: str) -> list[str]:
+        """Retain only staged set IDs still upcoming strictly after Deck A."""
+        staged = self._staged_item_ids.get(queue_id)
+        if not staged:
+            return []
+        queue = self._queues.get(queue_id)
+        cur_idx = _get_field(queue, "current_index")
+        cur_item = _get_field(queue, "current_item")
+        cur_item_id = str(_get_field(cur_item, "queue_item_id") or "") or None
+        items = self._queue_items.get(queue_id, [])
+        base_offset = self._queue_items_offset.get(queue_id, 0)
+        valid_ids: set[str] = set()
+        for rel_idx, it in enumerate(items):
+            qid = str(_get_field(it, "queue_item_id") or "")
+            if not qid or qid == cur_item_id:
+                continue
+            abs_idx = base_offset + rel_idx
+            if isinstance(cur_idx, int) and abs_idx <= cur_idx:
+                continue
+            valid_ids.add(qid)
+        kept: list[str] = []
+        seen: set[str] = set()
+        for sid in staged:
+            if sid in valid_ids and sid not in seen:
+                kept.append(sid)
+                seen.add(sid)
+        self._staged_item_ids[queue_id] = kept
+        return kept
+
+    def _find_new_inserted_item_id(
+        self, queue_id: str, uri: str, before_ids: set[str]
+    ) -> str | None:
+        """Return the queue_item_id of a newly inserted track, preferring new IDs matching `uri`."""
+        items = self._queue_items.get(queue_id, [])
+        base_offset = self._queue_items_offset.get(queue_id, 0)
+        queue = self._queues.get(queue_id)
+        cur_idx = _get_field(queue, "current_index")
+        start_abs = max(0, cur_idx + 1) if isinstance(cur_idx, int) else 0
+        rel_start = max(0, start_abs - base_offset)
+        upcoming = items[rel_start:]
+        first_new_id: str | None = None
+        for item in upcoming:
+            qid = str(_get_field(item, "queue_item_id") or "")
+            if not qid or qid in before_ids:
+                continue
+            if first_new_id is None:
+                first_new_id = qid
+            item_uri = str(
+                _get_field(_get_field(item, "media_item"), "uri")
+                or _get_field(item, "uri")
+                or ""
+            )
+            if item_uri == uri:
+                return qid
+        if first_new_id is not None:
+            return first_new_id
+        return self._find_inserted_item_id(queue_id, uri)
+
+    def _resolve_stage_anchor_id(
+        self, queue_id: str, exclude_id: str | None = None
+    ) -> str | None:
+        """Return the ID after which the next staged track should be placed."""
+        staged = [sid for sid in self._prune_staged_items(queue_id) if sid != exclude_id]
+        if staged:
+            best_id: str | None = None
+            best_idx = -1
+            for sid in staged:
+                idx = self._queue_abs_index(queue_id, sid)
+                if idx is not None and idx > best_idx:
+                    best_idx = idx
+                    best_id = sid
+            if best_id is not None:
+                return best_id
+        items = self._queue_items.get(queue_id, [])
+        base_offset = self._queue_items_offset.get(queue_id, 0)
+        queue = self._queues.get(queue_id)
+        cur_idx = _get_field(queue, "current_index")
+        cur_item = _get_field(queue, "current_item")
+        cur_item_id = str(_get_field(cur_item, "queue_item_id") or "") or None
+        start_abs = (cur_idx + 1) if isinstance(cur_idx, int) else 0
+        rel_start = max(0, start_abs - base_offset)
+        upcoming_ids: list[str] = []
+        for it in items[rel_start:]:
+            qid = str(_get_field(it, "queue_item_id") or "")
+            if qid and qid != cur_item_id and qid != exclude_id:
+                upcoming_ids.append(qid)
+        if (
+            self._selected_deck_b_item_id
+            and self._selected_deck_b_item_id != exclude_id
+            and self._selected_deck_b_item_id in upcoming_ids
+        ):
+            return self._selected_deck_b_item_id
+        return upcoming_ids[0] if upcoming_ids else None
+
+    def _compute_set_positions(
+        self, queue_id: str, upcoming_items: list[dict[str, Any]]
+    ) -> int:
+        """Annotate upcoming items with 1-based `set_position` in queue order."""
+        staged_set = set(self._prune_staged_items(queue_id))
+        rank = 0
+        for item in upcoming_items:
+            if item.get("queue_item_id") in staged_set:
+                rank += 1
+                item["set_position"] = rank
+            else:
+                item["set_position"] = None
+        return rank
+
     async def _fetch_queue_items_paginated(
         self, queue_id: str, start_offset: int
     ) -> list[Any]:
@@ -818,6 +936,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 or self._selected_deck_b_item_id == cur_item_id
             ):
                 self._selected_deck_b_item_id = None
+            self._prune_staged_items(queue_id)
         except Exception as err:
             _LOGGER.debug("Failed to fetch queue items for %s: %s", queue_id, err)
 
@@ -1259,6 +1378,11 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         crossfade_on_skip=crossfade_on_skip,
                     )
 
+        staged_count = (
+            self._compute_set_positions(self._selected_queue_id, upcoming_items)
+            if self._selected_queue_id
+            else 0
+        )
         last_locked_index = _get_field(queue, "last_locked_index") if queue is not None else None
         index_in_buffer = _get_field(queue, "index_in_buffer") if queue is not None else None
         current_index_top = _get_field(queue, "current_index") if queue is not None else None
@@ -1272,6 +1396,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "last_error": self._last_error,
             "selected_queue_id": self._selected_queue_id,
             "selected_deck_b_id": self._selected_deck_b_item_id,
+            "staged_count": staged_count,
             "current_index": current_index_top if isinstance(current_index_top, int) else None,
             "index_in_buffer": index_in_buffer if isinstance(index_in_buffer, int) else None,
             "last_locked_index": last_locked_index if isinstance(last_locked_index, int) else None,
@@ -1475,13 +1600,9 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             pos_shift = kwargs.get("pos_shift")
             items = self._queue_items.get(queue_id, [])
             total_end = self._queue_items_offset.get(queue_id, 0) + len(items)
-            queue = self._queues.get(queue_id)
             cur_idx = self._queue_abs_index(queue_id, str(queue_item_id))
-            boundary_raw = _get_field(queue, "last_locked_index")
-            if not isinstance(boundary_raw, int):
-                cur_q_idx = _get_field(queue, "current_index")
-                boundary_raw = cur_q_idx if isinstance(cur_q_idx, int) else -1
-            lowest_index = boundary_raw + 1
+            lowest_index = self._queue_lowest_movable_index(queue_id)
+            target_idx: int | None = None
 
             if pos_shift is None and kwargs.get("target_index") is not None:
                 if cur_idx is None:
@@ -1500,6 +1621,15 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     queue_item_id=str(queue_item_id),
                     pos_shift=shift,
                 )
+            if target_idx is not None:
+                qid_str = str(queue_item_id)
+                if target_idx == lowest_index:
+                    self._selected_deck_b_item_id = None
+                    staged = self._staged_item_ids.get(queue_id)
+                    if staged and qid_str in staged:
+                        staged.remove(qid_str)
+                elif self._selected_deck_b_item_id == qid_str and target_idx > lowest_index:
+                    self._selected_deck_b_item_id = None
             await self._refresh_queue_items(queue_id)
             self._emit_state()
             return {"ok": True}
@@ -1524,10 +1654,18 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raise ValueError("queue_id is required for clear")
             await client.send_command("player_queues/clear", queue_id=queue_id)
             self._selected_deck_b_item_id = None
+            self._staged_item_ids[queue_id] = []
             self._queue_items[queue_id] = []
             self._queue_items_offset[queue_id] = 0
             self.guest_manager.cleanup_removed_items(set(), None)
             await self._refresh_all_state()
+            self._emit_state()
+            return {"ok": True}
+
+        if action == "clear_set":
+            if not queue_id:
+                raise ValueError("queue_id is required for clear_set")
+            self._staged_item_ids[queue_id] = []
             self._emit_state()
             return {"ok": True}
 
@@ -1542,6 +1680,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 queue_id=queue_id,
                 shuffle_enabled=enabled,
             )
+            self._staged_item_ids[queue_id] = []
             with contextlib.suppress(Exception):
                 updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
                 if updated_q is not None:
@@ -1568,6 +1707,153 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._refresh_queue_items(queue_id)
             self._emit_state()
             return {"ok": True, "repeat_mode": repeat_mode}
+
+        if action == "load_deck_b":
+            if not queue_id:
+                raise ValueError("queue_id is required for load_deck_b")
+            queue_item_id = kwargs.get("queue_item_id")
+            uri = str(kwargs.get("uri") or "").strip()
+            if queue_item_id:
+                qid = str(queue_item_id)
+                cur_idx = self._queue_abs_index(queue_id, qid)
+                lowest_index = self._queue_lowest_movable_index(queue_id)
+                if cur_idx is not None and cur_idx > lowest_index:
+                    await client.send_command(
+                        "player_queues/move_item",
+                        queue_id=queue_id,
+                        queue_item_id=qid,
+                        pos_shift=0,
+                    )
+                await self._refresh_queue_items(queue_id)
+                staged = self._staged_item_ids.get(queue_id)
+                if staged and qid in staged:
+                    staged.remove(qid)
+                self.set_selected_deck_b(qid, emit=False)
+                self._emit_state()
+                return {"ok": True, "queue_item_id": qid}
+            if not uri:
+                raise ValueError("Either queue_item_id or uri is required for load_deck_b")
+            before_ids = {
+                str(_get_field(it, "queue_item_id") or "")
+                for it in self._queue_items.get(queue_id, [])
+                if _get_field(it, "queue_item_id")
+            }
+            await client.send_command(
+                "player_queues/play_media",
+                queue_id=queue_id,
+                media=uri,
+                option="next",
+            )
+            with contextlib.suppress(Exception):
+                updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
+                if updated_q is not None:
+                    self._queues[queue_id] = updated_q
+            await self._refresh_queue_items(queue_id)
+            inserted_id = self._find_new_inserted_item_id(queue_id, uri, before_ids)
+            if inserted_id:
+                staged = self._staged_item_ids.get(queue_id)
+                if staged and inserted_id in staged:
+                    staged.remove(inserted_id)
+                self.set_selected_deck_b(inserted_id, emit=False)
+            self._emit_state()
+            return {"ok": True, "queue_item_id": inserted_id}
+
+        if action == "stage_next":
+            if not queue_id:
+                raise ValueError("queue_id is required for stage_next")
+            queue_item_id = kwargs.get("queue_item_id")
+            uri = str(kwargs.get("uri") or "").strip()
+            target_id: str | None = None
+            if queue_item_id:
+                qid = str(queue_item_id)
+                cur_idx = self._queue_abs_index(queue_id, qid)
+                if cur_idx is None:
+                    raise ValueError(f"Queue item {qid} not found")
+                lowest_index = self._queue_lowest_movable_index(queue_id)
+                anchor_id = self._resolve_stage_anchor_id(queue_id, exclude_id=qid)
+                moved = False
+                if cur_idx >= lowest_index and anchor_id is not None:
+                    anchor_idx = self._queue_abs_index(queue_id, anchor_id)
+                    if anchor_idx is not None:
+                        shift = 0
+                        if cur_idx > anchor_idx:
+                            desired = anchor_idx + 1
+                            if desired >= lowest_index:
+                                shift = desired - cur_idx
+                        elif cur_idx < anchor_idx:
+                            shift = anchor_idx - cur_idx
+                        if shift != 0:
+                            await client.send_command(
+                                "player_queues/move_item",
+                                queue_id=queue_id,
+                                queue_item_id=qid,
+                                pos_shift=shift,
+                            )
+                            moved = True
+                            if self._selected_deck_b_item_id == qid and shift > 0:
+                                self._selected_deck_b_item_id = None
+                if moved:
+                    await self._refresh_queue_items(queue_id)
+                staged = self._staged_item_ids.setdefault(queue_id, [])
+                if qid not in staged:
+                    staged.append(qid)
+                target_id = qid
+            else:
+                if not uri:
+                    raise ValueError("Either queue_item_id or uri is required for stage_next")
+                anchor_id = self._resolve_stage_anchor_id(queue_id)
+                before_ids = {
+                    str(_get_field(it, "queue_item_id") or "")
+                    for it in self._queue_items.get(queue_id, [])
+                    if _get_field(it, "queue_item_id")
+                }
+                await client.send_command(
+                    "player_queues/play_media",
+                    queue_id=queue_id,
+                    media=uri,
+                    option="next",
+                )
+                with contextlib.suppress(Exception):
+                    updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
+                    if updated_q is not None:
+                        self._queues[queue_id] = updated_q
+                await self._refresh_queue_items(queue_id)
+                inserted_id = self._find_new_inserted_item_id(queue_id, uri, before_ids)
+                if inserted_id:
+                    if anchor_id is not None:
+                        inserted_idx = self._queue_abs_index(queue_id, inserted_id)
+                        anchor_idx = self._queue_abs_index(queue_id, anchor_id)
+                        if (
+                            inserted_idx is not None
+                            and anchor_idx is not None
+                            and inserted_idx < anchor_idx
+                        ):
+                            shift = anchor_idx - inserted_idx
+                            await client.send_command(
+                                "player_queues/move_item",
+                                queue_id=queue_id,
+                                queue_item_id=inserted_id,
+                                pos_shift=shift,
+                            )
+                            await self._refresh_queue_items(queue_id)
+                    staged = self._staged_item_ids.setdefault(queue_id, [])
+                    if inserted_id not in staged:
+                        staged.append(inserted_id)
+                    target_id = inserted_id
+            pruned = self._prune_staged_items(queue_id)
+            ordered_staged = sorted(
+                pruned,
+                key=lambda sid: (
+                    idx if (idx := self._queue_abs_index(queue_id, sid)) is not None else 10**9
+                ),
+            )
+            set_pos = (
+                ordered_staged.index(target_id) + 1
+                if target_id and target_id in ordered_staged
+                else None
+            )
+            self._emit_state()
+            return {"ok": True, "queue_item_id": target_id, "set_position": set_pos}
 
         if action == "play_next":
             if not queue_id:

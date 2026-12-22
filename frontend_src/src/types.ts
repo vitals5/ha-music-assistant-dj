@@ -68,6 +68,7 @@ export interface MaDjQueueItem {
   available: boolean;
   vote_count?: number;
   pinned?: boolean;
+  set_position?: number | null;
 }
 
 export interface MaDjDeckA extends MaDjQueueItem {
@@ -289,6 +290,7 @@ export interface MaDjState {
   last_error: string | null;
   selected_queue_id: string | null;
   selected_deck_b_id?: string | null;
+  staged_count?: number;
   current_index?: number | null;
   index_in_buffer?: number | null;
   last_locked_index?: number | null;

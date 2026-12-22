@@ -6,7 +6,7 @@ import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.5.2"
+VERSION: Final = "0.6.0"
 
 # Frontend / sidebar panel registration
 FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")
@@ -181,6 +181,9 @@ QUEUE_ACTIONS: Final[tuple[str, ...]] = (
     "remove",
     "clear",
     "play_next",
+    "load_deck_b",
+    "stage_next",
+    "clear_set",
     "add",
     "shuffle",
     "repeat",

@@ -621,14 +621,71 @@ export class MaDjPanel extends LitElement {
     });
   }
 
-  private _onLoadDeckB(ev: CustomEvent<MaDjQueueItem>): void {
+  private async _onLoadDeckB(ev: CustomEvent<MaDjQueueItem>): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
     const queueItemId = ev.detail.queue_item_id;
     this._manualDeckBId = queueItemId;
     this._cuePosition = null;
     this._clearTransitionFeedback();
-    void this.hass?.callWS?.({
-      type: 'ma_dj/set_deck_b',
-      queue_item_id: queueItemId,
+    if (!queueId || !this.hass?.callWS) return;
+    const qStrings = getStrings(this._lang).queue;
+    try {
+      await this.hass.callWS({
+        type: 'ma_dj/queue_action',
+        action: 'load_deck_b',
+        queue_id: queueId,
+        queue_item_id: queueItemId,
+      });
+      this._showQueueFeedback({
+        kind: 'ok',
+        message: qStrings.loadedDeckBFeedback(ev.detail.title),
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: qStrings.actionFailed(String(err)),
+        },
+        6000,
+      );
+    }
+  }
+
+  private async _onQueueStageNext(
+    ev: CustomEvent<{ queue_item_id: string; title: string }>,
+  ): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    const qStrings = getStrings(this._lang).queue;
+    try {
+      const res = await this.hass.callWS<{ set_position?: number | null }>({
+        type: 'ma_dj/queue_action',
+        action: 'stage_next',
+        queue_id: queueId,
+        queue_item_id: ev.detail.queue_item_id,
+      });
+      this._showQueueFeedback({
+        kind: 'ok',
+        message: qStrings.stagedFeedback(ev.detail.title, res?.set_position ?? null),
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: qStrings.actionFailed(String(err)),
+        },
+        6000,
+      );
+    }
+  }
+
+  private async _onQueueClearSet(): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    await this.hass.callWS({
+      type: 'ma_dj/queue_action',
+      action: 'clear_set',
+      queue_id: queueId,
     });
   }
 
@@ -995,19 +1052,57 @@ export class MaDjPanel extends LitElement {
   private async _onSearchLoadDeckB(ev: CustomEvent<MaDjSearchTrack>): Promise<void> {
     const queueId = this._state?.selected_queue_id;
     if (!queueId || !this.hass?.callWS) return;
-    const res = await this.hass.callWS<{ queue_item_id?: string | null }>({
-      type: 'ma_dj/queue_action',
-      action: 'play_next',
-      queue_id: queueId,
-      uri: ev.detail.uri,
-    });
-    if (res?.queue_item_id) {
-      this._manualDeckBId = res.queue_item_id;
-      this._cuePosition = null;
-      void this.hass.callWS({
-        type: 'ma_dj/set_deck_b',
-        queue_item_id: res.queue_item_id,
+    const qStrings = getStrings(this._lang).queue;
+    this._cuePosition = null;
+    this._clearTransitionFeedback();
+    try {
+      const res = await this.hass.callWS<{ queue_item_id?: string | null }>({
+        type: 'ma_dj/queue_action',
+        action: 'load_deck_b',
+        queue_id: queueId,
+        uri: ev.detail.uri,
       });
+      if (res?.queue_item_id) {
+        this._manualDeckBId = res.queue_item_id;
+      }
+      this._showQueueFeedback({
+        kind: 'ok',
+        message: qStrings.loadedDeckBFeedback(ev.detail.title),
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: qStrings.actionFailed(String(err)),
+        },
+        6000,
+      );
+    }
+  }
+
+  private async _onSearchStageNext(ev: CustomEvent<MaDjSearchTrack>): Promise<void> {
+    const queueId = this._state?.selected_queue_id;
+    if (!queueId || !this.hass?.callWS) return;
+    const qStrings = getStrings(this._lang).queue;
+    try {
+      const res = await this.hass.callWS<{ set_position?: number | null }>({
+        type: 'ma_dj/queue_action',
+        action: 'stage_next',
+        queue_id: queueId,
+        uri: ev.detail.uri,
+      });
+      this._showQueueFeedback({
+        kind: 'ok',
+        message: qStrings.stagedFeedback(ev.detail.title, res?.set_position ?? null),
+      });
+    } catch (err) {
+      this._showQueueFeedback(
+        {
+          kind: 'error',
+          message: qStrings.actionFailed(String(err)),
+        },
+        6000,
+      );
     }
   }
 
@@ -1429,6 +1524,7 @@ export class MaDjPanel extends LitElement {
           .lang=${lang}
           .queueItems=${st?.queue_items ?? []}
           .loadedDeckBId=${deckB?.queue_item_id ?? null}
+          .stagedCount=${st?.staged_count ?? 0}
           .searchResults=${this._searchResults}
           .playlists=${this._playlists}
           .providers=${st?.providers ?? []}
@@ -1449,6 +1545,8 @@ export class MaDjPanel extends LitElement {
           .queueFeedback=${this._queueFeedback}
           @queue-pin-toggle=${this._onQueuePinToggle}
           @load-deck-b=${this._onLoadDeckB}
+          @queue-stage-next=${this._onQueueStageNext}
+          @queue-clear-set=${this._onQueueClearSet}
           @queue-play-next=${this._onQueuePlayNext}
           @queue-move=${this._onQueueMove}
           @queue-remove=${this._onQueueRemove}
@@ -1466,6 +1564,7 @@ export class MaDjPanel extends LitElement {
           @select-playlist=${this._onSelectPlaylist}
           @select-album=${this._onSelectAlbum}
           @search-load-deck-b=${this._onSearchLoadDeckB}
+          @search-stage-next=${this._onSearchStageNext}
           @search-add-queue=${this._onSearchAddQueue}
         ></ma-dj-queue-browser>
 

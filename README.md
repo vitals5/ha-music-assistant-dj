@@ -22,7 +22,7 @@ Standalone, Home-Assistant-Marketplace-compatible integration for the DJ Mode ba
 
 - [Screenshots](#screenshots)
 - [Architecture & Security](#architecture--security)
-- [UI & Feature Guide (v0.5.2)](#ui--feature-guide-v052)
+- [UI & Feature Guide (v0.6.0)](#ui--feature-guide-v060)
   - [Top Bar & Global Controls](#top-bar--global-controls)
   - [Deck A (On Air / Live)](#deck-a-on-air--live)
   - [Center Mixer & Sticky Mini-Transition-Bar](#center-mixer--sticky-mini-transition-bar)
@@ -114,7 +114,7 @@ flowchart LR
 
 ---
 
-## UI & Feature Guide (v0.5.2)
+## UI & Feature Guide (v0.6.0)
 
 The interface uses a high-contrast dark Traktor-inspired club theme (cyan/blue for Deck A, orange/amber for Deck B, red for On-Air/warnings, green for Sync/Active), responsive from desktop and landscape tablets down to portrait smartphones. It automatically follows your Home Assistant language (**English** or **German**) with an inline switcher in the standalone PWA and Guest Mode.
 
@@ -185,13 +185,13 @@ The interface uses a high-contrast dark Traktor-inspired club theme (cyan/blue f
 - **Tab 1 — Queue (Up Next):**
   - **No 249-track cap:** `MaDjCoordinator` paginates `player_queues/items` starting from `current_index` (`QUEUE_PAGE_SIZE = 500`, up to `20` pages / `10,000` tracks) and the UI renders progressively with a "Show more" expander.
   - **Playback controls:** **Shuffle** toggle (`player_queues/shuffle`), **3-way Repeat** (`Off` / `1 Track` / `All` via `player_queues/repeat`), and **Clear Queue** (`player_queues/clear`) with inline confirmation.
-  - **Per-row actions:** `📌 Pin` (protects row from guest vote sorting), `Load in Deck B`, `↑ Play Next`, `✕ Remove`, live guest vote badge, and cover `onerror` fallback.
-  - **Drag & Drop reordering:** Touch- and mouse-friendly drag handle with automatic edge scrolling so tracks can be moved quickly to the top of long queues.
+  - **Per-row actions:** `📌 Pin` (protects row from guest vote sorting), `To Deck B` (moves to **#1** directly after Deck A and loads into Deck B so Deck B stays synchronized with the next track in the queue), `+ Add to Set` (progressive set builder: lines up the first clicked track right after Deck B and each subsequent click right after the last staged track, labeled with `SET #1`, `SET #2`, … badges and a `Set: N · ✕` cursor-reset chip next to Shuffle/Repeat), `✕ Remove`, live guest vote badge, and cover `onerror` fallback.
+  - **Drag & Drop reordering:** Touch- and mouse-friendly drag handle with automatic edge scrolling. Dragging a track to position #1 updates Deck B automatically, and reordering staged tracks dynamically re-numbers their `SET #` badges.
 - **Tab 2 — Search & Sources:**
   - Multi-provider search across **`track`**, **`radio`**, **`playlist`**, and **`album`** media types.
   - Dedicated **Radio Browser & genre filtering** (`radios`, `radio_genres`).
   - Interactive browsing of playlists, albums, and provider folders (`browse`, `playlist_tracks`, `album_tracks`).
-  - **Whole container enqueue:** Add entire folders, playlists, or albums via **`+ Queue`** or **`↑ Play Next`**, or load individual tracks directly into Deck B.
+  - **Track & container enqueue:** Individual search tracks offer `To Deck B` (#1), `+ Add to Set` (appends to the active staged set), and `+ Queue` (end of queue); entire folders, playlists, or albums offer `+ Queue` and `↑ Play Next`.
 
 ---
 
@@ -208,7 +208,7 @@ https://ma-dj.vs-net.uk/
 - **No manual CORS or long-lived tokens:** Communication runs over Home Assistant's native WebSocket (`/api/websocket`). Standard OAuth2 sign-in (including 2FA / passkeys) exchanges and refreshes tokens via `/ma-dj-app/oauth/token`, restricted by CORS exclusively to `https://ma-dj.vs-net.uk` and `https://vitals5.github.io`.
 - **One-click launch from HA:** Open **Guests & App → PWA App** in the sidebar panel and click **Open in PWA (`ma-dj.vs-net.uk`)**, which pre-fills your Home Assistant HTTPS URL.
 - **Local same-origin fallback:** The identical PWA bundle is served directly from your Home Assistant instance at `https://<your-ha-host>/ma-dj-app/`.
-- **Cache busting:** Service worker cache (`ma-dj-pwa-v0.5.2`) automatically refreshes on each release.
+- **Cache busting:** Service worker cache (`ma-dj-pwa-v0.6.0`) automatically refreshes on each release.
 
 ---
 
@@ -276,7 +276,7 @@ All commands are registered in [`websocket_api.py`](custom_components/ma_dj/webs
 | `ma_dj/subscribe_state` | Subscribe to live snapshots (active player, Deck A/B capabilities & status, progress, queue items, DJ config, guest summary). |
 | `ma_dj/set_config` | Update any allowed DJ config key (`dj_mode_enabled`, `flow_master_limiter`, `crossfade_on_skip`, `crossfade_duration`, `dj_transition_preset`, `dj_adaptive_transitions`, `dj_bpm_sync`, `dj_intro_skip_mode`, `dj_intro_skip_max_seconds`, `dj_outro_trim_mode`, `dj_live_transitions`). |
 | `ma_dj/trigger_transition` | Close active previews and invoke `player_queues/flow_transition` (with optional `seek_position`); supports hard-cut fallback when flow mixing is inactive. |
-| `ma_dj/queue_action` | Actions: `move`, `remove`, `clear`, `play_next`, `add`, `shuffle`, `repeat`, `search`, `playlists`, `playlist_tracks`, `album_tracks`, `radios`, `radio_genres`, `browse`. |
+| `ma_dj/queue_action` | Actions: `move`, `remove`, `clear`, `play_next`, `load_deck_b`, `stage_next`, `clear_set`, `add`, `shuffle`, `repeat`, `search`, `playlists`, `playlist_tracks`, `album_tracks`, `radios`, `radio_genres`, `browse`. |
 | `ma_dj/set_volume` | Set player volume or mute state. |
 | `ma_dj/select_player` | Switch the active Flow/crossfade-capable target player/queue. |
 | `ma_dj/set_crossfade` | Toggle `crossfade_enabled` on the active queue. |
@@ -325,7 +325,7 @@ ha-music-assistant-dj/
 │       ├── config_flow.py              # UI setup (MA URL, admin token, default player)
 │       ├── const.py                    # Constants, WS names, defaults, enums
 │       ├── coordinator.py              # MA WS listener, pagination, metadata/waveform caches
-│       ├── websocket_api.py            # 16 HA WebSocket commands
+│       ├── websocket_api.py            # 16 HA WebSocket commands (17 queue actions)
 │       ├── preview_proxy.py            # Track cue & live radio audio proxy + image proxy
 │       ├── pwa.py                      # /ma-dj-app/* static routes & OAuth2 CORS proxy
 │       ├── guest_manager.py            # HA Store persistence, tokens, votes, pins, inbox, cooldowns

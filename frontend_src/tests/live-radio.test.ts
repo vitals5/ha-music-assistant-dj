@@ -774,3 +774,224 @@ describe('Sticky Mini-Transition-Bar in ma-dj-panel', () => {
     panel.remove();
   });
 });
+
+describe('unified Deck B and progressive set builder UI', () => {
+  it('renders SET badges, set reset chip, and emits load_deck_b / stage_next / clear_set', async () => {
+    const { MaDjQueueBrowser } = await import('../src/components/queue-browser');
+    const browser = new MaDjQueueBrowser();
+    browser.lang = 'de';
+    browser.hasQueueSelected = true;
+    browser.stagedCount = 2;
+    browser.loadedDeckBId = 'b1';
+    browser.queueItems = [
+      {
+        queue_item_id: 'b1',
+        index: 1,
+        uri: 'spotify://track/b1',
+        title: 'Deck B Track',
+        artist: 'Artist 1',
+        album: null,
+        image_url: null,
+        duration: 180,
+        bpm: 124,
+        is_seekable: true,
+        provider: 'spotify',
+        item_id: 'b1',
+        available: true,
+        set_position: null,
+      },
+      {
+        queue_item_id: 's1',
+        index: 2,
+        uri: 'spotify://track/s1',
+        title: 'First Staged',
+        artist: 'Artist 2',
+        album: null,
+        image_url: null,
+        duration: 200,
+        bpm: 126,
+        is_seekable: true,
+        provider: 'spotify',
+        item_id: 's1',
+        available: true,
+        set_position: 1,
+      },
+    ];
+    document.body.appendChild(browser);
+    await browser.updateComplete;
+
+    const badges = browser.shadowRoot!.querySelectorAll('[data-set-badge]');
+    expect(badges.length).toBe(1);
+    expect(badges[0].textContent?.trim()).toBe('SET #1');
+
+    const resetBtn = browser.shadowRoot!.querySelector<HTMLButtonElement>('[data-clear-set]')!;
+    expect(resetBtn).not.toBeNull();
+    expect(resetBtn.textContent?.trim()).toBe('Set: 2 · ✕');
+
+    const events: Array<{ name: string; detail: unknown }> = [];
+    for (const name of ['load-deck-b', 'queue-stage-next', 'queue-clear-set', 'search-stage-next']) {
+      browser.addEventListener(name, (ev) =>
+        events.push({ name, detail: (ev as CustomEvent).detail }),
+      );
+    }
+
+    browser.shadowRoot!.querySelector<HTMLButtonElement>('[data-stage-next]')!.click();
+    resetBtn.click();
+    browser.shadowRoot!.querySelector<HTMLButtonElement>('.row-btn.deck-b')!.click();
+
+    // Switch to Search tab with a single track result
+    (browser as unknown as { _activeTab: string })._activeTab = 'search';
+    browser.searchResults = [
+      {
+        uri: 'spotify://track/x1',
+        title: 'Search Track',
+        artist: 'Artist X',
+        album: null,
+        duration: 210,
+        image_url: null,
+        bpm: 128,
+        provider: 'spotify',
+        item_id: 'x1',
+        media_type: 'track',
+        is_seekable: true,
+      },
+    ];
+    await browser.updateComplete;
+    browser.shadowRoot!.querySelector<HTMLButtonElement>('[data-search-stage-next]')!.click();
+
+    expect(events.map((e) => e.name)).toEqual([
+      'queue-stage-next',
+      'queue-clear-set',
+      'load-deck-b',
+      'search-stage-next',
+    ]);
+    browser.remove();
+  });
+
+  it('dispatches load_deck_b, stage_next, and clear_set actions from ma-dj-panel', async () => {
+    const { MaDjPanel } = await import('../src/ma-dj-panel');
+    const calls: Array<Record<string, unknown>> = [];
+    const callWS = vi.fn(async (msg: Record<string, unknown>) => {
+      calls.push(msg);
+      if (msg.action === 'stage_next') {
+        return { ok: true, queue_item_id: 'q2', set_position: 1 };
+      }
+      return { ok: true, queue_item_id: 'q2' };
+    });
+    const state = {
+      connected: true,
+      reconnecting: false,
+      reconnect_attempt: 0,
+      last_error: null,
+      selected_queue_id: 'living',
+      selected_deck_b_id: null,
+      staged_count: 1,
+      players: [
+        {
+          queue_id: 'living',
+          player_id: 'living',
+          display_name: 'Living',
+          available: true,
+          active: true,
+          state: 'playing',
+          flow_mode: true,
+          crossfade_available: true,
+          crossfade_enabled: true,
+          smart_fades_active: false,
+          volume_level: 50,
+          volume_muted: false,
+          is_group: false,
+        },
+      ],
+      providers: [],
+      config: {
+        dj_mode_enabled: true,
+        flow_master_limiter: false,
+        crossfade_on_skip: true,
+        crossfade_duration: 8,
+        dj_transition_preset: 'standard' as const,
+        dj_adaptive_transitions: false,
+        dj_bpm_sync: false,
+        dj_intro_skip_mode: 'off' as const,
+        dj_intro_skip_max_seconds: 20,
+        dj_outro_trim_mode: 'off' as const,
+        dj_live_transitions: false,
+      },
+      deck_a: null,
+      deck_b_default: null,
+      queue_items: [],
+    };
+    const panel = new MaDjPanel();
+    panel.hass = {
+      language: 'de',
+      callWS: callWS as unknown as <T = unknown>(msg: Record<string, unknown>) => Promise<T>,
+      connection: {
+        subscribeMessage: async (cb: (msg: never) => void) => {
+          cb(state as never);
+          return () => {};
+        },
+      },
+    };
+    document.body.appendChild(panel);
+    await panel.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    await panel.updateComplete;
+
+    const browser = panel.shadowRoot!.querySelector('ma-dj-queue-browser')!;
+    browser.dispatchEvent(
+      new CustomEvent('load-deck-b', {
+        detail: { queue_item_id: 'q2', title: 'Track Q2' },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    browser.dispatchEvent(
+      new CustomEvent('queue-stage-next', {
+        detail: { queue_item_id: 'q3', title: 'Track Q3' },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    browser.dispatchEvent(
+      new CustomEvent('queue-clear-set', { bubbles: true, composed: true }),
+    );
+    browser.dispatchEvent(
+      new CustomEvent('search-stage-next', {
+        detail: { uri: 'spotify://track/s9', title: 'Track S9' },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    await panel.updateComplete;
+
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'ma_dj/queue_action',
+          action: 'load_deck_b',
+          queue_id: 'living',
+          queue_item_id: 'q2',
+        }),
+        expect.objectContaining({
+          type: 'ma_dj/queue_action',
+          action: 'stage_next',
+          queue_id: 'living',
+          queue_item_id: 'q3',
+        }),
+        expect.objectContaining({
+          type: 'ma_dj/queue_action',
+          action: 'clear_set',
+          queue_id: 'living',
+        }),
+        expect.objectContaining({
+          type: 'ma_dj/queue_action',
+          action: 'stage_next',
+          queue_id: 'living',
+          uri: 'spotify://track/s9',
+        }),
+      ]),
+    );
+    panel.remove();
+  });
+});

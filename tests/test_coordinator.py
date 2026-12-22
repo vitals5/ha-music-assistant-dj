@@ -452,3 +452,235 @@ async def test_resolve_preview_url_passes_start_and_duration_and_no_silent_zero_
         assert not any(c[0] == "music/tracks/preview" for c in fake.commands)
     finally:
         await coordinator.async_stop()
+
+
+class _RealMoveMaClient(FakeMaClient):
+    """Fake MA client matching real `player_queues/move_item` lowest-index semantics."""
+
+    async def send_command(self, command: str, **kwargs: Any) -> Any:
+        if command == "player_queues/move_item":
+            self.commands.append((command, dict(kwargs)))
+            qid = kwargs["queue_id"]
+            target_id = str(kwargs["queue_item_id"])
+            shift = int(kwargs["pos_shift"])
+            items = self.queue_items.get(qid, [])
+            q = next((x for x in self.queues if x.get("queue_id") == qid), {})
+            boundary = q.get("last_locked_index")
+            if not isinstance(boundary, int):
+                cur = q.get("current_index")
+                boundary = cur if isinstance(cur, int) else -1
+            lowest = boundary + 1
+            cur_idx = next(
+                (i for i, it in enumerate(items) if str(it.get("queue_item_id")) == target_id),
+                None,
+            )
+            if cur_idx is not None and cur_idx >= lowest:
+                dest = lowest if shift == 0 else cur_idx + shift
+                if lowest <= dest <= len(items):
+                    item = items.pop(cur_idx)
+                    items.insert(dest, item)
+            return None
+        return await super().send_command(command, **kwargs)
+
+
+def _make_set_items() -> list[dict[str, Any]]:
+    return [
+        {
+            "queue_item_id": tid,
+            "name": f"Track {tid}",
+            "duration": 180,
+            "media_item": {"uri": f"spotify://track/{tid}", "name": f"Track {tid}"},
+        }
+        for tid in ("a", "b", "c", "d", "e")
+    ]
+
+
+async def test_load_deck_b_unifies_with_queue_pos_1(hass: Any) -> None:
+    """`load_deck_b` moves existing items to #1, skips move at #1, and inserts URIs at #1."""
+    items = _make_set_items()
+    fake = _RealMoveMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "current_index": 0,
+                "current_item": items[0],
+                "state": "playing",
+            }
+        ],
+        queue_items={"living": items},
+        core_config={"values": {"dj_mode_enabled": True}},
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        fake.commands.clear()
+        res = await coordinator.async_queue_action(
+            "load_deck_b", queue_id="living", queue_item_id="d"
+        )
+        assert res == {"ok": True, "queue_item_id": "d"}
+        assert [it["queue_item_id"] for it in fake.queue_items["living"]] == [
+            "a",
+            "d",
+            "b",
+            "c",
+            "e",
+        ]
+        snap = coordinator.build_state_snapshot()
+        assert snap["selected_deck_b_id"] == "d"
+        assert snap["deck_b_default"]["queue_item_id"] == "d"
+        move_calls = [c[1] for c in fake.commands if c[0] == "player_queues/move_item"]
+        assert move_calls == [{"queue_id": "living", "queue_item_id": "d", "pos_shift": 0}]
+
+        # Already at lowest_index -> no redundant move_item
+        fake.commands.clear()
+        await coordinator.async_queue_action("load_deck_b", queue_id="living", queue_item_id="d")
+        assert [c for c in fake.commands if c[0] == "player_queues/move_item"] == []
+
+        # URI insert via play_media(option="next") sets Deck B to the inserted ID
+        fake.commands.clear()
+        res_uri = await coordinator.async_queue_action(
+            "load_deck_b", queue_id="living", uri="spotify://track/new_b"
+        )
+        assert res_uri["ok"] is True
+        new_id = res_uri["queue_item_id"]
+        assert new_id is not None
+        assert fake.queue_items["living"][1]["queue_item_id"] == new_id
+        snap2 = coordinator.build_state_snapshot()
+        assert snap2["selected_deck_b_id"] == new_id
+        assert snap2["deck_b_default"]["queue_item_id"] == new_id
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_stage_next_progressive_set_builder_and_resets(hass: Any) -> None:
+    """`stage_next` queues after Deck B / last staged track without ever calling pos_shift=0."""
+    items = _make_set_items()
+    fake = _RealMoveMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "current_index": 0,
+                "current_item": items[0],
+                "state": "playing",
+            }
+        ],
+        queue_items={"living": items},
+        core_config={"values": {"dj_mode_enabled": True}},
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        # 1. Stage e (UP): Deck B is b (idx 1) -> e lands at idx 2 (SET #1)
+        r1 = await coordinator.async_queue_action(
+            "stage_next", queue_id="living", queue_item_id="e"
+        )
+        assert r1 == {"ok": True, "queue_item_id": "e", "set_position": 1}
+        assert [it["queue_item_id"] for it in fake.queue_items["living"]] == [
+            "a",
+            "b",
+            "e",
+            "c",
+            "d",
+        ]
+
+        # 2. Stage d (UP): anchor is e (idx 2) -> d lands at idx 3 (SET #2)
+        r2 = await coordinator.async_queue_action(
+            "stage_next", queue_id="living", queue_item_id="d"
+        )
+        assert r2 == {"ok": True, "queue_item_id": "d", "set_position": 2}
+        assert [it["queue_item_id"] for it in fake.queue_items["living"]] == [
+            "a",
+            "b",
+            "e",
+            "d",
+            "c",
+        ]
+
+        # 3. Stage c (already directly after d): shift == 0 -> NO move_item(pos_shift=0)!
+        fake.commands.clear()
+        r3 = await coordinator.async_queue_action(
+            "stage_next", queue_id="living", queue_item_id="c"
+        )
+        assert r3 == {"ok": True, "queue_item_id": "c", "set_position": 3}
+        assert [c for c in fake.commands if c[0] == "player_queues/move_item"] == []
+
+        # 4. Stage e again (moving DOWN past d and c)
+        fake.commands.clear()
+        r4 = await coordinator.async_queue_action(
+            "stage_next", queue_id="living", queue_item_id="e"
+        )
+        assert r4 == {"ok": True, "queue_item_id": "e", "set_position": 3}
+        assert [it["queue_item_id"] for it in fake.queue_items["living"]] == [
+            "a",
+            "b",
+            "d",
+            "c",
+            "e",
+        ]
+        down_moves = [c[1] for c in fake.commands if c[0] == "player_queues/move_item"]
+        assert down_moves == [{"queue_id": "living", "queue_item_id": "e", "pos_shift": 2}]
+
+        # 5. Stage from Search URI -> lands after e (SET #4)
+        r5 = await coordinator.async_queue_action(
+            "stage_next", queue_id="living", uri="spotify://track/s1"
+        )
+        s1_id = r5["queue_item_id"]
+        assert s1_id is not None
+        assert r5["set_position"] == 4
+        assert [it["queue_item_id"] for it in fake.queue_items["living"]] == [
+            "a",
+            "b",
+            "d",
+            "c",
+            "e",
+            s1_id,
+        ]
+        snap = coordinator.build_state_snapshot()
+        assert snap["staged_count"] == 4
+        pos_map = {it["queue_item_id"]: it["set_position"] for it in snap["queue_items"]}
+        assert pos_map == {"b": None, "d": 1, "c": 2, "e": 3, s1_id: 4}
+
+        # Confirm NO stage_next call ever issued pos_shift=0
+        all_moves = [c[1] for c in fake.commands if c[0] == "player_queues/move_item"]
+        assert all(m["pos_shift"] != 0 for m in all_moves)
+
+        # 6. Drag & drop c to Pos #1 clears manual Deck B & removes c from staged
+        coordinator._selected_deck_b_item_id = "b"
+        await coordinator.async_queue_action(
+            "move", queue_id="living", queue_item_id="c", target_index=1
+        )
+        snap_after_move = coordinator.build_state_snapshot()
+        assert snap_after_move["selected_deck_b_id"] is None
+        assert snap_after_move["deck_b_default"]["queue_item_id"] == "c"
+        assert snap_after_move["staged_count"] == 3
+
+        # 7. clear_set resets cursor without deleting items
+        await coordinator.async_queue_action("clear_set", queue_id="living")
+        snap_cleared = coordinator.build_state_snapshot()
+        assert snap_cleared["staged_count"] == 0
+        assert len(snap_cleared["queue_items"]) == 5
+
+        # 8. shuffle and clear also reset staged IDs
+        await coordinator.async_queue_action("stage_next", queue_id="living", queue_item_id="d")
+        assert coordinator.build_state_snapshot()["staged_count"] == 1
+        await coordinator.async_queue_action("shuffle", queue_id="living", shuffle_enabled=True)
+        assert coordinator.build_state_snapshot()["staged_count"] == 0
+
+        await coordinator.async_queue_action("stage_next", queue_id="living", queue_item_id="d")
+        assert coordinator.build_state_snapshot()["staged_count"] == 1
+        await coordinator.async_queue_action("clear", queue_id="living")
+        assert coordinator.build_state_snapshot()["staged_count"] == 0
+    finally:
+        await coordinator.async_stop()

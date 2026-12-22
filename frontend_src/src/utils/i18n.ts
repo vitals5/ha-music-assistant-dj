@@ -145,6 +145,11 @@ export interface DjStrings {
     unknownArtist: string;
     loadDeckBTitle: string;
     loadDeckB: string;
+    stageNextTitle: string;
+    stageNext: string;
+    setBadge: (pos: number) => string;
+    setResetChip: (count: number) => string;
+    setResetTitle: string;
     playNextTitle: string;
     playNext: string;
     removeTitle: string;
@@ -175,6 +180,8 @@ export interface DjStrings {
     playlistBadge: string;
     searchLoadDeckBTitle: string;
     searchLoadDeckB: string;
+    searchStageNextTitle: string;
+    searchStageNext: string;
     searchAddQueueTitle: string;
     searchAddQueue: string;
     pinTitle: string;
@@ -196,6 +203,8 @@ export interface DjStrings {
     folderBadge: string;
     addedToQueueFeedback: (label: string) => string;
     addedNextFeedback: (label: string) => string;
+    loadedDeckBFeedback: (label: string) => string;
+    stagedFeedback: (label: string, pos: number | null) => string;
     actionFailed: (err: string) => string;
     shuffleOn: string;
     shuffleOff: string;
@@ -482,8 +491,13 @@ const DE_STRINGS: DjStrings = {
       `Verschieben → Position #${pos} (oben/unten am Rand halten zum schnellen Scrollen)`,
     dragHandleTitle: 'Ziehen zum Umsortieren (am Rand schnell scrollen)',
     unknownArtist: 'Unbekannt',
-    loadDeckBTitle: 'In Deck B zum Vorhören & Cue setzen laden (ändert Queue nicht)',
+    loadDeckBTitle: 'Auf Platz #1 verschieben und in Deck B laden',
     loadDeckB: 'In Deck B',
+    stageNextTitle: 'Direkt nach dem zuletzt eingereihten Song (bzw. Deck B) einreihen',
+    stageNext: '+ Einreihen',
+    setBadge: (pos) => `SET #${pos}`,
+    setResetChip: (count) => `Set: ${count} · ✕`,
+    setResetTitle: 'Set-Cursor zurücksetzen (nächstes „+ Einreihen“ wieder direkt nach Deck B)',
     playNextTitle: 'Direkt nach dem aktuellen Song einreihen',
     playNext: '↑ Als Nächstes',
     removeTitle: 'Aus Warteschlange entfernen',
@@ -514,10 +528,12 @@ const DE_STRINGS: DjStrings = {
     openContainer: 'Öffnen →',
     albumBadge: 'ALBUM',
     playlistBadge: 'PLAYLIST',
-    searchLoadDeckBTitle: 'Direkt nach dem aktuellen Song einreihen und in Deck B laden',
-    searchLoadDeckB: 'In Deck B (Next)',
+    searchLoadDeckBTitle: 'Auf Platz #1 einfügen und in Deck B laden',
+    searchLoadDeckB: 'In Deck B',
+    searchStageNextTitle: 'Direkt nach dem zuletzt eingereihten Song (bzw. Deck B) einfügen',
+    searchStageNext: '+ Einreihen',
     searchAddQueueTitle: 'Hinten an die Warteschlange anhängen',
-    searchAddQueue: '+ Warteschlange',
+    searchAddQueue: '+ Queue',
     pinTitle: 'Position fixieren (Voting sortiert diesen Track nicht um)',
     unpinTitle: 'Fixierung aufheben',
     clearQueue: '🗑 Leeren',
@@ -538,6 +554,9 @@ const DE_STRINGS: DjStrings = {
     folderBadge: 'ORDNER',
     addedToQueueFeedback: (label) => `„${label}“ zur Warteschlange hinzugefügt.`,
     addedNextFeedback: (label) => `„${label}“ als Nächstes eingereiht.`,
+    loadedDeckBFeedback: (label) => `„${label}“ in Deck B (Platz #1) geladen.`,
+    stagedFeedback: (label, pos) =>
+      pos ? `„${label}“ als Set #${pos} eingereiht.` : `„${label}“ ins Set eingereiht.`,
     actionFailed: (err) => `Aktion fehlgeschlagen: ${err}`,
     shuffleOn: '🔀 Shuffle: AN',
     shuffleOff: '🔀 Shuffle: AUS',
@@ -828,8 +847,13 @@ const EN_STRINGS: DjStrings = {
       `Move → Position #${pos} (hold near top/bottom edge to fast-scroll)`,
     dragHandleTitle: 'Drag to reorder (hold near edge to fast-scroll)',
     unknownArtist: 'Unknown',
-    loadDeckBTitle: 'Load into Deck B for preview & cueing (does not change queue)',
-    loadDeckB: 'Load Deck B',
+    loadDeckBTitle: 'Move to #1 and load into Deck B',
+    loadDeckB: 'To Deck B',
+    stageNextTitle: 'Line up right after the last staged track (or Deck B)',
+    stageNext: '+ Add to Set',
+    setBadge: (pos) => `SET #${pos}`,
+    setResetChip: (count) => `Set: ${count} · ✕`,
+    setResetTitle: 'Reset set cursor (next "+ Add to Set" goes right after Deck B)',
     playNextTitle: 'Move directly after the current track',
     playNext: '↑ Play Next',
     removeTitle: 'Remove from queue',
@@ -860,10 +884,12 @@ const EN_STRINGS: DjStrings = {
     openContainer: 'Open →',
     albumBadge: 'ALBUM',
     playlistBadge: 'PLAYLIST',
-    searchLoadDeckBTitle: 'Queue directly after current track and load into Deck B',
-    searchLoadDeckB: 'Load Deck B (Next)',
+    searchLoadDeckBTitle: 'Insert at #1 and load into Deck B',
+    searchLoadDeckB: 'To Deck B',
+    searchStageNextTitle: 'Insert right after the last staged track (or Deck B)',
+    searchStageNext: '+ Add to Set',
     searchAddQueueTitle: 'Append to end of queue',
-    searchAddQueue: '+ Add to Queue',
+    searchAddQueue: '+ Queue',
     pinTitle: 'Pin position (guest votes will not reorder this track)',
     unpinTitle: 'Unpin position',
     clearQueue: '🗑 Clear',
@@ -884,6 +910,9 @@ const EN_STRINGS: DjStrings = {
     folderBadge: 'FOLDER',
     addedToQueueFeedback: (label) => `Added “${label}” to queue.`,
     addedNextFeedback: (label) => `Queued “${label}” to play next.`,
+    loadedDeckBFeedback: (label) => `Loaded “${label}” into Deck B (#1).`,
+    stagedFeedback: (label, pos) =>
+      pos ? `Lined up “${label}” as Set #${pos}.` : `Added “${label}” to set.`,
     actionFailed: (err) => `Action failed: ${err}`,
     shuffleOn: '🔀 Shuffle: ON',
     shuffleOff: '🔀 Shuffle: OFF',

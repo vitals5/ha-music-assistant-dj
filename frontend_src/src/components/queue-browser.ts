@@ -261,6 +261,23 @@ export class MaDjQueueBrowser extends LitElement {
         flex-shrink: 0;
       }
 
+      .row-btn.stage-btn {
+        border-color: rgba(0, 210, 255, 0.5);
+        color: var(--dj-deck-a);
+      }
+
+      .set-pill {
+        padding: 2px 6px;
+        font-size: 10px;
+        border-color: rgba(0, 210, 255, 0.6);
+        background: var(--dj-deck-a-dim);
+        color: var(--dj-deck-a);
+      }
+
+      .set-reset-btn {
+        margin-left: auto;
+      }
+
       .drag-banner {
         position: sticky;
         top: 0;
@@ -615,6 +632,7 @@ export class MaDjQueueBrowser extends LitElement {
   @property({ type: String }) lang: DjLanguage = 'de';
   @property({ type: Array }) queueItems: MaDjQueueItem[] = [];
   @property({ type: String }) loadedDeckBId: string | null = null;
+  @property({ type: Number }) stagedCount = 0;
   @property({ type: Array }) searchResults: MaDjSearchTrack[] = [];
   @property({ type: Array }) playlists: MaDjPlaylist[] = [];
   @property({ type: Array }) providers: MaDjProvider[] = [];
@@ -1017,6 +1035,26 @@ export class MaDjQueueBrowser extends LitElement {
                 `,
               )}
             </div>
+            ${this.stagedCount > 0
+              ? html`
+                  <button
+                    type="button"
+                    class="queue-ctrl-btn active set-reset-btn"
+                    data-clear-set
+                    title=${t.setResetTitle}
+                    ?disabled=${this.busyQueueAction}
+                    @click=${() =>
+                      this.dispatchEvent(
+                        new CustomEvent('queue-clear-set', {
+                          bubbles: true,
+                          composed: true,
+                        }),
+                      )}
+                  >
+                    ${t.setResetChip(this.stagedCount)}
+                  </button>
+                `
+              : nothing}
           </div>
         `
       : nothing;
@@ -1099,6 +1137,11 @@ export class MaDjQueueBrowser extends LitElement {
                   <div class="row-artist" title=${item.artist}>${item.artist || t.unknownArtist}</div>
                 </div>
                 <div class="row-meta">
+                  ${item.set_position
+                    ? html`<span class="pill set-pill" data-set-badge>
+                        ${t.setBadge(item.set_position)}
+                      </span>`
+                    : nothing}
                   ${item.vote_count && item.vote_count > 0
                     ? html`<span class="pill active-green" style="padding:2px 6px;font-size:10px;">
                         👍 ${item.vote_count}
@@ -1147,18 +1190,19 @@ export class MaDjQueueBrowser extends LitElement {
                   ${t.loadDeckB}
                 </button>
                 <button
-                  class="row-btn"
-                  title=${t.playNextTitle}
+                  class="row-btn stage-btn"
+                  data-stage-next
+                  title=${t.stageNextTitle}
                   @click=${() =>
                     this.dispatchEvent(
-                      new CustomEvent('queue-play-next', {
-                        detail: { queue_item_id: item.queue_item_id },
+                      new CustomEvent('queue-stage-next', {
+                        detail: { queue_item_id: item.queue_item_id, title: item.title },
                         bubbles: true,
                         composed: true,
                       }),
                     )}
                 >
-                  ${t.playNext}
+                  ${t.stageNext}
                 </button>
                 <button
                   class="row-btn danger"
@@ -1702,6 +1746,22 @@ export class MaDjQueueBrowser extends LitElement {
                                   )}
                               >
                                 ${t.searchLoadDeckB}
+                              </button>
+                              <button
+                                type="button"
+                                class="row-btn stage-btn"
+                                data-search-stage-next
+                                title=${t.searchStageNextTitle}
+                                @click=${() =>
+                                  this.dispatchEvent(
+                                    new CustomEvent('search-stage-next', {
+                                      detail: track,
+                                      bubbles: true,
+                                      composed: true,
+                                    }),
+                                  )}
+                              >
+                                ${t.searchStageNext}
                               </button>
                               <button
                                 type="button"
