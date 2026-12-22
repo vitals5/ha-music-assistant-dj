@@ -57,6 +57,8 @@ def _fake_coordinator() -> Any:
     coord = MagicMock()
     coord.ma_url = "http://ma.local:8095"
     coord.ma_token = "tok123"
+    coord.check_preview_conflict.return_value = None
+    coord.is_live_preview_target.return_value = False
 
     async def _resolve(
         uri: str,
@@ -64,6 +66,8 @@ def _fake_coordinator() -> Any:
         item_id: str | None = None,
         start: float | None = None,
         duration: int = 30,
+        *,
+        live: bool = False,
     ) -> tuple[str, dict[str, str]]:
         return "http://ma.local:8095/preview?token=abc", {"Authorization": "Bearer tok123"}
 
@@ -229,6 +233,8 @@ async def test_preview_proxy_b64_roundtrip_with_special_uri(hass: Any) -> None:
         item_id: str | None = None,
         start: float | None = None,
         duration: int = 30,
+        *,
+        live: bool = False,
     ) -> tuple[str, dict[str, str]]:
         seen_uris.append((uri, provider, item_id))
         return "http://ma.local:8095/preview?token=xyz", {"Authorization": "Bearer tok123"}
@@ -437,6 +443,8 @@ async def test_preview_proxy_caches_windows_separately_and_exposes_window_header
         item_id: str | None = None,
         start: float | None = None,
         duration: int = 30,
+        *,
+        live: bool = False,
     ) -> tuple[str, dict[str, str]]:
         resolved_starts.append((start, duration))
         return f"http://ma.local:8095/preview?token=w_{start}_{duration}", {"Authorization": "Bearer tok123"}

@@ -14,6 +14,7 @@ export interface MaDjConfig {
   dj_intro_skip_mode: DjIntroSkipMode;
   dj_intro_skip_max_seconds: number;
   dj_outro_trim_mode: DjOutroTrimMode;
+  dj_live_transitions: boolean;
 }
 
 export interface MaDjPlayer {
@@ -46,7 +47,16 @@ export interface MaDjQueueItem {
   musical_key?: string | null;
   camelot_key?: string | null;
   energy_level?: number | null;
+  media_type?: string;
+  stream_title?: string | null;
+  is_live?: boolean;
+  single_stream_only?: boolean;
   is_seekable: boolean;
+  can_seek?: boolean;
+  can_preview?: boolean;
+  can_transition?: boolean;
+  source_warning?: string | null;
+  source_warning_code?: string | null;
   provider: string | null;
   item_id: string | null;
   available: boolean;
@@ -75,6 +85,8 @@ export interface MaDjSearchTrack {
   bpm: number | null;
   provider: string | null;
   item_id: string | null;
+  media_type?: string;
+  is_live?: boolean;
   is_seekable: boolean;
 }
 
@@ -234,6 +246,7 @@ export interface ActiveTransitionState {
   targetTitle: string;
   startedAtMs: number;
   durationSec: number;
+  isLiveTarget?: boolean;
 }
 
 export type FlowTransitionStatus =

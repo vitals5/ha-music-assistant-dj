@@ -393,6 +393,44 @@ export class MaDjDeckCue extends LitElement {
         color: var(--dj-yellow);
       }
 
+      .live-status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 59, 48, 0.55);
+        background: var(--dj-red-dim);
+        color: #ff8e88;
+        font-family: var(--dj-mono);
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .cue-listen-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .spinner-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        border: 2px solid currentColor;
+        border-top-color: transparent;
+        animation: dj-spin 0.8s linear infinite;
+      }
+
+      @keyframes dj-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
       /* Cue Point Controls */
       .cue-box {
         display: flex;
@@ -557,7 +595,9 @@ export class MaDjDeckCue extends LitElement {
       (this._previewLoading || this._previewPlaying) &&
       isSafeMediaUrl(this.previewUrl)
     ) {
-      if (this._useHtmlAudioFallback) {
+      if (this._isLiveTrack()) {
+        this._startLiveAudio(this.previewUrl);
+      } else if (this._useHtmlAudioFallback) {
         this._windowStartSec = this.previewWindowStart;
         this._startHtmlAudioFallback(this.previewUrl);
       } else if (this._decodedForUrl !== this.previewUrl) {
@@ -896,13 +936,42 @@ export class MaDjDeckCue extends LitElement {
     }
   }
 
+  private _isLiveTrack(): boolean {
+    return Boolean(this.track && (this.track.is_live || !isTrackSeekable(this.track)));
+  }
+
+  private _startLiveAudio(url: string): void {
+    const el = this._audioEl;
+    if (!el) return;
+    if (!el.src || !el.src.includes(url)) {
+      el.src = url;
+    }
+    el.volume = this._previewVolume;
+    this._previewLoading = true;
+    this._previewPlaying = false;
+    this._previewError = null;
+    void el.play().catch((err) => {
+      this._previewError = this._formatPlayError(err);
+      this._previewLoading = false;
+      this._previewPlaying = false;
+    });
+  }
+
   private _togglePreview(): void {
-    if (!this.track) return;
+    if (!this.track || this.track.can_preview === false) return;
     if (this._previewPlaying || this._previewLoading) {
       this.stopPreview();
       return;
     }
     this._previewError = null;
+    if (this._isLiveTrack()) {
+      if (isSafeMediaUrl(this.previewUrl)) {
+        this._startLiveAudio(this.previewUrl);
+      } else {
+        this._requestPreviewWindow(0, 0);
+      }
+      return;
+    }
     // Create/resume AudioContext synchronously inside the user gesture for mobile autoplay.
     this._ensureAudioContext();
     if (
@@ -959,11 +1028,18 @@ export class MaDjDeckCue extends LitElement {
     }
   }
 
+  private _onAudioPlaying(): void {
+    this._previewLoading = false;
+    this._previewPlaying = true;
+  }
+
   private _onAudioEnded(): void {
+    this._previewLoading = false;
     this._previewPlaying = false;
   }
 
   private _onAudioError(): void {
+    this._previewLoading = false;
     this._previewPlaying = false;
     this._previewError = getStrings(this.lang).deckCue.errAudioLoad;
   }
@@ -1062,7 +1138,10 @@ export class MaDjDeckCue extends LitElement {
     }
 
     const seekable = isTrackSeekable(track);
-    const duration = track.duration && track.duration > 0 ? track.duration : null;
+    const isLive = Boolean(track.is_live || !seekable);
+    const previewBlocked = track.can_preview === false;
+    const previewWarning = track.source_warning || t.singleStreamBlocked;
+    const duration = !isLive && track.duration && track.duration > 0 ? track.duration : null;
     const compat = computeBpmCompatibility(this.deckABpm, track.bpm, this.lang);
     const progressPct = duration !== null ? Math.min(100, (this._previewTime / duration) * 100) : 0;
     const cuePct =
@@ -1135,13 +1214,17 @@ export class MaDjDeckCue extends LitElement {
               ${track.artist || t.unknownArtist}
             </div>
             <div class="badges-row">
-              <span class="bpm-badge">${formatBpm(track.bpm)}</span>
-              <span
-                class="bpm-diff ${compat.tier}"
-                title=${compat.recommendedPreset ? t.recommended(compat.label) : t.bpmAnalysisPending}
-              >
-                ${compat.formattedDelta} · ${compat.label}
-              </span>
+              ${isLive
+                ? html`<span class="pill on-air">● LIVE</span>`
+                : html`
+                    <span class="bpm-badge">${formatBpm(track.bpm)}</span>
+                    <span
+                      class="bpm-diff ${compat.tier}"
+                      title=${compat.recommendedPreset ? t.recommended(compat.label) : t.bpmAnalysisPending}
+                    >
+                      ${compat.formattedDelta} · ${compat.label}
+                    </span>
+                  `}
             </div>
           </div>
         </div>
@@ -1149,11 +1232,12 @@ export class MaDjDeckCue extends LitElement {
         <div class="preview-row">
           <button
             class="cue-listen-btn ${this._previewPlaying ? 'playing' : ''}"
+            ?disabled=${previewBlocked}
             @click=${this._togglePreview}
-            title=${t.cueListenTitle}
+            title=${previewBlocked ? previewWarning : t.cueListenTitle}
           >
             ${this._previewLoading
-              ? t.loading
+              ? html`<span class="spinner-dot"></span> ${isLive ? t.connectingLiveStream : t.loading}`
               : this._previewPlaying
                 ? t.stopCue
                 : t.cueListen}
@@ -1171,131 +1255,150 @@ export class MaDjDeckCue extends LitElement {
             />
           </div>
           <span class="preview-time">
-            ${formatCuePoint(this._previewTime)} / ${formatMediaTime(duration)}
+            ${isLive
+              ? 'LIVE'
+              : `${formatCuePoint(this._previewTime)} / ${formatMediaTime(duration)}`}
           </span>
         </div>
 
-        <div class="waveform-wrap">
-          <div
-            class="waveform ${seekable ? '' : 'disabled'}"
-            title=${seekable ? t.scrubTooltip : t.liveStreamTooltip}
-            @pointerdown=${this._onPointerDown}
-            @pointermove=${this._onPointerMove}
-            @pointerup=${this._onPointerUp}
-            @pointercancel=${this._onPointerCancel}
-          >
-            ${hasWaveform
-              ? html`
-                  ${this.waveform!.map((val, idx) => {
-                    const pct = (idx / this.waveform!.length) * 100;
-                    return html`<div
-                      class="wf-bar ${pct <= progressPct ? 'played' : ''}"
-                      style="height: ${Math.max(12, Math.round(val * 100))}%"
-                    ></div>`;
-                  })}
-                  ${winWidthPct > 0
-                    ? html`<div
-                        class="wf-window-highlight"
-                        style="left: ${winStartPct.toFixed(2)}%; width: ${winWidthPct.toFixed(2)}%"
-                      ></div>`
-                    : nothing}
-                `
-              : hasLocalWaveform && this._localWaveform && this._audioDuration !== null
-                ? html`
-                    <div class="wf-flat-rail">
-                      <div class="wf-rail-ticks"></div>
-                      <div class="wf-rail-track">
-                        <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
-                      </div>
-                      <div
-                        class="wf-window-bars"
-                        style="left: ${winStartPct.toFixed(2)}%; width: ${winWidthPct.toFixed(2)}%"
-                      >
-                        ${this._localWaveform.map((val, idx) => {
-                          const barPct =
-                            winStartPct + (idx / this._localWaveform!.length) * winWidthPct;
+        ${previewBlocked
+          ? html`<div class="preview-info" role="alert">⚠ ${previewWarning}</div>`
+          : nothing}
+
+        ${isLive
+          ? html`
+              <div class="live-status-bar">● ${t.liveStreamNoCue}</div>
+              ${this._previewError
+                ? html`<div class="preview-error">${this._previewError}</div>`
+                : nothing}
+            `
+          : html`
+              <div class="waveform-wrap">
+                <div
+                  class="waveform ${seekable ? '' : 'disabled'}"
+                  title=${seekable ? t.scrubTooltip : t.liveStreamTooltip}
+                  @pointerdown=${this._onPointerDown}
+                  @pointermove=${this._onPointerMove}
+                  @pointerup=${this._onPointerUp}
+                  @pointercancel=${this._onPointerCancel}
+                >
+                  ${hasWaveform
+                    ? html`
+                        ${this.waveform!.map((val, idx) => {
+                          const pct = (idx / this.waveform!.length) * 100;
                           return html`<div
-                            class="wf-bar ${barPct <= progressPct ? 'played' : ''}"
+                            class="wf-bar ${pct <= progressPct ? 'played' : ''}"
                             style="height: ${Math.max(12, Math.round(val * 100))}%"
                           ></div>`;
                         })}
-                      </div>
-                      <span class="wf-rail-label">
-                        ${t.windowLabel(
-                          formatMediaTime(this._windowStartSec),
-                          formatMediaTime(this._windowStartSec + this._audioDuration),
-                        )}
-                      </span>
-                    </div>
-                  `
-                : html`
-                    <div class="wf-flat-rail">
-                      <div class="wf-rail-ticks"></div>
-                      <div class="wf-rail-track">
-                        <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
-                      </div>
-                      <span class="wf-rail-label">${t.emptyRailHint}</span>
-                    </div>
-                  `}
-            ${cuePct !== null
-              ? html`<div class="wf-cue-pin" style="left: ${cuePct.toFixed(2)}%"></div>`
-              : nothing}
-            <div class="wf-cursor" style="left: ${progressPct.toFixed(2)}%"></div>
-          </div>
-          ${this._previewError ? html`<div class="preview-error">${this._previewError}</div>` : nothing}
-        </div>
+                        ${winWidthPct > 0
+                          ? html`<div
+                              class="wf-window-highlight"
+                              style="left: ${winStartPct.toFixed(2)}%; width: ${winWidthPct.toFixed(2)}%"
+                            ></div>`
+                          : nothing}
+                      `
+                    : hasLocalWaveform && this._localWaveform && this._audioDuration !== null
+                      ? html`
+                          <div class="wf-flat-rail">
+                            <div class="wf-rail-ticks"></div>
+                            <div class="wf-rail-track">
+                              <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
+                            </div>
+                            <div
+                              class="wf-window-bars"
+                              style="left: ${winStartPct.toFixed(2)}%; width: ${winWidthPct.toFixed(2)}%"
+                            >
+                              ${this._localWaveform.map((val, idx) => {
+                                const barPct =
+                                  winStartPct + (idx / this._localWaveform!.length) * winWidthPct;
+                                return html`<div
+                                  class="wf-bar ${barPct <= progressPct ? 'played' : ''}"
+                                  style="height: ${Math.max(12, Math.round(val * 100))}%"
+                                ></div>`;
+                              })}
+                            </div>
+                            <span class="wf-rail-label">
+                              ${t.windowLabel(
+                                formatMediaTime(this._windowStartSec),
+                                formatMediaTime(this._windowStartSec + this._audioDuration),
+                              )}
+                            </span>
+                          </div>
+                        `
+                      : html`
+                          <div class="wf-flat-rail">
+                            <div class="wf-rail-ticks"></div>
+                            <div class="wf-rail-track">
+                              <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
+                            </div>
+                            <span class="wf-rail-label">${t.emptyRailHint}</span>
+                          </div>
+                        `}
+                  ${cuePct !== null
+                    ? html`<div class="wf-cue-pin" style="left: ${cuePct.toFixed(2)}%"></div>`
+                    : nothing}
+                  <div class="wf-cursor" style="left: ${progressPct.toFixed(2)}%"></div>
+                </div>
+                ${this._previewError
+                  ? html`<div class="preview-error">${this._previewError}</div>`
+                  : nothing}
+              </div>
 
-        <div class="cue-box">
-          <div class="cue-header">
-            <span>${t.cueSectionTitle}</span>
-            <span class="cue-readout ${this.cuePosition === null ? 'none' : ''}">
-              ${this.cuePosition !== null ? formatCuePoint(this.cuePosition) : autoIntroSkipLabel}
-            </span>
-          </div>
+              <div class="cue-box">
+                <div class="cue-header">
+                  <span>${t.cueSectionTitle}</span>
+                  <span class="cue-readout ${this.cuePosition === null ? 'none' : ''}">
+                    ${this.cuePosition !== null
+                      ? formatCuePoint(this.cuePosition)
+                      : autoIntroSkipLabel}
+                  </span>
+                </div>
 
-          <div class="cue-main-actions">
-            <button
-              class="btn-cue primary"
-              ?disabled=${!seekable}
-              title=${seekable ? t.setCueTooltip : t.liveStreamTooltip}
-              @click=${this._onSetCue}
-            >
-              SET CUE
-            </button>
-            <button
-              class="btn-cue"
-              ?disabled=${!seekable || this.cuePosition === null}
-              title=${seekable ? t.jumpCueTooltip : t.liveStreamTooltip}
-              @click=${this._onJumpCue}
-            >
-              JUMP CUE
-            </button>
-            <button
-              class="btn-cue danger"
-              ?disabled=${!seekable || this.cuePosition === null}
-              title=${seekable ? t.clearCueTooltip : t.liveStreamTooltip}
-              @click=${this._onClearCue}
-            >
-              CLEAR CUE
-            </button>
-          </div>
+                <div class="cue-main-actions">
+                  <button
+                    class="btn-cue primary"
+                    ?disabled=${!seekable}
+                    title=${seekable ? t.setCueTooltip : t.liveStreamTooltip}
+                    @click=${this._onSetCue}
+                  >
+                    SET CUE
+                  </button>
+                  <button
+                    class="btn-cue"
+                    ?disabled=${!seekable || this.cuePosition === null}
+                    title=${seekable ? t.jumpCueTooltip : t.liveStreamTooltip}
+                    @click=${this._onJumpCue}
+                  >
+                    JUMP CUE
+                  </button>
+                  <button
+                    class="btn-cue danger"
+                    ?disabled=${!seekable || this.cuePosition === null}
+                    title=${seekable ? t.clearCueTooltip : t.liveStreamTooltip}
+                    @click=${this._onClearCue}
+                  >
+                    CLEAR CUE
+                  </button>
+                </div>
 
-          <div class="cue-actions">
-            ${[-1, -0.2, 0.2, 1].map((delta) => {
-              const signed = delta > 0 ? `+${delta}` : String(delta);
-              return html`
-                <button
-                  class="btn-cue"
-                  ?disabled=${!seekable}
-                  title=${seekable ? t.nudgeCueTooltip(signed) : t.liveStreamTooltip}
-                  @click=${() => this._onNudgeCue(delta)}
-                >
-                  ${signed}s
-                </button>
-              `;
-            })}
-          </div>
-        </div>
+                <div class="cue-actions">
+                  ${[-1, -0.2, 0.2, 1].map((delta) => {
+                    const signed = delta > 0 ? `+${delta}` : String(delta);
+                    return html`
+                      <button
+                        class="btn-cue"
+                        ?disabled=${!seekable}
+                        title=${seekable ? t.nudgeCueTooltip(signed) : t.liveStreamTooltip}
+                        @click=${() => this._onNudgeCue(delta)}
+                      >
+                        ${signed}s
+                      </button>
+                    `;
+                  })}
+                </div>
+              </div>
+            `}
 
         <audio
           preload="none"
@@ -1303,6 +1406,7 @@ export class MaDjDeckCue extends LitElement {
           @loadedmetadata=${this._onAudioMetadata}
           @durationchange=${this._onAudioMetadata}
           @timeupdate=${this._onAudioTimeUpdate}
+          @playing=${this._onAudioPlaying}
           @ended=${this._onAudioEnded}
           @error=${this._onAudioError}
         ></audio>

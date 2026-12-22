@@ -25,6 +25,7 @@ from .const import (
     CONF_DJ_BPM_SYNC,
     CONF_DJ_INTRO_SKIP_MAX_SECONDS,
     CONF_DJ_INTRO_SKIP_MODE,
+    CONF_DJ_LIVE_TRANSITIONS,
     CONF_DJ_MODE_ENABLED,
     CONF_DJ_OUTRO_TRIM_MODE,
     CONF_DJ_TRANSITION_PRESET,
@@ -38,6 +39,7 @@ from .const import (
     DOMAIN,
     IMAGE_PROXY_URL,
     INTRO_SKIP_OFFSET_THRESHOLD,
+    LIVE_PREVIEW_MAX_SECONDS,
     MA_CORE_DOMAIN_PLAYER_QUEUES,
     MAX_CROSSFADE_DURATION,
     MAX_INTRO_SKIP_MAX_SECONDS,
@@ -62,6 +64,7 @@ _BOOL_CONFIG_KEYS: frozenset[str] = frozenset(
         CONF_CROSSFADE_ON_SKIP,
         CONF_DJ_ADAPTIVE_TRANSITIONS,
         CONF_DJ_BPM_SYNC,
+        CONF_DJ_LIVE_TRANSITIONS,
     }
 )
 
@@ -293,27 +296,83 @@ def _extract_provider_item_id(item: Any) -> tuple[str | None, str | None]:
     return parse_track_uri(str(uri) if uri else None)
 
 
-def _is_item_seekable(item: Any) -> bool:
-    """Return False for live radio, live audio sources, realtime streams, or unknown duration."""
+def _extract_media_type(item: Any) -> str:
+    """Resolve the lowercase media type string for a QueueItem or MediaItem."""
     if item is None:
-        return False
+        return "track"
     media_item = _get_field(item, "media_item")
     streamdetails = _get_field(item, "streamdetails")
-    media_type = _enum_str(
+    raw = _enum_str(
         _get_field(media_item, "media_type")
         or _get_field(streamdetails, "media_type")
         or _get_field(item, "media_type")
     ).lower()
-    if media_type in NON_SEEKABLE_MEDIA_TYPES:
+    if raw:
+        return raw
+    uri = str(_get_field(media_item, "uri") or _get_field(item, "uri") or "").lower()
+    if "://radio/" in uri:
+        return "radio"
+    if "://audio_source/" in uri:
+        return "audio_source"
+    return "track"
+
+
+def _extract_stream_title(item: Any) -> str | None:
+    """Extract an optional live ICY/HLS stream title from streamdetails."""
+    streamdetails = _get_field(item, "streamdetails")
+    raw = _get_field(streamdetails, "stream_title")
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if cleaned:
+            return cleaned
+    return None
+
+
+def _is_item_live(item: Any) -> bool:
+    """Return True for internet radio, realtime streams, and unknown-length sources."""
+    if item is None:
         return False
+    if _extract_media_type(item) in NON_SEEKABLE_MEDIA_TYPES:
+        return True
+    streamdetails = _get_field(item, "streamdetails")
     if bool(_get_field(streamdetails, "is_realtime", False)):
-        return False
+        return True
+    media_item = _get_field(item, "media_item")
     duration = _float_or_none(
         _get_field(item, "duration")
         or _get_field(media_item, "duration")
         or _get_field(streamdetails, "duration")
     )
-    return duration is not None and duration > 0
+    return duration is None or duration <= 0
+
+
+def _is_item_single_stream(item: Any, single_stream_providers: set[str]) -> bool:
+    """Return True if the item belongs to a single-concurrent-stream provider."""
+    if item is None:
+        return False
+    streamdetails = _get_field(item, "streamdetails")
+    media_item = _get_field(item, "media_item")
+    if bool(_get_field(streamdetails, "single_stream_only", False)):
+        return True
+    if bool(_get_field(media_item, "single_stream_only", False)):
+        return True
+    if bool(_get_field(item, "single_stream_only", False)):
+        return True
+    sd_data = _get_field(streamdetails, "data")
+    if isinstance(sd_data, dict) and sd_data.get("single_stream_only") is True:
+        return True
+    if not single_stream_providers:
+        return False
+    provider, _ = _extract_provider_item_id(item)
+    return bool(provider and provider in single_stream_providers)
+
+
+def _is_item_seekable(item: Any) -> bool:
+    """Return False for live radio, live audio sources, realtime streams, or unknown duration."""
+    if item is None or _is_item_live(item):
+        return False
+    streamdetails = _get_field(item, "streamdetails")
+    return _get_field(streamdetails, "allow_seek", True) is not False
 
 
 def _build_proxy_image_url(item: Any, ma_url: str, size: int = 256) -> str | None:
@@ -409,6 +468,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._waveform_cache: dict[str, list[float] | None] = {}
         self._item_ref_cache: dict[str, tuple[str, str]] = {}
         self._concrete_refs_cache: dict[str, list[tuple[str, str]]] = {}
+        self._single_stream_providers: set[str] = set()
+        self._live_uris: set[str] = set()
 
         # HA WebSocket subscribers
         self._ws_listeners: list[Callable[[dict[str, Any]], None]] = []
@@ -625,6 +686,19 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._dj_config = extract_config_values(core_cfg)
         except Exception as err:
             _LOGGER.debug("Could not fetch player_queues core config: %s", err)
+
+        try:
+            providers = await self._client.send_command("providers/all") or []
+            single_set: set[str] = set()
+            for prov in providers:
+                max_streams = _get_field(prov, "max_concurrent_streams")
+                if max_streams == 1:
+                    instance_id = _get_field(prov, "instance_id")
+                    if instance_id:
+                        single_set.add(str(instance_id))
+            self._single_stream_providers = single_set
+        except Exception as err:
+            _LOGGER.debug("Could not inspect provider stream limits: %s", err)
 
         self._ensure_selected_queue()
         if self._selected_queue_id:
@@ -902,6 +976,12 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         camelot_key = _get_field(inline_meta, "camelot_key") or cached_meta.get("camelot_key")
         energy_level = _get_field(inline_meta, "energy_level") or cached_meta.get("energy_level")
         image_url = _build_proxy_image_url(item, self.ma_url) or cached_meta.get("image_url")
+        media_type = _extract_media_type(item)
+        stream_title = _extract_stream_title(item)
+        is_live = _is_item_live(item)
+        single_stream_only = _is_item_single_stream(item, self._single_stream_providers)
+        if uri and is_live:
+            self._live_uris.add(uri)
 
         return {
             "queue_item_id": str(_get_field(item, "queue_item_id", "")),
@@ -917,11 +997,53 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "musical_key": musical_key,
             "camelot_key": camelot_key,
             "energy_level": energy_level,
+            "media_type": media_type,
+            "stream_title": stream_title,
+            "is_live": is_live,
+            "single_stream_only": single_stream_only,
             "is_seekable": _is_item_seekable(item),
+            "can_seek": not is_live and not single_stream_only and _is_item_seekable(item),
+            "can_preview": True,
+            "can_transition": True,
+            "source_warning": None,
+            "source_warning_code": None,
             "provider": provider,
             "item_id": item_id,
             "available": bool(_get_field(item, "available", True)),
         }
+
+    def _apply_capabilities(
+        self,
+        item: dict[str, Any],
+        *,
+        deck_a: dict[str, Any] | None,
+        dj_enabled: bool,
+        live_transitions: bool,
+        crossfade_enabled: bool,
+        is_deck_a: bool = False,
+    ) -> None:
+        """Annotate serialized deck/queue items with live/single-stream capability flags."""
+        is_live = bool(item.get("is_live", False))
+        single_stream = bool(item.get("single_stream_only", False))
+        item["can_seek"] = bool(item.get("is_seekable", False)) and not is_live and not single_stream
+        item["source_warning"] = None
+        item["source_warning_code"] = None
+        deck_a_single_prov = (
+            deck_a.get("provider")
+            if deck_a is not None and deck_a.get("single_stream_only")
+            else None
+        )
+        if not is_deck_a and deck_a_single_prov and single_stream and item.get("provider") == deck_a_single_prov:
+            item["can_preview"] = False
+            item["source_warning_code"] = "single_stream_conflict"
+            item["source_warning"] = "Preview gesperrt: Quelle erlaubt nur einen aktiven Stream"
+        else:
+            item["can_preview"] = True
+        involves_live = is_live or bool(deck_a and deck_a.get("is_live"))
+        if involves_live:
+            item["can_transition"] = dj_enabled and live_transitions and crossfade_enabled
+        else:
+            item["can_transition"] = True
 
     def build_state_snapshot(self) -> dict[str, Any]:
         """Build a JSON-serializable state snapshot for HA entities and the DJ Desk UI."""
@@ -942,6 +1064,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             flow_mode = bool(_get_field(queue, "flow_mode", False))
             crossfade_enabled = bool(_get_field(queue, "crossfade_enabled", False))
             dj_enabled = bool(config.get(CONF_DJ_MODE_ENABLED, False))
+            live_transitions = bool(config.get(CONF_DJ_LIVE_TRANSITIONS, False))
 
             raw_items = self._queue_items.get(self._selected_queue_id or "", [])
             current_item = _get_field(queue, "current_item")
@@ -986,9 +1109,26 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     }
                 )
 
+            if deck_a is not None:
+                self._apply_capabilities(
+                    deck_a,
+                    deck_a=deck_a,
+                    dj_enabled=dj_enabled,
+                    live_transitions=live_transitions,
+                    crossfade_enabled=crossfade_enabled,
+                    is_deck_a=True,
+                )
+
             start_idx = current_index + 1 if isinstance(current_index, int) else 0
             for idx in range(max(0, start_idx), len(raw_items)):
                 serialized = self._serialize_track_item(raw_items[idx], index=idx)
+                self._apply_capabilities(
+                    serialized,
+                    deck_a=deck_a,
+                    dj_enabled=dj_enabled,
+                    live_transitions=live_transitions,
+                    crossfade_enabled=crossfade_enabled,
+                )
                 qid = serialized["queue_item_id"]
                 serialized["vote_count"] = self.guest_manager.get_vote_count(qid)
                 serialized["pinned"] = self.guest_manager.is_pinned(qid)
@@ -1002,6 +1142,13 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     deck_b_default = self._serialize_track_item(
                         next_item,
                         index=(current_index + 1) if isinstance(current_index, int) else None,
+                    )
+                    self._apply_capabilities(
+                        deck_b_default,
+                        deck_a=deck_a,
+                        dj_enabled=dj_enabled,
+                        live_transitions=live_transitions,
+                        crossfade_enabled=crossfade_enabled,
                     )
 
         last_locked_index = _get_field(queue, "last_locked_index") if queue is not None else None
@@ -1132,7 +1279,16 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return {"status": "not_ready", "ok": False}
 
         client = self._require_client()
-        int_seek = max(0, round(float(seek_position))) if seek_position is not None else 0
+        target_is_live = False
+        for candidate in self._queue_items.get(queue_id, []):
+            if str(_get_field(candidate, "queue_item_id")) == str(queue_item_id):
+                target_is_live = _is_item_live(candidate)
+                break
+        int_seek = (
+            0
+            if target_is_live
+            else (max(0, round(float(seek_position))) if seek_position is not None else 0)
+        )
         raw_result = await client.send_command(
             "player_queues/flow_transition",
             queue_id=queue_id,
@@ -1268,11 +1424,17 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raw = await client.send_command(
                 "music/search",
                 search_query=query,
-                media_types=["track"],
+                media_types=["track", "radio"],
                 limit=limit,
             )
             tracks = _get_field(raw, "tracks", []) or []
-            return {"tracks": [self._serialize_search_track(t) for t in tracks]}
+            radios = _get_field(raw, "radio", None)
+            if radios is None:
+                radios = _get_field(raw, "radios", []) or []
+            combined = [self._serialize_search_track(t) for t in tracks] + [
+                self._serialize_search_track(r) for r in (radios or [])
+            ]
+            return {"tracks": combined}
 
         if action == "playlists":
             limit = int(kwargs.get("limit", 50))
@@ -1327,6 +1489,10 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         meta = _get_field(track, "audio_metadata")
         cached = self._audio_meta_cache.get(uri, {})
         bpm = _float_or_none(_get_field(meta, "bpm")) or _float_or_none(cached.get("bpm"))
+        media_type = _extract_media_type(track)
+        is_live = _is_item_live(track)
+        if uri and is_live:
+            self._live_uris.add(uri)
         return {
             "uri": uri,
             "title": title,
@@ -1337,6 +1503,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "bpm": bpm,
             "provider": provider,
             "item_id": item_id,
+            "media_type": media_type,
+            "is_live": is_live,
             "is_seekable": _is_item_seekable(track),
         }
 
@@ -1459,6 +1627,45 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return refs
 
+    def check_preview_conflict(self, uri: str, provider: str | None = None) -> str | None:
+        """Return an error message if previewing `uri` would collide with a 1-stream Deck A."""
+        queue = self._queues.get(self._selected_queue_id) if self._selected_queue_id else None
+        if queue is None:
+            return None
+        current_item = _get_field(queue, "current_item")
+        if current_item is None:
+            current_index = _get_field(queue, "current_index")
+            raw_items = self._queue_items.get(self._selected_queue_id or "", [])
+            if isinstance(current_index, int) and 0 <= current_index < len(raw_items):
+                current_item = raw_items[current_index]
+        if current_item is None or not _is_item_single_stream(
+            current_item, self._single_stream_providers
+        ):
+            return None
+        deck_a_prov, _ = _extract_provider_item_id(current_item)
+        if not deck_a_prov:
+            return None
+        target_prov = provider
+        if not target_prov or target_prov.lower() == "library":
+            cached = self._concrete_refs_cache.get(uri)
+            if cached:
+                target_prov = cached[0][0]
+            else:
+                parsed_prov, _ = parse_track_uri(uri)
+                target_prov = parsed_prov
+        if target_prov and target_prov == deck_a_prov:
+            return "Preview gesperrt: Quelle erlaubt nur einen aktiven Stream"
+        return None
+
+    def is_live_preview_target(self, uri: str, media_type: str | None = None) -> bool:
+        """Return True if the preview target is internet radio or another live source."""
+        if media_type and media_type.lower() in NON_SEEKABLE_MEDIA_TYPES:
+            return True
+        if uri in self._live_uris:
+            return True
+        lowered = uri.lower()
+        return "://radio/" in lowered or "://audio_source/" in lowered
+
     async def async_resolve_preview_url(
         self,
         uri: str,
@@ -1466,15 +1673,17 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         item_id: str | None = None,
         start: float | None = None,
         duration: int = DEFAULT_PREVIEW_DURATION,
+        *,
+        live: bool = False,
     ) -> tuple[str, dict[str, str]]:
-        """Resolve a seekable cue preview URL via MA's `music/tracks/cue_preview` API.
-
-        Tries concrete non-'library' provider mappings in priority order. Falls back to
-        `music/tracks/preview` ONLY when `start == 0` (older MA servers); when `start > 0`,
-        never silently falls back to `0:00`.
-        """
-        start_int = max(0, math.floor(float(start))) if start is not None else 0
-        dur_int = max(MIN_PREVIEW_DURATION, min(MAX_PREVIEW_DURATION, round(float(duration))))
+        """Resolve a preview URL via `music/radios/live_preview` (live) or `cue_preview` (track)."""
+        is_live = live or self.is_live_preview_target(uri)
+        start_int = 0 if is_live else (max(0, math.floor(float(start))) if start is not None else 0)
+        dur_int = (
+            max(10, min(LIVE_PREVIEW_MAX_SECONDS, round(float(duration))))
+            if is_live
+            else max(MIN_PREVIEW_DURATION, min(MAX_PREVIEW_DURATION, round(float(duration))))
+        )
         client = self._require_client()
         mappings = await self._resolve_concrete_provider_mappings(uri, provider, item_id)
         if not mappings:
@@ -1482,36 +1691,60 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         raw_preview: str | None = None
         last_err: Exception | None = None
-        for prov, iid in mappings:
-            try:
-                candidate = await client.send_command(
-                    "music/tracks/cue_preview",
-                    provider_instance_id_or_domain=prov,
-                    item_id=iid,
-                    start=start_int,
-                    duration=dur_int,
-                )
-                if isinstance(candidate, dict) and isinstance(candidate.get("url"), str) and candidate["url"]:
-                    raw_preview = candidate["url"]
-                    break
-            except Exception as err:
-                last_err = err
-                _LOGGER.debug("Cue preview lookup failed on %s/%s: %s", prov, iid, err)
-
-        if not raw_preview and start_int == 0:
+        if is_live:
             for prov, iid in mappings:
                 try:
                     candidate = await client.send_command(
-                        "music/tracks/preview",
+                        "music/radios/live_preview",
                         provider_instance_id_or_domain=prov,
                         item_id=iid,
+                        duration=dur_int,
                     )
-                    if candidate and isinstance(candidate, str):
-                        raw_preview = candidate
+                    if (
+                        isinstance(candidate, dict)
+                        and isinstance(candidate.get("url"), str)
+                        and candidate["url"]
+                    ):
+                        raw_preview = candidate["url"]
                         break
                 except Exception as err:
                     last_err = err
-                    _LOGGER.debug("Preview lookup failed on %s/%s: %s", prov, iid, err)
+                    _LOGGER.debug("Live radio preview lookup failed on %s/%s: %s", prov, iid, err)
+        else:
+            for prov, iid in mappings:
+                try:
+                    candidate = await client.send_command(
+                        "music/tracks/cue_preview",
+                        provider_instance_id_or_domain=prov,
+                        item_id=iid,
+                        start=start_int,
+                        duration=dur_int,
+                    )
+                    if (
+                        isinstance(candidate, dict)
+                        and isinstance(candidate.get("url"), str)
+                        and candidate["url"]
+                    ):
+                        raw_preview = candidate["url"]
+                        break
+                except Exception as err:
+                    last_err = err
+                    _LOGGER.debug("Cue preview lookup failed on %s/%s: %s", prov, iid, err)
+
+            if not raw_preview and start_int == 0:
+                for prov, iid in mappings:
+                    try:
+                        candidate = await client.send_command(
+                            "music/tracks/preview",
+                            provider_instance_id_or_domain=prov,
+                            item_id=iid,
+                        )
+                        if candidate and isinstance(candidate, str):
+                            raw_preview = candidate
+                            break
+                    except Exception as err:
+                        last_err = err
+                        _LOGGER.debug("Preview lookup failed on %s/%s: %s", prov, iid, err)
 
         if not raw_preview:
             if last_err is not None:

@@ -10,6 +10,7 @@ import type {
   MaDjConfig,
   MaDjDeckA,
   MaDjPlayer,
+  MaDjQueueItem,
   TransitionFeedback,
 } from '../types';
 import {
@@ -473,6 +474,7 @@ export class MaDjMixerCenter extends LitElement {
   @property({ type: Object }) activeTransition: ActiveTransitionState | null = null;
   @property({ type: Number }) nowMs = Date.now();
   @property({ type: Object }) deckA: MaDjDeckA | null = null;
+  @property({ type: Object }) deckB: MaDjQueueItem | null = null;
   @property({ type: Boolean }) deckBAlreadyBuffered = false;
   @property({ type: Boolean }) transitionPending = false;
   @property({ type: Boolean }) transitionAcceptedLock = false;
@@ -604,8 +606,10 @@ export class MaDjMixerCenter extends LitElement {
       deckARemaining !== null &&
       deckARemaining > 0 &&
       deckARemaining <= cfg.crossfade_duration;
+    const involvesLive = Boolean(this.deckA?.is_live || this.deckB?.is_live);
     const showSkipCfWarn = cfg.dj_mode_enabled && !cfg.crossfade_on_skip;
     const showQueueCfWarn = Boolean(this.player && !this.player.crossfade_enabled);
+    const showLiveOffWarn = involvesLive && cfg.dj_mode_enabled && !cfg.dj_live_transitions;
     const showBufferedHint = this.deckBAlreadyBuffered && this.cuePosition === null;
     const btnLocked = this.transitionPending || this.transitionAcceptedLock;
 
@@ -627,9 +631,11 @@ export class MaDjMixerCenter extends LitElement {
                 ? t.waitingForServer
                 : this.transitionAcceptedLock
                   ? t.doubleTapGuard
-                  : this.cuePosition !== null
-                    ? t.startAt(formatCuePoint(this.cuePosition))
-                    : t.autoIntroSkip}
+                  : involvesLive
+                    ? t.liveTransitionSub
+                    : this.cuePosition !== null
+                      ? t.startAt(formatCuePoint(this.cuePosition))
+                      : t.autoIntroSkip}
             </span>
           </button>
 
@@ -652,7 +658,7 @@ export class MaDjMixerCenter extends LitElement {
             ? html`
                 <div class="transition-status active" role="status">
                   <div class="ts-top">
-                    <span>${t.bannerStarted}</span>
+                    <span>${this.activeTransition.isLiveTarget ? t.bannerLiveBuffering : t.bannerStarted}</span>
                     <span class="ts-countdown">~${Math.ceil(manualCd.remainingSec)}s</span>
                   </div>
                   <div class="ts-target" title=${this.activeTransition.targetTitle}>
@@ -692,9 +698,19 @@ export class MaDjMixerCenter extends LitElement {
                   `
                 : ''}
 
-          ${showSkipCfWarn || showQueueCfWarn || showBufferedHint
+          ${showSkipCfWarn || showQueueCfWarn || showLiveOffWarn || showBufferedHint
             ? html`
                 <div class="diag-list">
+                  ${showLiveOffWarn
+                    ? html`
+                        <button
+                          class="diag-chip"
+                          @click=${() => this._emitConfig({ dj_live_transitions: true })}
+                        >
+                          ${t.warnLiveTransitionsOff}
+                        </button>
+                      `
+                    : ''}
                   ${showSkipCfWarn
                     ? html`
                         <button

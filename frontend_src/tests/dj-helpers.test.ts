@@ -307,6 +307,7 @@ describe('playback timing, seekability, and Deck B state helpers', () => {
         dj_intro_skip_mode: 'off',
         dj_intro_skip_max_seconds: 20,
         dj_outro_trim_mode: 'off',
+        dj_live_transitions: false,
       },
       deck_a: null,
       deck_b_default: t1,

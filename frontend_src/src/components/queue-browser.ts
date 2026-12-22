@@ -581,8 +581,12 @@ export class MaDjQueueBrowser extends LitElement {
                         👍 ${item.vote_count}
                       </span>`
                     : nothing}
-                  ${item.bpm ? html`<span class="row-bpm">${formatBpm(item.bpm)}</span>` : nothing}
-                  <span>${formatMediaTime(item.duration)}</span>
+                  ${item.is_live || item.media_type === 'radio'
+                    ? html`<span class="pill on-air" style="padding:2px 6px;font-size:10px;">LIVE</span>`
+                    : html`
+                        ${item.bpm ? html`<span class="row-bpm">${formatBpm(item.bpm)}</span>` : nothing}
+                        <span>${formatMediaTime(item.duration)}</span>
+                      `}
                 </div>
               </div>
               <div class="row-actions">
@@ -709,8 +713,12 @@ export class MaDjQueueBrowser extends LitElement {
                         <div class="row-artist" title=${track.artist}>${track.artist || t.unknownArtist}</div>
                       </div>
                       <div class="row-meta">
-                        ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
-                        <span>${formatMediaTime(track.duration)}</span>
+                        ${track.is_live || track.media_type === 'radio'
+                          ? html`<span class="pill on-air" style="padding:2px 6px;font-size:10px;">LIVE</span>`
+                          : html`
+                              ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
+                              <span>${formatMediaTime(track.duration)}</span>
+                            `}
                       </div>
                     </div>
                     <div class="row-actions">

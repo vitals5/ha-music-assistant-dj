@@ -22,6 +22,7 @@ from .const import (
     DEFAULT_PREVIEW_DURATION,
     DOMAIN,
     IMAGE_PROXY_URL,
+    LIVE_PREVIEW_MAX_SECONDS,
     MAX_PREVIEW_DURATION,
     MIN_PREVIEW_DURATION,
     PREVIEW_CHUNK_SIZE,
@@ -30,8 +31,19 @@ from .const import (
 from .pwa import apply_cors_headers, resolve_allowed_cors_origin, wrap_view_handler
 
 _PREVIEW_EXPOSE_HEADERS = (
-    "X-Preview-Start, X-Preview-Duration, Content-Length, Content-Range, Accept-Ranges"
+    "X-Preview-Start, X-Preview-Duration, X-Preview-Live, Content-Length, Content-Range, Accept-Ranges"
 )
+
+
+def _parse_bool_flag(raw: Any) -> bool:
+    """Parse optional query/JSON boolean flags cleanly."""
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return raw != 0
+    if isinstance(raw, str):
+        return raw.strip().lower() in ("1", "true", "yes")
+    return False
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -272,6 +284,9 @@ class MaDjPreviewProxyView(HomeAssistantView):
             item_id = str(decoded["item_id"]).strip() if decoded.get("item_id") else None
             start_raw = decoded.get("start")
             duration_raw = decoded.get("duration")
+            live_param = _parse_bool_flag(decoded.get("live")) or _parse_bool_flag(
+                request.query.get("live")
+            )
             entry_id = request.query.get("entry_id") or (
                 str(decoded["entry_id"]).strip() if decoded.get("entry_id") else None
             )
@@ -281,6 +296,7 @@ class MaDjPreviewProxyView(HomeAssistantView):
             item_id = request.query.get("item_id") or None
             start_raw = request.query.get("start")
             duration_raw = request.query.get("duration")
+            live_param = _parse_bool_flag(request.query.get("live"))
             entry_id = request.query.get("entry_id")
 
         if not uri:
@@ -314,12 +330,25 @@ class MaDjPreviewProxyView(HomeAssistantView):
         if coordinator is None:
             raise web.HTTPServiceUnavailable(text="MA DJ Desk integration is not ready")
 
-        cache_key: _PreviewCacheKey = (uri, provider, item_id, start_int, duration_int)
-        cached = self._get_cached_clip(cache_key)
-        if cached is not None:
-            return self._serve_from_cache(
-                request, cached[0], cached[1], cached[2], cached[3], cors_origin=cors_origin
+        # Reject single-stream conflicts BEFORE touching cache or upstream streams.
+        conflict_msg = coordinator.check_preview_conflict(uri, provider)
+        if conflict_msg:
+            conflict_headers: dict[str, str] = {}
+            apply_cors_headers(
+                conflict_headers,
+                cors_origin,
+                expose_headers=_PREVIEW_EXPOSE_HEADERS,
             )
+            return web.Response(status=409, text=conflict_msg, headers=conflict_headers)
+
+        is_live = live_param or coordinator.is_live_preview_target(uri)
+        cache_key: _PreviewCacheKey = (uri, provider, item_id, start_int, duration_int)
+        if not is_live:
+            cached = self._get_cached_clip(cache_key)
+            if cached is not None:
+                return self._serve_from_cache(
+                    request, cached[0], cached[1], cached[2], cached[3], cors_origin=cors_origin
+                )
 
         # Close any prior in-flight upstream preview so 1-slot providers are freed immediately.
         await self.async_close_active_previews()
@@ -329,8 +358,9 @@ class MaDjPreviewProxyView(HomeAssistantView):
                 uri=uri,
                 provider=provider,
                 item_id=item_id,
-                start=start_int,
-                duration=duration_int,
+                start=0 if is_live else start_int,
+                duration=LIVE_PREVIEW_MAX_SECONDS if is_live else duration_int,
+                live=is_live,
             )
         except LookupError as err:
             raise web.HTTPNotFound(text=str(err)) from err
@@ -338,8 +368,8 @@ class MaDjPreviewProxyView(HomeAssistantView):
             _LOGGER.warning("Failed to resolve preview URL for %s: %s", uri, err)
             raise web.HTTPBadGateway(text=f"Failed to resolve preview stream: {err}") from err
 
-        # Forward Range header so browser <audio> can scrub immediately
-        range_header = request.headers.get("Range")
+        # Forward Range header only for finite seekable clips (never for live streams)
+        range_header = None if is_live else request.headers.get("Range")
         req_headers = dict(upstream_headers)
         if range_header:
             req_headers["Range"] = range_header
@@ -365,6 +395,33 @@ class MaDjPreviewProxyView(HomeAssistantView):
                 raise web.HTTPBadGateway(text=f"Upstream preview returned HTTP {status}")
 
             content_type = upstream_resp.headers.get("Content-Type", "audio/aac")
+            upstream_live = upstream_resp.headers.get("X-Preview-Live") == "1"
+            effective_live = is_live or upstream_live
+
+            if effective_live:
+                live_headers: dict[str, str] = {
+                    "Content-Type": content_type,
+                    "X-Preview-Live": "1",
+                    "Cache-Control": "no-store",
+                }
+                apply_cors_headers(
+                    live_headers,
+                    cors_origin,
+                    expose_headers=_PREVIEW_EXPOSE_HEADERS,
+                )
+                resp = web.StreamResponse(status=200, headers=live_headers)
+                await resp.prepare(request)
+                try:
+                    async with asyncio.timeout(LIVE_PREVIEW_MAX_SECONDS):
+                        async for chunk in upstream_resp.content.iter_chunked(PREVIEW_CHUNK_SIZE):
+                            if not chunk:
+                                continue
+                            await resp.write(chunk)
+                except TimeoutError:
+                    _LOGGER.info("Live radio preview hit %ss hard timeout for %s", LIVE_PREVIEW_MAX_SECONDS, uri)
+                await resp.write_eof()
+                return resp
+
             hdr_start_raw = upstream_resp.headers.get("X-Preview-Start")
             hdr_dur_raw = upstream_resp.headers.get("X-Preview-Duration")
             try:
