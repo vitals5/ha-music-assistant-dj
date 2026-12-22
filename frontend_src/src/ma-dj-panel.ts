@@ -8,9 +8,11 @@ import type {
   MaDjQueueItem,
   MaDjSearchTrack,
   MaDjState,
+  PreviewRequestDetail,
   TransitionFeedback,
 } from './types';
 import {
+  DEFAULT_PREVIEW_WINDOW_SECONDS,
   clampCrossfadeDuration,
   computeBpmCompatibility,
   describeFlowTransitionStatus,
@@ -62,6 +64,8 @@ export class MaDjPanel extends LitElement {
   @state() private _previewSignedUrl: string | null = null;
   @state() private _previewSignedExpiresAt = 0;
   @state() private _previewForUri: string | null = null;
+  @state() private _previewWindowStart = 0;
+  @state() private _previewRequestToken = 0;
   @state() private _waveform: number[] | null = null;
   @state() private _waveformForUri: string | null = null;
   @state() private _searchResults: MaDjSearchTrack[] = [];
@@ -80,6 +84,7 @@ export class MaDjPanel extends LitElement {
   private _feedbackTimer: number | null = null;
   private _subscribing = false;
   private _signingImages = new Set<string>();
+  private _previewSignSeq = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -160,8 +165,9 @@ export class MaDjPanel extends LitElement {
       if (deckB && deckB.uri !== this._previewForUri) {
         this._previewSignedUrl = null;
         this._previewSignedExpiresAt = 0;
+        this._previewWindowStart = 0;
         this._previewForUri = deckB.uri;
-        void this._presignPreviewForTrack(deckB);
+        void this._presignPreviewForTrack(deckB, 0, DEFAULT_PREVIEW_WINDOW_SECONDS);
       }
     }
   }
@@ -279,27 +285,48 @@ export class MaDjPanel extends LitElement {
     }
   }
 
-  private async _presignPreviewForTrack(track: MaDjQueueItem): Promise<void> {
+  private async _presignPreviewForTrack(
+    track: MaDjQueueItem,
+    start = 0,
+    duration = DEFAULT_PREVIEW_WINDOW_SECONDS,
+  ): Promise<void> {
     if (!track.uri || !this.hass?.callWS) return;
-    const payload: Record<string, string> = { uri: track.uri };
+    const safeStart = Math.max(0, Math.floor(start));
+    const safeDuration = Math.max(5, Math.min(45, Math.round(duration)));
+    this._previewSignSeq += 1;
+    const seq = this._previewSignSeq;
+    const payload: Record<string, string | number> = {
+      uri: track.uri,
+      start: safeStart,
+      duration: safeDuration,
+    };
     if (track.provider) payload.provider = track.provider;
     if (track.item_id) payload.item_id = track.item_id;
     const rawPath = `/api/ma_dj/preview?b64=${encodeBase64Url(JSON.stringify(payload))}`;
     const signed = await this._signPath(rawPath, SIGNED_URL_EXPIRES_SECONDS);
-    if (this._previewForUri !== track.uri) return;
+    if (seq !== this._previewSignSeq || this._previewForUri !== track.uri) return;
     if (!signed) {
       this._previewSignedUrl = null;
       this._previewSignedExpiresAt = 0;
       return;
     }
     this._previewSignedUrl = signed;
-    this._previewSignedExpiresAt = Date.now() + (SIGNED_URL_EXPIRES_SECONDS * 1000) - SIGNED_URL_REFRESH_BUFFER_MS;
+    this._previewWindowStart = safeStart;
+    this._previewSignedExpiresAt =
+      Date.now() + SIGNED_URL_EXPIRES_SECONDS * 1000 - SIGNED_URL_REFRESH_BUFFER_MS;
+    this._previewRequestToken += 1;
   }
 
-  private async _onRequestPreview(ev: CustomEvent<MaDjQueueItem>): Promise<void> {
-    const track = ev.detail;
+  private async _onRequestPreview(
+    ev: CustomEvent<PreviewRequestDetail | MaDjQueueItem>,
+  ): Promise<void> {
+    const rawDetail = ev.detail;
+    const isWindowReq = 'track' in rawDetail;
+    const track = isWindowReq ? rawDetail.track : rawDetail;
+    const start = isWindowReq ? rawDetail.start : 0;
+    const duration = isWindowReq ? (rawDetail.duration ?? DEFAULT_PREVIEW_WINDOW_SECONDS) : DEFAULT_PREVIEW_WINDOW_SECONDS;
     this._previewForUri = track.uri;
-    await this._presignPreviewForTrack(track);
+    await this._presignPreviewForTrack(track, start, duration);
     if (!this._previewSignedUrl) {
       this._wsError = 'Preview-URL konnte nicht signiert werden.';
     }
@@ -705,6 +732,8 @@ export class MaDjPanel extends LitElement {
             .deckABpm=${deckA?.bpm ?? null}
             .imageUrl=${deckBImg}
             .previewUrl=${activePreviewUrl}
+            .previewWindowStart=${this._previewWindowStart}
+            .previewRequestToken=${this._previewRequestToken}
             .waveform=${this._waveformForUri === deckB?.uri ? this._waveform : null}
             .cuePosition=${this._cuePosition}
             .alreadyBuffered=${deckBAlreadyBuffered}

@@ -122,6 +122,13 @@ export interface TransitionFeedback {
   message: string;
 }
 
+export interface PreviewRequestDetail {
+  track: MaDjQueueItem;
+  start: number;
+  duration?: number;
+  targetTime?: number;
+}
+
 export interface HassConnection {
   subscribeMessage<T>(
     callback: (msg: T) => void,

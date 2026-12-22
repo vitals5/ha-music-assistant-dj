@@ -10,6 +10,7 @@ import type {
 export const MIN_CROSSFADE_SECONDS = 3;
 export const MAX_CROSSFADE_SECONDS = 15;
 export const WARNING_REMAINING_SECONDS = 15;
+export const DEFAULT_PREVIEW_WINDOW_SECONDS = 30;
 
 export function clampCrossfadeDuration(value: number): number {
   if (!Number.isFinite(value)) return 8;
@@ -160,6 +161,39 @@ export function describeFlowTransitionStatus(
         message: 'Übergang wurde vom Server abgelehnt (kein Hard-Skip-Fallback).',
       };
   }
+}
+
+export function computePreviewWindowStart(
+  targetSec: number,
+  trackDuration: number | null | undefined,
+  leadInSec = 2,
+): number {
+  const safeTarget = Number.isFinite(targetSec) ? Math.max(0, targetSec) : 0;
+  if (safeTarget <= leadInSec) return 0;
+  let desired = Math.floor(safeTarget) - leadInSec;
+  if (
+    trackDuration !== null &&
+    trackDuration !== undefined &&
+    Number.isFinite(trackDuration) &&
+    trackDuration > 5
+  ) {
+    desired = Math.min(desired, Math.max(0, Math.floor(trackDuration) - 5));
+  }
+  return Math.max(0, desired);
+}
+
+export function isWithinPreviewWindow(
+  targetSec: number,
+  windowStart: number,
+  windowDuration: number | null,
+): boolean {
+  return (
+    windowDuration !== null &&
+    Number.isFinite(windowDuration) &&
+    windowDuration > 0 &&
+    targetSec >= windowStart &&
+    targetSec < windowStart + windowDuration - 0.1
+  );
 }
 
 export function computeTransitionCountdown(

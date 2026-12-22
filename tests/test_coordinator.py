@@ -240,9 +240,16 @@ async def test_library_track_resolves_concrete_provider_for_preview_and_waveform
         url, _headers = await coordinator.async_resolve_preview_url(
             uri="library://track/42", provider="library", item_id="42"
         )
-        assert url == "http://ma.local:8095/preview?token=tok123"
-        preview_calls = [c[1] for c in fake.commands if c[0] == "music/tracks/preview"]
-        assert preview_calls == [{"provider_instance_id_or_domain": "spotify--abc", "item_id": "sp123"}]
+        assert url == "http://ma.local:8095/preview?token=cue_0_30"
+        preview_calls = [c[1] for c in fake.commands if c[0] == "music/tracks/cue_preview"]
+        assert preview_calls == [
+            {
+                "provider_instance_id_or_domain": "spotify--abc",
+                "item_id": "sp123",
+                "start": 0,
+                "duration": 30,
+            }
+        ]
 
         wf = await coordinator.async_get_waveform(
             uri="library://track/42", provider="library", item_id="42"
@@ -390,5 +397,58 @@ async def test_snapshot_exposes_buffer_indices_and_closes_previews_before_flow_t
             }
         ]
         assert [c for c in fake.commands if c[0] == "player_queues/play_index"] == []
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_resolve_preview_url_passes_start_and_duration_and_no_silent_zero_fallback(
+    hass: Any,
+) -> None:
+    import pytest
+
+    fake = FakeMaClient()
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        url, _headers = await coordinator.async_resolve_preview_url(
+            uri="spotify://track/t99",
+            provider="spotify",
+            item_id="t99",
+            start=78.7,
+            duration=30,
+        )
+        assert url == "http://ma.local:8095/preview?token=cue_78_30"
+        cue_calls = [c[1] for c in fake.commands if c[0] == "music/tracks/cue_preview"]
+        assert cue_calls[-1] == {
+            "provider_instance_id_or_domain": "spotify",
+            "item_id": "t99",
+            "start": 78,
+            "duration": 30,
+        }
+
+        # Older server fallback allowed ONLY at start == 0
+        fake.cue_preview_error = RuntimeError("Unsupported command")
+        fake.commands.clear()
+        url0, _ = await coordinator.async_resolve_preview_url(
+            uri="spotify://track/t99",
+            provider="spotify",
+            item_id="t99",
+            start=0,
+        )
+        assert url0 == "http://ma.local:8095/preview?token=tok123"
+        assert any(c[0] == "music/tracks/preview" for c in fake.commands)
+
+        # When start > 0, never silently fall back to 0:00
+        fake.commands.clear()
+        with pytest.raises(LookupError):
+            await coordinator.async_resolve_preview_url(
+                uri="spotify://track/t99",
+                provider="spotify",
+                item_id="t99",
+                start=78,
+            )
+        assert not any(c[0] == "music/tracks/preview" for c in fake.commands)
     finally:
         await coordinator.async_stop()

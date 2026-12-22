@@ -31,6 +31,7 @@ from .const import (
     CONF_FLOW_MASTER_LIMITER,
     DATA_PREVIEW_VIEW,
     DEFAULT_DJ_CONFIG,
+    DEFAULT_PREVIEW_DURATION,
     DJ_INTRO_SKIP_MODES,
     DJ_OUTRO_TRIM_MODES,
     DJ_TRANSITION_PRESETS,
@@ -40,8 +41,10 @@ from .const import (
     MA_CORE_DOMAIN_PLAYER_QUEUES,
     MAX_CROSSFADE_DURATION,
     MAX_INTRO_SKIP_MAX_SECONDS,
+    MAX_PREVIEW_DURATION,
     MIN_CROSSFADE_DURATION,
     MIN_INTRO_SKIP_MAX_SECONDS,
+    MIN_PREVIEW_DURATION,
     NON_SEEKABLE_MEDIA_TYPES,
     OUTRO_ARMED_WINDOW_SECONDS,
     RECONNECT_INITIAL_DELAY,
@@ -1329,12 +1332,16 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         provider: str | None = None,
         item_id: str | None = None,
         start: float | None = None,
+        duration: int = DEFAULT_PREVIEW_DURATION,
     ) -> tuple[str, dict[str, str]]:
-        """Resolve the preview audio URL via MA's `music/tracks/preview` API.
+        """Resolve a seekable cue preview URL via MA's `music/tracks/cue_preview` API.
 
-        Tries concrete non-'library' provider mappings in priority order.
+        Tries concrete non-'library' provider mappings in priority order. Falls back to
+        `music/tracks/preview` ONLY when `start == 0` (older MA servers); when `start > 0`,
+        never silently falls back to `0:00`.
         """
-        _ = start  # Range headers drive scrubbing on the proxied stream.
+        start_int = max(0, math.floor(float(start))) if start is not None else 0
+        dur_int = max(MIN_PREVIEW_DURATION, min(MAX_PREVIEW_DURATION, round(float(duration))))
         client = self._require_client()
         mappings = await self._resolve_concrete_provider_mappings(uri, provider, item_id)
         if not mappings:
@@ -1345,16 +1352,33 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for prov, iid in mappings:
             try:
                 candidate = await client.send_command(
-                    "music/tracks/preview",
+                    "music/tracks/cue_preview",
                     provider_instance_id_or_domain=prov,
                     item_id=iid,
+                    start=start_int,
+                    duration=dur_int,
                 )
-                if candidate and isinstance(candidate, str):
-                    raw_preview = candidate
+                if isinstance(candidate, dict) and isinstance(candidate.get("url"), str) and candidate["url"]:
+                    raw_preview = candidate["url"]
                     break
             except Exception as err:
                 last_err = err
-                _LOGGER.debug("Preview lookup failed on %s/%s: %s", prov, iid, err)
+                _LOGGER.debug("Cue preview lookup failed on %s/%s: %s", prov, iid, err)
+
+        if not raw_preview and start_int == 0:
+            for prov, iid in mappings:
+                try:
+                    candidate = await client.send_command(
+                        "music/tracks/preview",
+                        provider_instance_id_or_domain=prov,
+                        item_id=iid,
+                    )
+                    if candidate and isinstance(candidate, str):
+                        raw_preview = candidate
+                        break
+                except Exception as err:
+                    last_err = err
+                    _LOGGER.debug("Preview lookup failed on %s/%s: %s", prov, iid, err)
 
         if not raw_preview:
             if last_err is not None:

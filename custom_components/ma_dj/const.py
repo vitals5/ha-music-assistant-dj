@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.1.5"
+VERSION: Final = "0.1.6"
 
 # Frontend / sidebar panel registration
 STATIC_URL_BASE: Final = "/ma_dj_static"
@@ -90,6 +90,9 @@ INTRO_SKIP_OFFSET_THRESHOLD: Final = 0.5
 BPM_FETCH_CONCURRENCY: Final = 3
 WAVEFORM_DEFAULT_BINS: Final = 160
 PREVIEW_CHUNK_SIZE: Final = 16384
+DEFAULT_PREVIEW_DURATION: Final = 30
+MIN_PREVIEW_DURATION: Final = 5
+MAX_PREVIEW_DURATION: Final = 45
 
 # Non-seekable media types
 NON_SEEKABLE_MEDIA_TYPES: Final[frozenset[str]] = frozenset({"radio", "audio_source"})

@@ -5,6 +5,7 @@ import {
   clampCrossfadeDuration,
   computeBpmCompatibility,
   computeLiveElapsed,
+  computePreviewWindowStart,
   computeTransitionCountdown,
   computeWaveformFromSamples,
   describeFlowTransitionStatus,
@@ -16,6 +17,7 @@ import {
   isSafeMediaUrl,
   isTrackSeekable,
   isWarningRemaining,
+  isWithinPreviewWindow,
   resolveDeckBTrack,
 } from '../src/utils/dj-helpers';
 import type { MaDjDeckA, MaDjQueueItem, MaDjState } from '../src/types';
@@ -117,6 +119,20 @@ describe('time and cue formatting', () => {
     expect(describeFlowTransitionStatus('not_mixable')?.kind).toBe('error');
     expect(describeFlowTransitionStatus('unexpected')?.status).toBe('error');
     expect(describeFlowTransitionStatus(undefined)?.status).toBe('error');
+  });
+
+  it('computes seekable preview windows and checks window membership', () => {
+    expect(computePreviewWindowStart(0, 240)).toBe(0);
+    expect(computePreviewWindowStart(1.5, 240)).toBe(0);
+    expect(computePreviewWindowStart(80.6, 240)).toBe(78);
+    expect(computePreviewWindowStart(239, 240)).toBe(235);
+    expect(computePreviewWindowStart(50, null)).toBe(48);
+
+    expect(isWithinPreviewWindow(78, 78, 30)).toBe(true);
+    expect(isWithinPreviewWindow(107.8, 78, 30)).toBe(true);
+    expect(isWithinPreviewWindow(107.95, 78, 30)).toBe(false);
+    expect(isWithinPreviewWindow(77.9, 78, 30)).toBe(false);
+    expect(isWithinPreviewWindow(10, 0, null)).toBe(false);
   });
 
   it('clamps crossfade duration between 3 and 15 seconds', () => {

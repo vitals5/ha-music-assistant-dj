@@ -58,7 +58,13 @@ def _fake_coordinator() -> Any:
     coord.ma_url = "http://ma.local:8095"
     coord.ma_token = "tok123"
 
-    async def _resolve(uri: str, provider: str | None = None, item_id: str | None = None, start: float | None = None) -> tuple[str, dict[str, str]]:
+    async def _resolve(
+        uri: str,
+        provider: str | None = None,
+        item_id: str | None = None,
+        start: float | None = None,
+        duration: int = 30,
+    ) -> tuple[str, dict[str, str]]:
         return "http://ma.local:8095/preview?token=abc", {"Authorization": "Bearer tok123"}
 
     coord.async_resolve_preview_url = _resolve
@@ -222,6 +228,7 @@ async def test_preview_proxy_b64_roundtrip_with_special_uri(hass: Any) -> None:
         provider: str | None = None,
         item_id: str | None = None,
         start: float | None = None,
+        duration: int = 30,
     ) -> tuple[str, dict[str, str]]:
         seen_uris.append((uri, provider, item_id))
         return "http://ma.local:8095/preview?token=xyz", {"Authorization": "Bearer tok123"}
@@ -418,3 +425,86 @@ async def test_preview_proxy_close_active_previews_aborts_inflight_upstream(hass
     assert upstream.closed is True
     assert view._active_upstreams == set()
     assert view._active_tasks == set()
+
+
+async def test_preview_proxy_caches_windows_separately_and_exposes_window_headers(hass: Any) -> None:
+    coord = _fake_coordinator()
+    resolved_starts: list[tuple[float | None, int]] = []
+
+    async def _resolve(
+        uri: str,
+        provider: str | None = None,
+        item_id: str | None = None,
+        start: float | None = None,
+        duration: int = 30,
+    ) -> tuple[str, dict[str, str]]:
+        resolved_starts.append((start, duration))
+        return f"http://ma.local:8095/preview?token=w_{start}_{duration}", {"Authorization": "Bearer tok123"}
+
+    coord.async_resolve_preview_url = _resolve
+    hass.data[DOMAIN] = {"e1": coord}
+    view = MaDjPreviewProxyView(hass)
+    fetch_count = 0
+
+    class _FakeSession:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _FakeUpstreamResponse:
+            nonlocal fetch_count
+            fetch_count += 1
+            if "w_78_30" in url:
+                return _FakeUpstreamResponse(
+                    chunks=[b"BBBB"],
+                    status=200,
+                    headers={
+                        "Content-Type": "audio/aac",
+                        "X-Preview-Start": "78",
+                        "X-Preview-Duration": "30",
+                    },
+                )
+            return _FakeUpstreamResponse(
+                chunks=[b"AAAA"],
+                status=200,
+                headers={
+                    "Content-Type": "audio/aac",
+                    "X-Preview-Start": "0",
+                    "X-Preview-Duration": "30",
+                },
+            )
+
+    with patch("custom_components.ma_dj.preview_proxy.async_get_clientsession", return_value=_FakeSession()):
+        resp0 = await view.get(make_mocked_request("GET", "/api/ma_dj/preview?uri=spotify://track/t1&start=0&duration=30"))
+        resp78 = await view.get(make_mocked_request("GET", "/api/ma_dj/preview?uri=spotify://track/t1&start=78&duration=30"))
+        resp78_cached = await view.get(make_mocked_request("GET", "/api/ma_dj/preview?uri=spotify://track/t1&start=78&duration=30"))
+
+    assert fetch_count == 2
+    assert resolved_starts == [(0, 30), (78, 30)]
+    assert resp0.body == b"AAAA"
+    assert resp0.headers["X-Preview-Start"] == "0"
+    assert resp0.headers["X-Preview-Duration"] == "30"
+    assert resp78.body == b"BBBB"
+    assert resp78.headers["X-Preview-Start"] == "78"
+    assert resp78.headers["X-Preview-Duration"] == "30"
+    assert resp78_cached.body == b"BBBB"
+    assert resp78_cached.headers["X-Preview-Start"] == "78"
+
+
+async def test_preview_proxy_maps_upstream_400_to_http_400(hass: Any) -> None:
+    hass.data[DOMAIN] = {"e1": _fake_coordinator()}
+    view = MaDjPreviewProxyView(hass)
+    upstream = _FakeUpstreamResponse(chunks=[], status=400, headers={"Content-Type": "text/plain"})
+
+    async def _text() -> str:
+        return "Cannot seek source"
+
+    upstream.text = _text  # type: ignore[method-assign]
+
+    class _FakeSession:
+        async def get(self, url: str, headers: dict[str, str] | None = None) -> _FakeUpstreamResponse:
+            return upstream
+
+    with (
+        patch("custom_components.ma_dj.preview_proxy.async_get_clientsession", return_value=_FakeSession()),
+        pytest.raises(web.HTTPBadRequest),
+    ):
+        await view.get(make_mocked_request("GET", "/api/ma_dj/preview?uri=spotify://track/t1&start=60"))
+
+    assert upstream.closed is True

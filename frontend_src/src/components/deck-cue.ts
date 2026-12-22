@@ -1,15 +1,18 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import type { MaDjQueueItem } from '../types';
+import type { MaDjQueueItem, PreviewRequestDetail } from '../types';
 import {
+  DEFAULT_PREVIEW_WINDOW_SECONDS,
   adjustCuePosition,
   computeBpmCompatibility,
+  computePreviewWindowStart,
   computeWaveformFromSamples,
   formatBpm,
   formatCuePoint,
   formatMediaTime,
   isSafeMediaUrl,
   isTrackSeekable,
+  isWithinPreviewWindow,
 } from '../utils/dj-helpers';
 import { traktorThemeStyles } from '../styles/traktor-theme';
 
@@ -343,6 +346,30 @@ export class MaDjDeckCue extends LitElement {
         pointer-events: none;
       }
 
+      .wf-window-highlight {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: rgba(255, 149, 0, 0.12);
+        border-left: 1px dashed rgba(255, 149, 0, 0.75);
+        border-right: 1px dashed rgba(255, 149, 0, 0.75);
+        pointer-events: none;
+      }
+
+      .wf-window-bars {
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        display: flex;
+        align-items: center;
+        gap: 1px;
+        padding: 0 2px;
+        background: rgba(255, 149, 0, 0.08);
+        border-left: 1px dashed rgba(255, 149, 0, 0.75);
+        border-right: 1px dashed rgba(255, 149, 0, 0.75);
+        pointer-events: none;
+      }
+
       .wf-rail-label {
         position: absolute;
         right: 6px;
@@ -351,6 +378,10 @@ export class MaDjDeckCue extends LitElement {
         font-size: 9px;
         color: var(--dj-text-muted);
         pointer-events: none;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: calc(100% - 12px);
       }
 
       .preview-error {
@@ -462,6 +493,8 @@ export class MaDjDeckCue extends LitElement {
   @property({ type: Number }) deckABpm: number | null = null;
   @property({ type: String }) imageUrl: string | null = null;
   @property({ type: String }) previewUrl: string | null = null;
+  @property({ type: Number }) previewWindowStart = 0;
+  @property({ type: Number }) previewRequestToken = 0;
   @property({ type: Array }) waveform: number[] | null = null;
   @property({ type: Number }) cuePosition: number | null = null;
   @property({ type: Boolean }) alreadyBuffered = false;
@@ -472,6 +505,7 @@ export class MaDjDeckCue extends LitElement {
   @state() private _previewVolume = 0.85;
   @state() private _previewError: string | null = null;
   @state() private _audioDuration: number | null = null;
+  @state() private _windowStartSec = 0;
   @state() private _localWaveform: number[] | null = null;
   @state() private _isDragging = false;
 
@@ -480,6 +514,8 @@ export class MaDjDeckCue extends LitElement {
 
   private _loadedTrackId: string | null = null;
   private _pendingSeekTime: number | null = null;
+  private _desiredTargetTime: number | null = null;
+  private _wasPlayingBeforeDrag = false;
   private _audioCtx: AudioContext | null = null;
   private _gainNode: GainNode | null = null;
   private _sourceNode: AudioBufferSourceNode | null = null;
@@ -500,7 +536,10 @@ export class MaDjDeckCue extends LitElement {
         this._previewTime = 0;
         this._previewError = null;
         this._audioDuration = null;
+        this._windowStartSec = 0;
         this._pendingSeekTime = null;
+        this._desiredTargetTime = null;
+        this._wasPlayingBeforeDrag = false;
         this._decodedBuffer = null;
         this._decodedForUrl = null;
         this._localWaveform = null;
@@ -511,8 +550,13 @@ export class MaDjDeckCue extends LitElement {
         }
       }
     }
-    if (changed.has('previewUrl') && (this._previewLoading || this._previewPlaying) && isSafeMediaUrl(this.previewUrl)) {
+    if (
+      (changed.has('previewUrl') || changed.has('previewRequestToken')) &&
+      (this._previewLoading || this._previewPlaying) &&
+      isSafeMediaUrl(this.previewUrl)
+    ) {
       if (this._useHtmlAudioFallback) {
+        this._windowStartSec = this.previewWindowStart;
         this._startHtmlAudioFallback(this.previewUrl);
       } else if (this._decodedForUrl !== this.previewUrl) {
         void this._loadAndStartPreview();
@@ -577,12 +621,45 @@ export class MaDjDeckCue extends LitElement {
     }
     if (!this._isDragging) {
       const elapsed = Math.max(0, this._audioCtx.currentTime - this._playStartCtxTime);
-      this._previewTime = Math.min(this._decodedBuffer.duration, this._playStartOffset + elapsed);
+      this._previewTime = Math.min(
+        this._windowStartSec + this._decodedBuffer.duration,
+        this._windowStartSec + this._playStartOffset + elapsed,
+      );
     }
     this._rafId = window.requestAnimationFrame(this._tickWebAudio);
   };
 
-  private _startBufferAt(offsetSeconds: number): void {
+  private _requestPreviewWindow(windowStart: number, targetTime: number): void {
+    if (!this.track) return;
+    if (this._fetchAbort) {
+      this._fetchAbort.abort();
+      this._fetchAbort = null;
+    }
+    this._stopSourceNode();
+    if (this._audioEl) {
+      this._audioEl.pause();
+      if (this._audioEl.hasAttribute('src') || this._audioEl.src) {
+        this._audioEl.removeAttribute('src');
+        this._audioEl.load();
+      }
+    }
+    this._desiredTargetTime = targetTime;
+    this._previewTime = targetTime;
+    this._previewLoading = true;
+    this._previewPlaying = false;
+    this._previewError = null;
+    const detail: PreviewRequestDetail = {
+      track: this.track,
+      start: Math.max(0, Math.floor(windowStart)),
+      duration: DEFAULT_PREVIEW_WINDOW_SECONDS,
+      targetTime,
+    };
+    this.dispatchEvent(
+      new CustomEvent('request-preview', { detail, bubbles: true, composed: true }),
+    );
+  }
+
+  private _startBufferAt(absoluteTrackSec: number): void {
     const ctx = this._audioCtx;
     const gain = this._gainNode;
     const buffer = this._decodedBuffer;
@@ -592,7 +669,7 @@ export class MaDjDeckCue extends LitElement {
       void ctx.resume().catch(() => {});
     }
     const maxOffset = Math.max(0, buffer.duration - 0.05);
-    const offset = Math.max(0, Math.min(offsetSeconds, maxOffset));
+    const localOffset = Math.max(0, Math.min(absoluteTrackSec - this._windowStartSec, maxOffset));
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(gain);
@@ -603,16 +680,28 @@ export class MaDjDeckCue extends LitElement {
           window.cancelAnimationFrame(this._rafId);
           this._rafId = null;
         }
+        const windowEnd = this._windowStartSec + buffer.duration;
+        this._previewTime = windowEnd;
+        const trackDur = this.track?.duration ?? null;
+        if (
+          this.track &&
+          isTrackSeekable(this.track) &&
+          trackDur !== null &&
+          windowEnd < trackDur - 1 &&
+          !document.hidden
+        ) {
+          this._requestPreviewWindow(Math.floor(windowEnd), windowEnd);
+          return;
+        }
         this._previewPlaying = false;
-        this._previewTime = buffer.duration;
       }
     };
     this._sourceNode = source;
     this._playStartCtxTime = ctx.currentTime;
-    this._playStartOffset = offset;
-    this._previewTime = offset;
+    this._playStartOffset = localOffset;
+    this._previewTime = this._windowStartSec + localOffset;
     this._previewPlaying = true;
-    source.start(0, offset);
+    source.start(0, localOffset);
     this._rafId = window.requestAnimationFrame(this._tickWebAudio);
   }
 
@@ -623,8 +712,10 @@ export class MaDjDeckCue extends LitElement {
       el.src = url;
     }
     el.volume = this._previewVolume;
-    if (isTrackSeekable(this.track) && this._previewTime > 0) {
-      this._applyAudioSeek(this._previewTime);
+    const target = this._desiredTargetTime ?? this._previewTime;
+    this._desiredTargetTime = null;
+    if (isTrackSeekable(this.track) && target > this._windowStartSec) {
+      this._applyAudioSeek(target);
     }
     this._previewLoading = false;
     this._previewPlaying = true;
@@ -642,17 +733,19 @@ export class MaDjDeckCue extends LitElement {
     const ctx = this._ensureAudioContext();
     if (!ctx) {
       this._useHtmlAudioFallback = true;
+      this._windowStartSec = this.previewWindowStart;
       this._startHtmlAudioFallback(url);
       return;
     }
 
     if (this._decodedBuffer && this._decodedForUrl === url) {
       this._previewLoading = false;
-      const startAt =
-        isTrackSeekable(this.track) && this._previewTime < this._decodedBuffer.duration - 0.1
-          ? this._previewTime
-          : 0;
-      this._startBufferAt(startAt);
+      const target = this._desiredTargetTime ?? this._previewTime;
+      this._desiredTargetTime = null;
+      const startAbs = isWithinPreviewWindow(target, this._windowStartSec, this._decodedBuffer.duration)
+        ? target
+        : this._windowStartSec;
+      this._startBufferAt(startAbs);
       return;
     }
 
@@ -668,8 +761,20 @@ export class MaDjDeckCue extends LitElement {
     try {
       const resp = await fetch(url, { signal: abortController.signal });
       if (!resp.ok) {
+        if (resp.status === 400) {
+          this._fetchAbort = null;
+          this._previewLoading = false;
+          this._previewPlaying = false;
+          this._previewError = 'Diese Quelle unterstützt kein Vorhören ab einer späteren Position.';
+          return;
+        }
         throw new Error(`HTTP ${resp.status}`);
       }
+      const hdrStartRaw = resp.headers.get('X-Preview-Start');
+      const resolvedStart =
+        hdrStartRaw !== null && Number.isFinite(Number(hdrStartRaw))
+          ? Math.max(0, Number(hdrStartRaw))
+          : this.previewWindowStart;
       const arrBuf = await resp.arrayBuffer();
       if (this._loadedTrackId !== expectedTrackId || !this._previewLoading || abortController.signal.aborted) {
         return;
@@ -680,15 +785,17 @@ export class MaDjDeckCue extends LitElement {
       }
       this._decodedBuffer = buffer;
       this._decodedForUrl = url;
+      this._windowStartSec = resolvedStart;
       this._audioDuration = buffer.duration;
       this._localWaveform = computeWaveformFromSamples(buffer.getChannelData(0), 48);
       this._previewLoading = false;
       this._fetchAbort = null;
-      const startAt =
-        isTrackSeekable(this.track) && this._previewTime < buffer.duration - 0.1
-          ? this._previewTime
-          : 0;
-      this._startBufferAt(startAt);
+      const target = this._desiredTargetTime ?? this._previewTime;
+      this._desiredTargetTime = null;
+      const startAbs = isWithinPreviewWindow(target, resolvedStart, buffer.duration)
+        ? target
+        : resolvedStart;
+      this._startBufferAt(startAbs);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
@@ -699,6 +806,7 @@ export class MaDjDeckCue extends LitElement {
       this._fetchAbort = null;
       // Fallback to native <audio> if browser Web Audio decoder cannot decode the clip.
       this._useHtmlAudioFallback = true;
+      this._windowStartSec = this.previewWindowStart;
       this._startHtmlAudioFallback(url);
     }
   }
@@ -752,28 +860,36 @@ export class MaDjDeckCue extends LitElement {
     return this._audioDuration;
   }
 
-  private _applyAudioSeek(target: number): void {
+  private _applyAudioSeek(target: number, allowWindowReload = true): void {
+    const winDur = this._decodedBuffer?.duration ?? this._audioDuration;
     if (this._decodedBuffer && !this._useHtmlAudioFallback) {
-      if (target < this._decodedBuffer.duration - 0.05) {
+      if (isWithinPreviewWindow(target, this._windowStartSec, this._decodedBuffer.duration)) {
         if (this._previewPlaying) {
           this._startBufferAt(target);
         } else {
           this._previewTime = target;
         }
+      } else if (allowWindowReload && (this._previewPlaying || this._previewLoading)) {
+        const winStart = computePreviewWindowStart(target, this.track?.duration);
+        this._requestPreviewWindow(winStart, target);
       } else {
-        this._stopSourceNode();
-        this._previewPlaying = false;
         this._previewTime = target;
       }
       return;
     }
-    this._pendingSeekTime = target;
+    if (allowWindowReload && (this._previewPlaying || this._previewLoading) && !isWithinPreviewWindow(target, this._windowStartSec, winDur)) {
+      const winStart = computePreviewWindowStart(target, this.track?.duration);
+      this._requestPreviewWindow(winStart, target);
+      return;
+    }
+    const localTarget = Math.max(0, target - this._windowStartSec);
+    this._pendingSeekTime = localTarget;
     const el = this._audioEl;
     if (!el || el.readyState < 1) return;
     const maxPos = this._getSeekableMax();
     if (maxPos !== null && maxPos > 0) {
-      el.currentTime = Math.max(0, Math.min(target, maxPos));
-      this._pendingSeekTime = target > maxPos ? target : null;
+      el.currentTime = Math.max(0, Math.min(localTarget, maxPos));
+      this._pendingSeekTime = localTarget > maxPos ? localTarget : null;
     }
   }
 
@@ -786,18 +902,26 @@ export class MaDjDeckCue extends LitElement {
     this._previewError = null;
     // Create/resume AudioContext synchronously inside the user gesture for mobile autoplay.
     this._ensureAudioContext();
-    if (!isSafeMediaUrl(this.previewUrl)) {
-      this._previewLoading = true;
-      this.dispatchEvent(
-        new CustomEvent('request-preview', { detail: this.track, bubbles: true, composed: true }),
-      );
+    if (
+      this._decodedBuffer &&
+      !this._useHtmlAudioFallback &&
+      isWithinPreviewWindow(this._previewTime, this._windowStartSec, this._decodedBuffer.duration)
+    ) {
+      this._startBufferAt(this._previewTime);
       return;
     }
-    if (this._useHtmlAudioFallback) {
-      this._startHtmlAudioFallback(this.previewUrl);
+    const winStart = computePreviewWindowStart(this._previewTime, this.track.duration);
+    if (isSafeMediaUrl(this.previewUrl) && this.previewWindowStart === winStart) {
+      this._desiredTargetTime = this._previewTime;
+      if (this._useHtmlAudioFallback) {
+        this._windowStartSec = this.previewWindowStart;
+        this._startHtmlAudioFallback(this.previewUrl);
+      } else {
+        void this._loadAndStartPreview();
+      }
       return;
     }
-    void this._loadAndStartPreview();
+    this._requestPreviewWindow(winStart, this._previewTime);
   }
 
   private _onPreviewVolChange(ev: Event): void {
@@ -817,14 +941,18 @@ export class MaDjDeckCue extends LitElement {
     if (Number.isFinite(el.duration) && el.duration > 0) {
       this._audioDuration = el.duration;
     }
-    if (this._pendingSeekTime !== null) {
-      this._applyAudioSeek(this._pendingSeekTime);
+    if (this._pendingSeekTime !== null && el.readyState >= 1) {
+      const maxPos = this._getSeekableMax();
+      if (maxPos !== null && maxPos > 0) {
+        el.currentTime = Math.max(0, Math.min(this._pendingSeekTime, maxPos));
+        this._pendingSeekTime = null;
+      }
     }
   }
 
   private _onAudioTimeUpdate(): void {
     if (this._audioEl && !this._isDragging) {
-      this._previewTime = this._audioEl.currentTime || 0;
+      this._previewTime = this._windowStartSec + (this._audioEl.currentTime || 0);
     }
   }
 
@@ -837,7 +965,7 @@ export class MaDjDeckCue extends LitElement {
     this._previewError = 'Audio-Preview konnte nicht geladen werden (Provider oder Netzwerk).';
   }
 
-  private _seekFromPointer(clientX: number): void {
+  private _seekFromPointer(clientX: number, allowWindowReload: boolean): void {
     if (!this.track || !isTrackSeekable(this.track) || !this._waveformEl) return;
     const rect = this._waveformEl.getBoundingClientRect();
     if (rect.width <= 0) return;
@@ -845,23 +973,47 @@ export class MaDjDeckCue extends LitElement {
     const duration = this.track.duration ?? 0;
     const target = Math.round(ratio * duration * 10) / 10;
     this._previewTime = target;
-    this._applyAudioSeek(target);
+    this._applyAudioSeek(target, allowWindowReload);
   }
 
   private _onPointerDown(ev: PointerEvent): void {
     if (!this.track || !isTrackSeekable(this.track)) return;
+    this._wasPlayingBeforeDrag = this._previewPlaying || this._previewLoading;
+    if (this._wasPlayingBeforeDrag) {
+      this._ensureAudioContext();
+    }
     this._isDragging = true;
     (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
-    this._seekFromPointer(ev.clientX);
+    this._seekFromPointer(ev.clientX, false);
   }
 
   private _onPointerMove(ev: PointerEvent): void {
     if (!this._isDragging) return;
-    this._seekFromPointer(ev.clientX);
+    this._seekFromPointer(ev.clientX, false);
   }
 
   private _onPointerUp(): void {
+    if (!this._isDragging) return;
     this._isDragging = false;
+    const shouldLoad = this._wasPlayingBeforeDrag;
+    this._wasPlayingBeforeDrag = false;
+    if (
+      shouldLoad &&
+      this.track &&
+      !isWithinPreviewWindow(
+        this._previewTime,
+        this._windowStartSec,
+        this._decodedBuffer?.duration ?? this._audioDuration,
+      )
+    ) {
+      const winStart = computePreviewWindowStart(this._previewTime, this.track.duration);
+      this._requestPreviewWindow(winStart, this._previewTime);
+    }
+  }
+
+  private _onPointerCancel(): void {
+    this._isDragging = false;
+    this._wasPlayingBeforeDrag = false;
   }
 
   private _onSetCue(): void {
@@ -920,16 +1072,14 @@ export class MaDjDeckCue extends LitElement {
         this._audioDuration !== null &&
         duration !== null,
     );
-    const clipPct =
-      hasLocalWaveform && this._audioDuration !== null && duration !== null
-        ? Math.max(5, Math.min(100, (this._audioDuration / duration) * 100))
+    const winStartPct =
+      duration !== null && duration > 0
+        ? Math.max(0, Math.min(100, (this._windowStartSec / duration) * 100))
         : 0;
-    const clipLimit =
-      this._audioDuration !== null && duration !== null && this._audioDuration + 1 < duration
-        ? this._audioDuration
-        : null;
-    const refCueOrTime = this.cuePosition ?? this._previewTime;
-    const beyondPreviewLimit = clipLimit !== null && refCueOrTime > clipLimit;
+    const winWidthPct =
+      duration !== null && duration > 0 && this._audioDuration !== null
+        ? Math.max(4, Math.min(100 - winStartPct, (this._audioDuration / duration) * 100))
+        : 0;
     const coverSrc = isSafeMediaUrl(this.imageUrl)
       ? this.imageUrl
       : isSafeMediaUrl(track.image_url)
@@ -1011,46 +1161,47 @@ export class MaDjDeckCue extends LitElement {
             @pointerdown=${this._onPointerDown}
             @pointermove=${this._onPointerMove}
             @pointerup=${this._onPointerUp}
+            @pointercancel=${this._onPointerCancel}
           >
             ${hasWaveform
-              ? this.waveform!.map((val, idx) => {
-                  const pct = (idx / this.waveform!.length) * 100;
-                  return html`<div
-                    class="wf-bar ${pct <= progressPct ? 'played' : ''}"
-                    style="height: ${Math.max(12, Math.round(val * 100))}%"
-                  ></div>`;
-                })
+              ? html`
+                  ${this.waveform!.map((val, idx) => {
+                    const pct = (idx / this.waveform!.length) * 100;
+                    return html`<div
+                      class="wf-bar ${pct <= progressPct ? 'played' : ''}"
+                      style="height: ${Math.max(12, Math.round(val * 100))}%"
+                    ></div>`;
+                  })}
+                  ${winWidthPct > 0
+                    ? html`<div
+                        class="wf-window-highlight"
+                        style="left: ${winStartPct.toFixed(2)}%; width: ${winWidthPct.toFixed(2)}%"
+                      ></div>`
+                    : nothing}
+                `
               : hasLocalWaveform && this._localWaveform && this._audioDuration !== null
                 ? html`
-                    <div class="wf-split">
-                      <div class="wf-local-bars" style="width: ${clipPct.toFixed(2)}%">
+                    <div class="wf-flat-rail">
+                      <div class="wf-rail-ticks"></div>
+                      <div class="wf-rail-track">
+                        <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
+                      </div>
+                      <div
+                        class="wf-window-bars"
+                        style="left: ${winStartPct.toFixed(2)}%; width: ${winWidthPct.toFixed(2)}%"
+                      >
                         ${this._localWaveform.map((val, idx) => {
-                          const barPct = (idx / this._localWaveform!.length) * clipPct;
+                          const barPct =
+                            winStartPct + (idx / this._localWaveform!.length) * winWidthPct;
                           return html`<div
                             class="wf-bar ${barPct <= progressPct ? 'played' : ''}"
                             style="height: ${Math.max(12, Math.round(val * 100))}%"
                           ></div>`;
                         })}
                       </div>
-                      ${clipPct < 99
-                        ? html`
-                            <div class="wf-rest-rail">
-                              <div class="wf-rail-ticks"></div>
-                              <div class="wf-rail-track">
-                                <div
-                                  class="wf-rail-fill"
-                                  style="width: ${Math.max(
-                                    0,
-                                    Math.min(100, ((progressPct - clipPct) / (100 - clipPct)) * 100),
-                                  ).toFixed(2)}%"
-                                ></div>
-                              </div>
-                              <span class="wf-clip-tag">
-                                Preview 0:00–${formatMediaTime(this._audioDuration)} · Cue überall
-                              </span>
-                            </div>
-                          `
-                        : nothing}
+                      <span class="wf-rail-label">
+                        Fenster ${formatMediaTime(this._windowStartSec)}–${formatMediaTime(this._windowStartSec + this._audioDuration)} · überall vorspulbar
+                      </span>
                     </div>
                   `
                 : html`
@@ -1059,7 +1210,7 @@ export class MaDjDeckCue extends LitElement {
                       <div class="wf-rail-track">
                         <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
                       </div>
-                      <span class="wf-rail-label">Tippen/Ziehen · CUE LISTEN lädt 30s-Waveform</span>
+                      <span class="wf-rail-label">Überall tippen/ziehen · CUE LISTEN hört ab Cursor vor</span>
                     </div>
                   `}
             ${cuePct !== null
@@ -1067,12 +1218,6 @@ export class MaDjDeckCue extends LitElement {
               : nothing}
             <div class="wf-cursor" style="left: ${progressPct.toFixed(2)}%"></div>
           </div>
-          ${beyondPreviewLimit
-            ? html`<div class="preview-info">
-                Preview-Clip endet bei ${formatMediaTime(clipLimit)} (MA-Limit) – Cue-Point
-                ${formatCuePoint(refCueOrTime)} gilt trotzdem für TRANSITION NOW.
-              </div>`
-            : nothing}
           ${this._previewError ? html`<div class="preview-error">${this._previewError}</div>` : nothing}
         </div>
 

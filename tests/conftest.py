@@ -422,6 +422,7 @@ class FakeMaClient:
         self.queue_items = queue_items if queue_items is not None else {}
         self.core_config = core_config if core_config is not None else {"values": {}}
         self.preview_url: str = "/preview?token=tok123"
+        self.cue_preview_error: Exception | None = None
         self.waveform: list[float] | None = [0.2, 0.8, 0.4, 0.9]
         self.flow_transition_status: str = "accepted"
         self.flow_transition_error: Exception | None = None
@@ -476,6 +477,17 @@ class FakeMaClient:
             return {
                 "uri": f"{kwargs['provider_instance_id_or_domain']}://track/{kwargs['item_id']}",
                 "audio_metadata": {"bpm": 128.0, "camelot_key": "8A", "musical_key": "A minor"},
+            }
+        if command == "music/tracks/cue_preview":
+            if self.cue_preview_error is not None:
+                raise self.cue_preview_error
+            dur = max(5, min(45, int(kwargs.get("duration", 30))))
+            start = max(0, int(kwargs.get("start", 0)))
+            return {
+                "url": f"/preview?token=cue_{start}_{dur}",
+                "start": start,
+                "duration": dur,
+                "track_duration": 245,
             }
         if command == "music/tracks/preview":
             return self.preview_url
