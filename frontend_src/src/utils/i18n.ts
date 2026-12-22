@@ -41,6 +41,10 @@ export interface DjStrings {
   deckLive: {
     empty: string;
     playPauseTitle: string;
+    playLabel: string;
+    pauseLabel: string;
+    playTitle: string;
+    pauseTitle: string;
     unknownArtist: string;
     remaining: string;
     elapsed: string;
@@ -294,6 +298,10 @@ const DE_STRINGS: DjStrings = {
   deckLive: {
     empty: 'Kein aktiver Track auf Deck A',
     playPauseTitle: 'Play / Pause',
+    playLabel: 'PLAY',
+    pauseLabel: 'PAUSE',
+    playTitle: 'Wiedergabe starten',
+    pauseTitle: 'Wiedergabe pausieren',
     unknownArtist: 'Unbekannter Interpret',
     remaining: 'Restzeit',
     elapsed: 'Medienzeit',
@@ -563,6 +571,10 @@ const EN_STRINGS: DjStrings = {
   deckLive: {
     empty: 'No active track on Deck A',
     playPauseTitle: 'Play / Pause',
+    playLabel: 'PLAY',
+    pauseLabel: 'PAUSE',
+    playTitle: 'Start playback',
+    pauseTitle: 'Pause playback',
     unknownArtist: 'Unknown Artist',
     remaining: 'Remaining',
     elapsed: 'Elapsed',

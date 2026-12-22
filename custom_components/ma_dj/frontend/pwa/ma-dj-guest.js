@@ -262,7 +262,7 @@ $.elementStyles = [], $.shadowRootOptions = { mode: "open" }, $[E("elementProper
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const q = globalThis, J = (t) => t, R = q.trustedTypes, Y = R ? R.createPolicy("lit-html", { createHTML: (t) => t }) : void 0, ue = "$lit$", k = `lit$${Math.random().toFixed(9).slice(2)}$`, he = "?" + k, Ae = `<${he}>`, w = document, C = () => w.createComment(""), P = (t) => t === null || typeof t != "object" && typeof t != "function", Q = Array.isArray, Te = (t) => Q(t) || typeof t?.[Symbol.iterator] == "function", U = `[ 	
+const q = globalThis, J = (t) => t, R = q.trustedTypes, Y = R ? R.createPolicy("lit-html", { createHTML: (t) => t }) : void 0, ue = "$lit$", k = `lit$${Math.random().toFixed(9).slice(2)}$`, he = "?" + k, Ae = `<${he}>`, w = document, P = () => w.createComment(""), C = (t) => t === null || typeof t != "object" && typeof t != "function", Q = Array.isArray, Te = (t) => Q(t) || typeof t?.[Symbol.iterator] == "function", U = `[ 	
 \f\r]`, T = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, X = /-->/g, ee = />/g, _ = RegExp(`>|${U}(?:([^\\s"'>=/]+)(${U}*=${U}*(?:[^ 	
 \f\r"'\`<>=]|("|')|))|$)`, "g"), te = /'/g, se = /"/g, ge = /^(?:script|style|textarea|title)$/i, Ee = (t) => (e, ...s) => ({ _$litType$: t, strings: e, values: s }), c = Ee(1), S = Symbol.for("lit-noChange"), l = Symbol.for("lit-nothing"), ie = /* @__PURE__ */ new WeakMap(), y = w.createTreeWalker(w, 129);
 function fe(t, e) {
@@ -295,14 +295,14 @@ class L {
       if (r.nodeType === 1) {
         if (r.hasAttributes()) for (const u of r.getAttributeNames()) if (u.endsWith(ue)) {
           const m = g[n++], v = r.getAttribute(u).split(k), D = /([.?@])?(.*)/.exec(m);
-          o.push({ type: 1, index: a, name: D[2], strings: v, ctor: D[1] === "." ? Pe : D[1] === "?" ? Le : D[1] === "@" ? Be : O }), r.removeAttribute(u);
+          o.push({ type: 1, index: a, name: D[2], strings: v, ctor: D[1] === "." ? Ce : D[1] === "?" ? Le : D[1] === "@" ? Be : O }), r.removeAttribute(u);
         } else u.startsWith(k) && (o.push({ type: 6, index: a }), r.removeAttribute(u));
         if (ge.test(r.tagName)) {
           const u = r.textContent.split(k), m = u.length - 1;
           if (m > 0) {
             r.textContent = R ? R.emptyScript : "";
-            for (let v = 0; v < m; v++) r.append(u[v], C()), y.nextNode(), o.push({ type: 2, index: ++a });
-            r.append(u[m], C());
+            for (let v = 0; v < m; v++) r.append(u[v], P()), y.nextNode(), o.push({ type: 2, index: ++a });
+            r.append(u[m], P());
           }
         }
       } else if (r.nodeType === 8) if (r.data === he) o.push({ type: 2, index: a });
@@ -321,10 +321,10 @@ class L {
 function A(t, e, s = t, i) {
   if (e === S) return e;
   let r = i !== void 0 ? s._$Co?.[i] : s._$Cl;
-  const a = P(e) ? void 0 : e._$litDirective$;
+  const a = C(e) ? void 0 : e._$litDirective$;
   return r?.constructor !== a && (r?._$AO?.(!1), a === void 0 ? r = void 0 : (r = new a(t), r._$AT(t, s, i)), i !== void 0 ? (s._$Co ??= [])[i] = r : s._$Cl = r), r !== void 0 && (e = A(t, r._$AS(t, e.values), r, i)), e;
 }
-class Ce {
+class Pe {
   constructor(e, s) {
     this._$AV = [], this._$AN = void 0, this._$AD = e, this._$AM = s;
   }
@@ -371,7 +371,7 @@ class B {
     return this._$AB;
   }
   _$AI(e, s = this) {
-    e = A(this, e, s), P(e) ? e === l || e == null || e === "" ? (this._$AH !== l && this._$AR(), this._$AH = l) : e !== this._$AH && e !== S && this._(e) : e._$litType$ !== void 0 ? this.$(e) : e.nodeType !== void 0 ? this.T(e) : Te(e) ? this.k(e) : this._(e);
+    e = A(this, e, s), C(e) ? e === l || e == null || e === "" ? (this._$AH !== l && this._$AR(), this._$AH = l) : e !== this._$AH && e !== S && this._(e) : e._$litType$ !== void 0 ? this.$(e) : e.nodeType !== void 0 ? this.T(e) : Te(e) ? this.k(e) : this._(e);
   }
   O(e) {
     return this._$AA.parentNode.insertBefore(e, this._$AB);
@@ -380,13 +380,13 @@ class B {
     this._$AH !== e && (this._$AR(), this._$AH = this.O(e));
   }
   _(e) {
-    this._$AH !== l && P(this._$AH) ? this._$AA.nextSibling.data = e : this.T(w.createTextNode(e)), this._$AH = e;
+    this._$AH !== l && C(this._$AH) ? this._$AA.nextSibling.data = e : this.T(w.createTextNode(e)), this._$AH = e;
   }
   $(e) {
     const { values: s, _$litType$: i } = e, r = typeof i == "number" ? this._$AC(e) : (i.el === void 0 && (i.el = L.createElement(fe(i.h, i.h[0]), this.options)), i);
     if (this._$AH?._$AD === r) this._$AH.p(s);
     else {
-      const a = new Ce(r, this), n = a.u(this.options);
+      const a = new Pe(r, this), n = a.u(this.options);
       a.p(s), this.T(n), this._$AH = a;
     }
   }
@@ -398,7 +398,7 @@ class B {
     Q(this._$AH) || (this._$AH = [], this._$AR());
     const s = this._$AH;
     let i, r = 0;
-    for (const a of e) r === s.length ? s.push(i = new B(this.O(C()), this.O(C()), this, this.options)) : i = s[r], i._$AI(a), r++;
+    for (const a of e) r === s.length ? s.push(i = new B(this.O(P()), this.O(P()), this, this.options)) : i = s[r], i._$AI(a), r++;
     r < s.length && (this._$AR(i && i._$AB.nextSibling, r), s.length = r);
   }
   _$AR(e = this._$AA.nextSibling, s) {
@@ -424,11 +424,11 @@ class O {
   _$AI(e, s = this, i, r) {
     const a = this.strings;
     let n = !1;
-    if (a === void 0) e = A(this, e, s, 0), n = !P(e) || e !== this._$AH && e !== S, n && (this._$AH = e);
+    if (a === void 0) e = A(this, e, s, 0), n = !C(e) || e !== this._$AH && e !== S, n && (this._$AH = e);
     else {
       const d = e;
       let o, p;
-      for (e = a[0], o = 0; o < a.length - 1; o++) p = A(this, d[i + o], s, o), p === S && (p = this._$AH[o]), n ||= !P(p) || p !== this._$AH[o], p === l ? e = l : e !== l && (e += (p ?? "") + a[o + 1]), this._$AH[o] = p;
+      for (e = a[0], o = 0; o < a.length - 1; o++) p = A(this, d[i + o], s, o), p === S && (p = this._$AH[o]), n ||= !C(p) || p !== this._$AH[o], p === l ? e = l : e !== l && (e += (p ?? "") + a[o + 1]), this._$AH[o] = p;
     }
     n && !r && this.j(e);
   }
@@ -436,7 +436,7 @@ class O {
     e === l ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
   }
 }
-class Pe extends O {
+class Ce extends O {
   constructor() {
     super(...arguments), this.type = 3;
   }
@@ -483,7 +483,7 @@ const Ne = (t, e, s) => {
   let r = i._$litPart$;
   if (r === void 0) {
     const a = s?.renderBefore ?? null;
-    i._$litPart$ = r = new B(e.insertBefore(C(), a), a, void 0, s ?? {});
+    i._$litPart$ = r = new B(e.insertBefore(P(), a), a, void 0, s ?? {});
   }
   return r._$AI(t), r;
 };
@@ -610,6 +610,10 @@ const ze = {
   deckLive: {
     empty: "Kein aktiver Track auf Deck A",
     playPauseTitle: "Play / Pause",
+    playLabel: "PLAY",
+    pauseLabel: "PAUSE",
+    playTitle: "Wiedergabe starten",
+    pauseTitle: "Wiedergabe pausieren",
     unknownArtist: "Unbekannter Interpret",
     remaining: "Restzeit",
     elapsed: "Medienzeit",
@@ -867,6 +871,10 @@ const ze = {
   deckLive: {
     empty: "No active track on Deck A",
     playPauseTitle: "Play / Pause",
+    playLabel: "PLAY",
+    pauseLabel: "PAUSE",
+    playTitle: "Start playback",
+    pauseTitle: "Pause playback",
     unknownArtist: "Unknown Artist",
     remaining: "Remaining",
     elapsed: "Elapsed",

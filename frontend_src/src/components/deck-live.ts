@@ -288,16 +288,52 @@ export class MaDjDeckLive extends LitElement {
       }
 
       .transport-btn {
-        padding: 5px 10px;
-        border-radius: 6px;
-        border: 1px solid var(--dj-deck-a);
-        background: var(--dj-deck-a-dim);
-        color: var(--dj-deck-a);
+        width: 100%;
+        min-height: 46px;
+        padding: 10px 16px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
         font-family: var(--dj-mono);
-        font-size: 11px;
-        font-weight: 800;
+        font-size: 14px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
         cursor: pointer;
-        letter-spacing: 0.05em;
+        touch-action: manipulation;
+        transition: transform 90ms ease, filter 120ms ease, box-shadow 140ms ease;
+      }
+
+      .transport-btn:hover {
+        filter: brightness(1.08);
+      }
+
+      .transport-btn:active {
+        transform: scale(0.98);
+      }
+
+      .transport-btn.paused {
+        border: 2px solid var(--dj-green);
+        background: linear-gradient(180deg, #34d85e 0%, #20a844 100%);
+        color: #051409;
+        box-shadow: 0 4px 16px rgba(48, 209, 88, 0.35);
+      }
+
+      .transport-btn.playing {
+        border: 2px solid var(--dj-deck-a);
+        background: linear-gradient(
+          180deg,
+          rgba(0, 210, 255, 0.28) 0%,
+          rgba(0, 210, 255, 0.14) 100%
+        );
+        color: var(--dj-deck-a);
+        box-shadow: 0 0 18px rgba(0, 210, 255, 0.25);
+      }
+
+      .transport-icon {
+        font-size: 16px;
+        line-height: 1;
       }
 
       .empty-state {
@@ -405,14 +441,9 @@ export class MaDjDeckLive extends LitElement {
       <section class="deck-card deck-a">
         <div class="deck-top">
           <span class="deck-label">DECK A · ON AIR / LIVE</span>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span class="pill ${isPlaying ? 'on-air' : ''}">
-              ${isPlaying ? '● ON AIR' : deck.state.toUpperCase()}
-            </span>
-            <button class="transport-btn" @click=${this._onPlayPause} title=${t.playPauseTitle}>
-              ${isPlaying ? '❚❚' : '▶'}
-            </button>
-          </div>
+          <span class="pill ${isPlaying ? 'on-air' : ''}">
+            ${isPlaying ? '● ON AIR' : deck.state.toUpperCase()}
+          </span>
         </div>
 
         <div class="track-header">
@@ -491,6 +522,17 @@ export class MaDjDeckLive extends LitElement {
             <span>${outroZonePct > 0 ? t.outroZoneLegend(this.crossfadeDuration) : 'LIVE'}</span>
           </div>
         </div>
+
+        <button
+          type="button"
+          class="transport-btn ${isPlaying ? 'playing' : 'paused'}"
+          @click=${this._onPlayPause}
+          title=${isPlaying ? t.pauseTitle : t.playTitle}
+          aria-label=${isPlaying ? t.pauseTitle : t.playTitle}
+        >
+          <span class="transport-icon">${isPlaying ? '❚❚' : '▶'}</span>
+          <span>${isPlaying ? t.pauseLabel : t.playLabel}</span>
+        </button>
 
         <div class="status-pills">
           <span class="pill ${deck.intro_skipped ? 'active-yellow' : ''}">INTRO SKIPPED</span>

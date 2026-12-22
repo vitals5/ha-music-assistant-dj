@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MaDjQueueItem } from '../src/types';
+import type { MaDjDeckA, MaDjQueueItem } from '../src/types';
+import '../src/components/deck-live';
+import type { MaDjDeckLive } from '../src/components/deck-live';
 import '../src/components/deck-cue';
 import type { MaDjDeckCue } from '../src/components/deck-cue';
 import '../src/components/mixer-center';
@@ -118,6 +120,68 @@ describe('live radio deck B UI', () => {
     const text = el.shadowRoot!.textContent ?? '';
     expect(text).toContain('PUFFERE LIVESTREAM');
     expect(text).toContain('Live-Übergänge (Radio): AUS');
+    el.remove();
+  });
+});
+
+function makeDeckA(overrides: Partial<MaDjDeckA> = {}): MaDjDeckA {
+  return {
+    queue_item_id: 'a1',
+    index: 0,
+    uri: 'spotify://track/a1',
+    title: 'Club Track',
+    artist: 'DJ Test',
+    album: null,
+    image_url: null,
+    duration: 210,
+    bpm: 128,
+    is_seekable: true,
+    provider: 'spotify--1',
+    item_id: 'a1',
+    available: true,
+    state: 'playing',
+    elapsed_time: 30,
+    elapsed_time_last_updated: Date.now() / 1000,
+    playback_speed: 1,
+    seek_offset: 0,
+    intro_skipped: false,
+    outro_armed: false,
+    flow_active: true,
+    ...overrides,
+  };
+}
+
+describe('deck A prominent play/pause transport button', () => {
+  it('renders playing PAUSE and paused PLAY states and dispatches play_pause', async () => {
+    const el = document.createElement('ma-dj-deck-live') as MaDjDeckLive;
+    el.lang = 'de';
+    el.deck = makeDeckA({ state: 'playing' });
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const pauseBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('.transport-btn')!;
+    expect(pauseBtn).not.toBeNull();
+    expect(pauseBtn.classList.contains('playing')).toBe(true);
+    expect(pauseBtn.textContent).toContain('PAUSE');
+    expect(pauseBtn.getAttribute('aria-label')).toBe('Wiedergabe pausieren');
+
+    const events: string[] = [];
+    el.addEventListener('transport', (ev) => {
+      events.push((ev as CustomEvent<string>).detail);
+    });
+    pauseBtn.click();
+    expect(events).toEqual(['play_pause']);
+
+    el.deck = makeDeckA({ state: 'paused' });
+    await el.updateComplete;
+
+    const playBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('.transport-btn')!;
+    expect(playBtn.classList.contains('paused')).toBe(true);
+    expect(playBtn.textContent).toContain('PLAY');
+    expect(playBtn.getAttribute('aria-label')).toBe('Wiedergabe starten');
+    playBtn.click();
+    expect(events).toEqual(['play_pause', 'play_pause']);
+
     el.remove();
   });
 });
