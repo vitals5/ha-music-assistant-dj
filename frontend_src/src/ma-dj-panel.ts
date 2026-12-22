@@ -42,6 +42,7 @@ const DEFAULT_CONFIG: MaDjConfig = {
   dj_intro_skip_mode: 'off',
   dj_intro_skip_max_seconds: 20,
   dj_outro_trim_mode: 'off',
+  dj_live_transitions: false,
 };
 
 const SIGNED_URL_EXPIRES_SECONDS = 3600;
@@ -190,14 +191,18 @@ export class MaDjPanel extends LitElement {
       if (deckB && deckB.uri !== this._waveformForUri) {
         this._waveformForUri = deckB.uri;
         this._waveform = null;
-        void this._fetchWaveform(deckB);
+        if (!deckB.is_live && deckB.is_seekable) {
+          void this._fetchWaveform(deckB);
+        }
       }
       if (deckB && deckB.uri !== this._previewForUri) {
         this._previewSignedUrl = null;
         this._previewSignedExpiresAt = 0;
         this._previewWindowStart = 0;
         this._previewForUri = deckB.uri;
-        void this._presignPreviewForTrack(deckB, 0, DEFAULT_PREVIEW_WINDOW_SECONDS);
+        if (deckB.can_preview !== false) {
+          void this._presignPreviewForTrack(deckB, 0, DEFAULT_PREVIEW_WINDOW_SECONDS);
+        }
       }
     }
   }
@@ -356,9 +361,10 @@ export class MaDjPanel extends LitElement {
     start = 0,
     duration = DEFAULT_PREVIEW_WINDOW_SECONDS,
   ): Promise<void> {
-    if (!track.uri || !this.hass?.callWS) return;
-    const safeStart = Math.max(0, Math.floor(start));
-    const safeDuration = Math.max(5, Math.min(45, Math.round(duration)));
+    if (!track.uri || !this.hass?.callWS || track.can_preview === false) return;
+    const isLive = Boolean(track.is_live || track.media_type === 'radio');
+    const safeStart = isLive ? 0 : Math.max(0, Math.floor(start));
+    const safeDuration = isLive ? 600 : Math.max(5, Math.min(45, Math.round(duration)));
     this._previewSignSeq += 1;
     const seq = this._previewSignSeq;
     const payload: Record<string, string | number> = {
@@ -366,6 +372,7 @@ export class MaDjPanel extends LitElement {
       start: safeStart,
       duration: safeDuration,
     };
+    if (isLive) payload.live = 1;
     if (track.provider) payload.provider = track.provider;
     if (track.item_id) payload.item_id = track.item_id;
     const rawPath = `/api/ma_dj/preview?b64=${encodeBase64Url(JSON.stringify(payload))}`;
@@ -469,7 +476,7 @@ export class MaDjPanel extends LitElement {
       source_item_id: deckA.queue_item_id,
       queue_item_id: deckB.queue_item_id,
     };
-    if (this._cuePosition !== null && deckB.is_seekable) {
+    if (this._cuePosition !== null && deckB.is_seekable && !deckB.is_live) {
       payload.seek_position = this._cuePosition;
     }
 
@@ -477,15 +484,20 @@ export class MaDjPanel extends LitElement {
       const res = await this.hass.callWS<{ status?: string; ok?: boolean }>(payload);
       if (res?.status === 'accepted') {
         const cfg = this._state?.config ?? DEFAULT_CONFIG;
+        const isLiveTarget = Boolean(deckB.is_live);
+        const involvesLive = isLiveTarget || Boolean(deckA.is_live);
         const effectiveDuration =
           !cfg.dj_adaptive_transitions && cfg.dj_transition_preset === 'quick_cut'
             ? 2
-            : cfg.crossfade_duration;
+            : involvesLive
+              ? Math.min(cfg.crossfade_duration, 6)
+              : cfg.crossfade_duration;
         this._activeTransition = {
           targetQueueItemId: deckB.queue_item_id,
           targetTitle: deckB.title,
           startedAtMs: Date.now(),
           durationSec: effectiveDuration,
+          isLiveTarget,
         };
         this._manualDeckBId = null;
         this._cuePosition = null;
@@ -792,6 +804,15 @@ export class MaDjPanel extends LitElement {
               Limiter
             </button>
 
+            <button
+              class="limiter-btn ${cfg.dj_live_transitions ? 'active' : ''}"
+              @click=${() => this._onConfigChange({ dj_live_transitions: !cfg.dj_live_transitions })}
+              title=${t.topBar.liveTransitionsTitle}
+            >
+              <span class="led-dot"></span>
+              ${t.topBar.liveTransitions}
+            </button>
+
             <div class="cf-slider-wrap">
               <span>CF</span>
               <input
@@ -901,13 +922,15 @@ export class MaDjPanel extends LitElement {
                 st?.selected_queue_id &&
                 deckA &&
                 deckB &&
-                deckA.queue_item_id !== deckB.queue_item_id,
+                deckA.queue_item_id !== deckB.queue_item_id &&
+                deckB.can_transition !== false,
             )}
             .cuePosition=${this._cuePosition}
             .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm, lang)}
             .activeTransition=${this._activeTransition}
             .nowMs=${this._nowMs}
             .deckA=${deckA}
+            .deckB=${deckB}
             .deckBAlreadyBuffered=${deckBAlreadyBuffered}
             .transitionPending=${this._transitionPending}
             .transitionAcceptedLock=${this._transitionAcceptedLock}

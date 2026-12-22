@@ -138,6 +138,31 @@ export class MaDjDeckLive extends LitElement {
         animation: blink-red 0.75s ease-in-out infinite;
       }
 
+      .live-time-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: var(--dj-mono);
+        font-size: 26px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        color: #ff6b63;
+        background: var(--dj-red-dim);
+        border: 1px solid var(--dj-red);
+        border-radius: 8px;
+        padding: 4px 12px;
+        animation: blink-red 1.4s ease-in-out infinite;
+      }
+
+      .stream-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--dj-deck-a);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
       .elapsed-block {
         text-align: right;
         display: flex;
@@ -369,6 +394,7 @@ export class MaDjDeckLive extends LitElement {
         ? Math.min(40, (this.crossfadeDuration / duration) * 100)
         : 0;
     const isPlaying = deck.state === 'playing';
+    const isLive = Boolean(deck.is_live || !deck.is_seekable);
     const coverSrc = isSafeMediaUrl(this.imageUrl)
       ? this.imageUrl
       : isSafeMediaUrl(deck.image_url)
@@ -396,25 +422,34 @@ export class MaDjDeckLive extends LitElement {
           <div class="track-meta">
             <div class="track-title" title=${deck.title}>${deck.title}</div>
             <div class="track-artist" title=${deck.artist}>${deck.artist || t.unknownArtist}</div>
+            ${isLive && deck.stream_title
+              ? html`<div class="stream-title" title=${deck.stream_title}>♫ ${deck.stream_title}</div>`
+              : nothing}
             <div class="badges-row">
               <span class="bpm-badge">${formatBpm(deck.bpm)}</span>
               ${deck.camelot_key ? html`<span class="key-badge">${deck.camelot_key}</span>` : nothing}
-              ${!deck.is_seekable ? html`<span class="pill active-amber">LIVE STREAM</span>` : nothing}
+              ${isLive ? html`<span class="pill on-air">● LIVE</span>` : nothing}
             </div>
           </div>
         </div>
 
         <div class="time-display">
           <div>
-            <div class="elapsed-label">${t.remaining}</div>
-            <div class="remaining ${warning ? 'warning' : ''}">
-              ${formatRemainingTime(remaining)}
-            </div>
+            ${isLive
+              ? html`<div class="live-time-badge">● LIVE</div>`
+              : html`
+                  <div class="elapsed-label">${t.remaining}</div>
+                  <div class="remaining ${warning ? 'warning' : ''}">
+                    ${formatRemainingTime(remaining)}
+                  </div>
+                `}
           </div>
           <div class="elapsed-block">
             <span class="elapsed-label">${t.elapsed}</span>
             <span class="elapsed-val">
-              ${formatMediaTime(liveElapsed)} / ${formatMediaTime(duration)}
+              ${isLive
+                ? formatMediaTime(liveElapsed)
+                : `${formatMediaTime(liveElapsed)} / ${formatMediaTime(duration)}`}
             </span>
             ${deck.seek_offset > 0.5
               ? html`<span class="offset-note">Offset +${deck.seek_offset.toFixed(1)}s</span>`

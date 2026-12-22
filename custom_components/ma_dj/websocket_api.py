@@ -17,6 +17,7 @@ from .const import (
     CONF_DJ_BPM_SYNC,
     CONF_DJ_INTRO_SKIP_MAX_SECONDS,
     CONF_DJ_INTRO_SKIP_MODE,
+    CONF_DJ_LIVE_TRANSITIONS,
     CONF_DJ_MODE_ENABLED,
     CONF_DJ_OUTRO_TRIM_MODE,
     CONF_DJ_TRANSITION_PRESET,
@@ -72,6 +73,7 @@ _DJ_CONFIG_SCHEMA = vol.All(
                 vol.Range(min=MIN_INTRO_SKIP_MAX_SECONDS, max=MAX_INTRO_SKIP_MAX_SECONDS),
             ),
             vol.Optional(CONF_DJ_OUTRO_TRIM_MODE): vol.In(DJ_OUTRO_TRIM_MODES),
+            vol.Optional(CONF_DJ_LIVE_TRANSITIONS): bool,
         }
     ),
     vol.Length(min=1),

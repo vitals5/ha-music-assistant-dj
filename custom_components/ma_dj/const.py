@@ -6,7 +6,7 @@ import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.2.1"
+VERSION: Final = "0.3.0"
 
 # Frontend / sidebar panel registration
 FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")
@@ -92,6 +92,7 @@ CONF_DJ_BPM_SYNC: Final = "dj_bpm_sync"
 CONF_DJ_INTRO_SKIP_MODE: Final = "dj_intro_skip_mode"
 CONF_DJ_INTRO_SKIP_MAX_SECONDS: Final = "dj_intro_skip_max_seconds"
 CONF_DJ_OUTRO_TRIM_MODE: Final = "dj_outro_trim_mode"
+CONF_DJ_LIVE_TRANSITIONS: Final = "dj_live_transitions"
 
 # Exact option enums from vitals5/server (build/ha-dj-mode)
 DJ_TRANSITION_PRESETS: Final[tuple[str, ...]] = (
@@ -129,6 +130,7 @@ DEFAULT_DJ_CONFIG: Final[dict[str, Any]] = {
     CONF_DJ_INTRO_SKIP_MODE: "off",
     CONF_DJ_INTRO_SKIP_MAX_SECONDS: 20,
     CONF_DJ_OUTRO_TRIM_MODE: "off",
+    CONF_DJ_LIVE_TRANSITIONS: False,
 }
 
 ALLOWED_DJ_CONFIG_KEYS: Final[frozenset[str]] = frozenset(DEFAULT_DJ_CONFIG.keys())
@@ -146,6 +148,7 @@ PREVIEW_CHUNK_SIZE: Final = 16384
 DEFAULT_PREVIEW_DURATION: Final = 30
 MIN_PREVIEW_DURATION: Final = 5
 MAX_PREVIEW_DURATION: Final = 45
+LIVE_PREVIEW_MAX_SECONDS: Final = 600
 
 # Non-seekable media types
 NON_SEEKABLE_MEDIA_TYPES: Final[frozenset[str]] = frozenset({"radio", "audio_source"})

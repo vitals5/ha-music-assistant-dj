@@ -9,6 +9,8 @@ export interface DjStrings {
     on: string;
     off: string;
     limiterTitle: string;
+    liveTransitions: string;
+    liveTransitionsTitle: string;
     crossfadeAriaLabel: string;
   };
   banner: {
@@ -58,11 +60,14 @@ export interface DjStrings {
     startAt: (cue: string) => string;
     autoIntroSkip: string;
     bannerStarted: string;
+    bannerLiveBuffering: string;
     bannerCrossfading: string;
     remainingShort: (sec: number) => string;
     bannerAutoCrossfadeIn: string;
     warnSkipCrossfade: string;
     warnQueueCrossfade: string;
+    warnLiveTransitionsOff: string;
+    liveTransitionSub: string;
     infoDeckBBuffered: string;
     transitionPreset: string;
     adaptiveActive: string;
@@ -99,6 +104,9 @@ export interface DjStrings {
     cueListen: string;
     previewVolumeAriaLabel: string;
     liveStreamTooltip: string;
+    liveStreamNoCue: string;
+    connectingLiveStream: string;
+    singleStreamBlocked: string;
     scrubTooltip: string;
     windowLabel: (start: string, end: string) => string;
     emptyRailHint: string;
@@ -250,6 +258,8 @@ const DE_STRINGS: DjStrings = {
     on: 'AN',
     off: 'AUS',
     limiterTitle: 'Flow Master Limiter',
+    liveTransitions: 'Live (Radio)',
+    liveTransitionsTitle: 'Live-Übergänge für Internetradio & Echtzeit-Streams',
     crossfadeAriaLabel: 'Crossfade-Dauer in Sekunden',
   },
   banner: {
@@ -303,11 +313,14 @@ const DE_STRINGS: DjStrings = {
     startAt: (cue) => `Start ab ${cue}`,
     autoIntroSkip: 'Auto Intro-Skip',
     bannerStarted: '⚡ ÜBERGANG GESTARTET',
+    bannerLiveBuffering: '📡 PUFFERE LIVESTREAM & ÜBERBLENDE…',
     bannerCrossfading: '🌊 CROSSFADE LÄUFT',
     remainingShort: (sec) => `NOCH ${sec}s`,
     bannerAutoCrossfadeIn: '⏱ AUTO-CROSSFADE IN',
     warnSkipCrossfade: '⚠ Skip-Crossfade: AUS – aktivieren',
     warnQueueCrossfade: '⚠ Queue-Crossfade: AUS – aktivieren',
+    warnLiveTransitionsOff: '⚠ Live-Übergänge (Radio): AUS – aktivieren',
+    liveTransitionSub: 'Live-Übergang (Radio)',
     infoDeckBBuffered: '✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits)',
     transitionPreset: 'Transition Preset',
     adaptiveActive: 'ADAPTIV AKTIV',
@@ -357,6 +370,9 @@ const DE_STRINGS: DjStrings = {
     cueListen: '🎧 CUE LISTEN',
     previewVolumeAriaLabel: 'Preview-Lautstärke',
     liveStreamTooltip: 'Kein Cue-Point für Live-Streams',
+    liveStreamNoCue: 'LIVE STREAM – KEIN CUE-POINT',
+    connectingLiveStream: 'Verbinde Livestream…',
+    singleStreamBlocked: 'Vorhören nicht möglich – Quelle erlaubt nur einen Stream',
     scrubTooltip: 'Klicken oder ziehen zum Vorhören',
     windowLabel: (start, end) => `Fenster ${start}–${end} · überall vorspulbar`,
     emptyRailHint: 'Überall tippen/ziehen · CUE LISTEN hört ab Cursor vor',
@@ -511,6 +527,8 @@ const EN_STRINGS: DjStrings = {
     on: 'ON',
     off: 'OFF',
     limiterTitle: 'Flow Master Limiter',
+    liveTransitions: 'Live (Radio)',
+    liveTransitionsTitle: 'Live transitions for internet radio & realtime streams',
     crossfadeAriaLabel: 'Crossfade duration in seconds',
   },
   banner: {
@@ -564,11 +582,14 @@ const EN_STRINGS: DjStrings = {
     startAt: (cue) => `Start at ${cue}`,
     autoIntroSkip: 'Auto Intro-Skip',
     bannerStarted: '⚡ TRANSITION STARTED',
+    bannerLiveBuffering: '📡 BUFFERING LIVE STREAM & BLENDING…',
     bannerCrossfading: '🌊 CROSSFADING',
     remainingShort: (sec) => `${sec}s LEFT`,
     bannerAutoCrossfadeIn: '⏱ AUTO-CROSSFADE IN',
     warnSkipCrossfade: '⚠ Skip Crossfade: OFF – Enable',
     warnQueueCrossfade: '⚠ Queue Crossfade: OFF – Enable',
+    warnLiveTransitionsOff: '⚠ Live Transitions (Radio): OFF – Enable',
+    liveTransitionSub: 'Live Transition (Radio)',
     infoDeckBBuffered: '✓ Deck B is already in flow buffer (transition in progress)',
     transitionPreset: 'Transition Preset',
     adaptiveActive: 'ADAPTIVE ON',
@@ -618,6 +639,9 @@ const EN_STRINGS: DjStrings = {
     cueListen: '🎧 CUE LISTEN',
     previewVolumeAriaLabel: 'Preview volume',
     liveStreamTooltip: 'No cue point for live streams',
+    liveStreamNoCue: 'LIVE STREAM – NO CUE POINT',
+    connectingLiveStream: 'Connecting live stream…',
+    singleStreamBlocked: 'Preview unavailable – source allows only one stream',
     scrubTooltip: 'Click or drag to preview',
     windowLabel: (start, end) => `Window ${start}–${end} · seekable anywhere`,
     emptyRailHint: 'Tap/drag anywhere · CUE LISTEN previews from cursor',
