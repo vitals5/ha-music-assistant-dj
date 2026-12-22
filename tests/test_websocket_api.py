@@ -279,3 +279,77 @@ async def test_ws_seek_command(hass: Any) -> None:
         assert conn.errors == []
     finally:
         await coordinator.async_stop()
+
+
+async def test_ws_multi_source_search_radio_genres_and_browse(hass: Any) -> None:
+    """State exposes music providers and WS queue_action supports scoped search, radio genres, browse & albums."""
+    coordinator, fake, conn = await _setup_ws(hass)
+    try:
+        snap = coordinator.build_state_snapshot()
+        prov_ids = [p["instance_id"] for p in snap["providers"]]
+        assert prov_ids == ["radiobrowser--1", "spotify--1"]
+
+        handler = websocket_api._registered_commands["ma_dj/queue_action"]
+
+        # 1. Provider-scoped search with radio genre merge
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 40,
+                "type": "ma_dj/queue_action",
+                "action": "search",
+                "query": "house",
+                "media_types": ["track", "radio"],
+                "providers": ["spotify--1", "radiobrowser--1"],
+            },
+        )
+        search_res = dict(conn.results)[40]
+        uris = [t["uri"] for t in search_res["tracks"]]
+        assert "spotify--1://track/s1" in uris
+        assert "radiobrowser--1://radio/r1" in uris
+        assert "radiobrowser--1://radio/tag_house" in uris
+        search_cmd = next(c[1] for c in fake.commands if c[0] == "music/search")
+        assert search_cmd["providers"] == ["spotify--1", "radiobrowser--1"]
+        assert search_cmd["media_types"] == ["track", "radio"]
+
+        # 2. Library radios
+        await handler(hass, conn, {"id": 41, "type": "ma_dj/queue_action", "action": "radios"})
+        radio_res = dict(conn.results)[41]
+        assert radio_res["radio_provider_id"] == "radiobrowser--1"
+        assert radio_res["tracks"][0]["media_type"] == "radio"
+        assert radio_res["tracks"][0]["provider_name"] == "RadioBrowser"
+
+        # 3. Radio genres
+        await handler(hass, conn, {"id": 42, "type": "ma_dj/queue_action", "action": "radio_genres"})
+        genre_res = dict(conn.results)[42]
+        assert [g["tag"] for g in genre_res["genres"]] == ["house", "techno"]
+
+        # 4. Browse provider root / folder
+        await handler(
+            hass,
+            conn,
+            {"id": 43, "type": "ma_dj/queue_action", "action": "browse", "path": "spotify--1://"},
+        )
+        browse_res = dict(conn.results)[43]
+        assert len(browse_res["folders"]) == 1
+        assert browse_res["folders"][0]["name"] == "Genres & Moods"
+        assert browse_res["tracks"][0]["uri"] == "spotify--1://track/b1"
+
+        # 5. Album tracks
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 44,
+                "type": "ma_dj/queue_action",
+                "action": "album_tracks",
+                "provider": "spotify--1",
+                "item_id": "sp_al1",
+            },
+        )
+        album_res = dict(conn.results)[44]
+        assert album_res["tracks"][0]["uri"] == "spotify--1://track/at1"
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()

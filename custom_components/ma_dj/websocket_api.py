@@ -33,6 +33,7 @@ from .const import (
     MIN_CROSSFADE_DURATION,
     MIN_INTRO_SKIP_MAX_SECONDS,
     QUEUE_ACTIONS,
+    SEARCH_MEDIA_TYPES,
     TRANSPORT_COMMANDS,
     WS_GET_WAVEFORM,
     WS_GUEST_CONFIG_GET,
@@ -151,7 +152,7 @@ def _sign_payload_images(
         copied["deck_a"] = _sign_item_image(hass, connection, copied["deck_a"])
     if "deck_b_default" in copied:
         copied["deck_b_default"] = _sign_item_image(hass, connection, copied["deck_b_default"])
-    for list_key in ("queue_items", "tracks", "playlists"):
+    for list_key in ("queue_items", "tracks", "playlists", "folders"):
         items = copied.get(list_key)
         if isinstance(items, list):
             copied[list_key] = [
@@ -270,6 +271,7 @@ async def ws_set_config(
         vol.Required("queue_item_id"): str,
         vol.Optional("source_item_id"): vol.Any(None, str),
         vol.Optional("seek_position"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
+        vol.Optional("hard_cut", default=False): bool,
         vol.Optional("entry_id"): str,
     }
 )
@@ -279,7 +281,7 @@ async def ws_trigger_transition(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Request an explicit flow transition onto Deck B's loaded queue item."""
+    """Request an explicit flow transition onto Deck B's loaded queue item (or hard cut)."""
     coordinator = _get_coordinator(hass, msg.get("entry_id"))
     if coordinator is None:
         connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
@@ -290,6 +292,7 @@ async def ws_trigger_transition(
             queue_item_id=msg["queue_item_id"],
             source_item_id=msg.get("source_item_id"),
             seek_position=msg.get("seek_position"),
+            hard_cut=bool(msg.get("hard_cut", False)),
         )
     except Exception as err:
         _LOGGER.warning("Failed to trigger flow transition: %s", err)
@@ -308,7 +311,11 @@ async def ws_trigger_transition(
         vol.Optional("target_index"): vol.Coerce(int),
         vol.Optional("uri"): str,
         vol.Optional("query"): str,
-        vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+        vol.Optional("search"): str,
+        vol.Optional("path"): str,
+        vol.Optional("media_types"): [vol.In(SEARCH_MEDIA_TYPES)],
+        vol.Optional("providers"): [str],
+        vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=150)),
         vol.Optional("item_id"): str,
         vol.Optional("provider"): str,
         vol.Optional("entry_id"): str,

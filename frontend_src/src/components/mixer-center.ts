@@ -607,9 +607,25 @@ export class MaDjMixerCenter extends LitElement {
       deckARemaining > 0 &&
       deckARemaining <= cfg.crossfade_duration;
     const involvesLive = Boolean(this.deckA?.is_live || this.deckB?.is_live);
+    const isHardCutMode = Boolean(
+      this.deckA &&
+        this.deckB &&
+        (this.deckB.transition_mode === 'hard_cut' ||
+          !this.deckA.flow_active ||
+          !cfg.dj_mode_enabled ||
+          !this.player?.crossfade_enabled ||
+          !cfg.crossfade_on_skip ||
+          (involvesLive && !cfg.dj_live_transitions)),
+    );
     const showSkipCfWarn = cfg.dj_mode_enabled && !cfg.crossfade_on_skip;
     const showQueueCfWarn = Boolean(this.player && !this.player.crossfade_enabled);
     const showLiveOffWarn = involvesLive && cfg.dj_mode_enabled && !cfg.dj_live_transitions;
+    const showRadioNoFlowInfo = Boolean(
+      this.deckA?.is_live &&
+        !this.deckA?.flow_active &&
+        cfg.dj_mode_enabled &&
+        cfg.dj_live_transitions,
+    );
     const showBufferedHint = this.deckBAlreadyBuffered && this.cuePosition === null;
     const btnLocked = this.transitionPending || this.transitionAcceptedLock;
 
@@ -631,11 +647,15 @@ export class MaDjMixerCenter extends LitElement {
                 ? t.waitingForServer
                 : this.transitionAcceptedLock
                   ? t.doubleTapGuard
-                  : involvesLive
-                    ? t.liveTransitionSub
-                    : this.cuePosition !== null
-                      ? t.startAt(formatCuePoint(this.cuePosition))
-                      : t.autoIntroSkip}
+                  : isHardCutMode
+                    ? this.cuePosition !== null && !this.deckB?.is_live
+                      ? t.directSwitchAt(formatCuePoint(this.cuePosition))
+                      : t.directSwitchSub
+                    : involvesLive
+                      ? t.liveTransitionSub
+                      : this.cuePosition !== null
+                        ? t.startAt(formatCuePoint(this.cuePosition))
+                        : t.autoIntroSkip}
             </span>
           </button>
 
@@ -698,9 +718,16 @@ export class MaDjMixerCenter extends LitElement {
                   `
                 : ''}
 
-          ${showSkipCfWarn || showQueueCfWarn || showLiveOffWarn || showBufferedHint
+          ${showSkipCfWarn || showQueueCfWarn || showLiveOffWarn || showRadioNoFlowInfo || showBufferedHint
             ? html`
                 <div class="diag-list">
+                  ${showRadioNoFlowInfo
+                    ? html`
+                        <div class="diag-chip info">
+                          ${t.infoRadioNoFlow}
+                        </div>
+                      `
+                    : ''}
                   ${showLiveOffWarn
                     ? html`
                         <button

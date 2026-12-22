@@ -187,6 +187,7 @@ describe('i18n localization (DE / EN)', () => {
 
   it('localizes flow_transition status messages in DE and EN', () => {
     const statuses = [
+      'hard_cut',
       'already_buffered',
       'source_changed',
       'busy',

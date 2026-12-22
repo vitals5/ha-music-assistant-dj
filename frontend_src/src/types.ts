@@ -55,6 +55,8 @@ export interface MaDjQueueItem {
   can_seek?: boolean;
   can_preview?: boolean;
   can_transition?: boolean;
+  can_hard_cut?: boolean;
+  transition_mode?: 'flow' | 'hard_cut';
   source_warning?: string | null;
   source_warning_code?: string | null;
   provider: string | null;
@@ -84,10 +86,43 @@ export interface MaDjSearchTrack {
   image_url: string | null;
   bpm: number | null;
   provider: string | null;
+  provider_name?: string | null;
   item_id: string | null;
   media_type?: string;
   is_live?: boolean;
   is_seekable: boolean;
+  is_container?: boolean;
+}
+
+export interface MaDjProvider {
+  instance_id: string;
+  domain: string;
+  name: string;
+  supports_search: boolean;
+  supports_browse: boolean;
+  is_radio_provider: boolean;
+  is_streaming: boolean;
+}
+
+export interface MaDjBrowseFolder {
+  name: string;
+  path: string;
+  provider: string;
+  item_id: string;
+  is_playable: boolean;
+  image_url: string | null;
+}
+
+export interface MaDjRadioGenre {
+  name: string;
+  tag: string;
+  path: string;
+}
+
+export interface SearchRequestDetail {
+  query: string;
+  mediaTypes: Array<'track' | 'radio' | 'playlist' | 'album'>;
+  providers: string[];
 }
 
 export interface MaDjPlaylist {
@@ -234,6 +269,7 @@ export interface MaDjState {
   index_in_buffer?: number | null;
   last_locked_index?: number | null;
   players: MaDjPlayer[];
+  providers?: MaDjProvider[];
   config: MaDjConfig;
   deck_a: MaDjDeckA | null;
   deck_b_default: MaDjQueueItem | null;
@@ -251,6 +287,7 @@ export interface ActiveTransitionState {
 
 export type FlowTransitionStatus =
   | 'accepted'
+  | 'hard_cut'
   | 'already_buffered'
   | 'source_changed'
   | 'busy'

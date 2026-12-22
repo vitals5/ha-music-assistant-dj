@@ -4,13 +4,16 @@ import type {
   ActiveTransitionState,
   DjLanguage,
   HomeAssistant,
+  MaDjBrowseFolder,
   MaDjConfig,
   MaDjPlaylist,
   MaDjQueueItem,
+  MaDjRadioGenre,
   MaDjSearchTrack,
   MaDjState,
   PreviewRequestDetail,
   PwaContext,
+  SearchRequestDetail,
   TransitionFeedback,
 } from './types';
 import {
@@ -79,6 +82,10 @@ export class MaDjPanel extends LitElement {
   @state() private _waveformForUri: string | null = null;
   @state() private _searchResults: MaDjSearchTrack[] = [];
   @state() private _playlists: MaDjPlaylist[] = [];
+  @state() private _browseFolders: MaDjBrowseFolder[] = [];
+  @state() private _browseBreadcrumbs: Array<{ label: string; path: string }> = [];
+  @state() private _radioGenres: MaDjRadioGenre[] = [];
+  @state() private _radioProviderId: string | null = null;
   @state() private _loadingSearch = false;
   @state() private _activeTransition: ActiveTransitionState | null = null;
   @state() private _transitionPending = false;
@@ -313,6 +320,9 @@ export class MaDjPanel extends LitElement {
     for (const track of this._searchResults) {
       if (track.image_url) urls.add(track.image_url);
     }
+    for (const folder of this._browseFolders) {
+      if (folder.image_url) urls.add(folder.image_url);
+    }
 
     const now = Date.now();
     for (const rawUrl of urls) {
@@ -502,6 +512,16 @@ export class MaDjPanel extends LitElement {
         this._manualDeckBId = null;
         this._cuePosition = null;
         this._setAcceptedLock();
+      } else if (res?.status === 'hard_cut') {
+        this._activeTransition = null;
+        this._manualDeckBId = null;
+        this._cuePosition = null;
+        this._setAcceptedLock();
+        this._showTransitionFeedback({
+          status: 'hard_cut',
+          kind: 'info',
+          message: getStrings(this._lang).mixer.hardCutStarted(deckB.title),
+        });
       } else {
         // Declined: NEVER display as started, NEVER fall back to play_index.
         // For already_buffered, leave any existing _activeTransition alone.
@@ -587,21 +607,123 @@ export class MaDjPanel extends LitElement {
     });
   }
 
-  private async _onSearchTracks(ev: CustomEvent<string>): Promise<void> {
+  private async _onSearchTracks(ev: CustomEvent<SearchRequestDetail | string>): Promise<void> {
     if (!this.hass?.callWS) return;
+    const rawDetail = ev.detail;
+    const query = typeof rawDetail === 'string' ? rawDetail : rawDetail.query;
+    const mediaTypes =
+      typeof rawDetail === 'string' ? ['track', 'radio'] : rawDetail.mediaTypes;
+    const providers = typeof rawDetail === 'string' ? [] : rawDetail.providers;
+    this._browseFolders = [];
+    this._browseBreadcrumbs = [];
     this._loadingSearch = true;
     try {
-      const res = await this.hass.callWS<{ tracks?: MaDjSearchTrack[] }>({
+      const msg: Record<string, unknown> = {
         type: 'ma_dj/queue_action',
         action: 'search',
-        query: ev.detail,
-        limit: 25,
-      });
+        query,
+        media_types: mediaTypes,
+        limit: 30,
+      };
+      if (providers.length > 0) {
+        msg.providers = providers;
+      }
+      const res = await this.hass.callWS<{ tracks?: MaDjSearchTrack[] }>(msg);
       this._searchResults = res?.tracks ?? [];
       this._signVisibleImages();
     } finally {
       this._loadingSearch = false;
     }
+  }
+
+  private async _onLoadLibraryRadios(): Promise<void> {
+    if (!this.hass?.callWS) return;
+    this._browseFolders = [];
+    this._browseBreadcrumbs = [];
+    this._loadingSearch = true;
+    try {
+      const res = await this.hass.callWS<{
+        tracks?: MaDjSearchTrack[];
+        radio_provider_id?: string | null;
+      }>({
+        type: 'ma_dj/queue_action',
+        action: 'radios',
+        limit: 50,
+      });
+      this._searchResults = res?.tracks ?? [];
+      if (res?.radio_provider_id) {
+        this._radioProviderId = res.radio_provider_id;
+      }
+      this._signVisibleImages();
+    } finally {
+      this._loadingSearch = false;
+    }
+  }
+
+  private async _onLoadRadioGenres(): Promise<void> {
+    if (!this.hass?.callWS) return;
+    try {
+      const res = await this.hass.callWS<{
+        genres?: MaDjRadioGenre[];
+        provider?: string | null;
+      }>({
+        type: 'ma_dj/queue_action',
+        action: 'radio_genres',
+      });
+      this._radioGenres = res?.genres ?? [];
+      if (res?.provider) {
+        this._radioProviderId = res.provider;
+      }
+    } catch {
+      this._radioGenres = [];
+    }
+  }
+
+  private async _onBrowsePath(
+    ev: CustomEvent<{ path: string; label: string; reset?: boolean }>,
+  ): Promise<void> {
+    if (!this.hass?.callWS) return;
+    const { path, label, reset } = ev.detail;
+    this._loadingSearch = true;
+    try {
+      const res = await this.hass.callWS<{
+        path?: string;
+        folders?: MaDjBrowseFolder[];
+        tracks?: MaDjSearchTrack[];
+      }>({
+        type: 'ma_dj/queue_action',
+        action: 'browse',
+        path,
+        limit: 100,
+      });
+      this._browseFolders = res?.folders ?? [];
+      this._searchResults = res?.tracks ?? [];
+      if (reset) {
+        this._browseBreadcrumbs = [{ label, path }];
+      } else {
+        this._browseBreadcrumbs = [...this._browseBreadcrumbs, { label, path }];
+      }
+      this._signVisibleImages();
+    } finally {
+      this._loadingSearch = false;
+    }
+  }
+
+  private async _onBrowseBack(): Promise<void> {
+    if (this._browseBreadcrumbs.length <= 1) {
+      this._browseFolders = [];
+      this._browseBreadcrumbs = [];
+      this._searchResults = [];
+      return;
+    }
+    const nextCrumbs = this._browseBreadcrumbs.slice(0, -1);
+    const target = nextCrumbs[nextCrumbs.length - 1];
+    this._browseBreadcrumbs = nextCrumbs.slice(0, -1);
+    await this._onBrowsePath(
+      new CustomEvent('browse-path', {
+        detail: { path: target.path, label: target.label, reset: false },
+      }),
+    );
   }
 
   private async _onLoadPlaylists(): Promise<void> {
@@ -613,16 +735,53 @@ export class MaDjPanel extends LitElement {
     this._playlists = res?.playlists ?? [];
   }
 
-  private async _onSelectPlaylist(ev: CustomEvent<MaDjPlaylist>): Promise<void> {
+  private async _onSelectPlaylist(
+    ev: CustomEvent<MaDjPlaylist | MaDjSearchTrack>,
+  ): Promise<void> {
     if (!this.hass?.callWS) return;
+    const item = ev.detail;
+    if (!item.item_id || !item.provider) return;
+    const label = 'name' in item ? item.name : item.title;
+    const fromContainer = !('name' in item);
     this._loadingSearch = true;
     try {
       const res = await this.hass.callWS<{ tracks?: MaDjSearchTrack[] }>({
         type: 'ma_dj/queue_action',
         action: 'playlist_tracks',
-        item_id: ev.detail.item_id,
-        provider: ev.detail.provider,
+        item_id: item.item_id,
+        provider: item.provider,
       });
+      if (fromContainer) {
+        this._browseFolders = [];
+        this._browseBreadcrumbs = [
+          ...this._browseBreadcrumbs,
+          { label, path: item.uri },
+        ];
+      }
+      this._searchResults = res?.tracks ?? [];
+      this._signVisibleImages();
+    } finally {
+      this._loadingSearch = false;
+    }
+  }
+
+  private async _onSelectAlbum(ev: CustomEvent<MaDjSearchTrack>): Promise<void> {
+    if (!this.hass?.callWS) return;
+    const album = ev.detail;
+    if (!album.item_id || !album.provider) return;
+    this._loadingSearch = true;
+    try {
+      const res = await this.hass.callWS<{ tracks?: MaDjSearchTrack[] }>({
+        type: 'ma_dj/queue_action',
+        action: 'album_tracks',
+        item_id: album.item_id,
+        provider: album.provider,
+      });
+      this._browseFolders = [];
+      this._browseBreadcrumbs = [
+        ...this._browseBreadcrumbs,
+        { label: album.title, path: album.uri },
+      ];
       this._searchResults = res?.tracks ?? [];
       this._signVisibleImages();
     } finally {
@@ -923,7 +1082,7 @@ export class MaDjPanel extends LitElement {
                 deckA &&
                 deckB &&
                 deckA.queue_item_id !== deckB.queue_item_id &&
-                deckB.can_transition !== false,
+                (deckB.can_transition !== false || deckB.can_hard_cut !== false),
             )}
             .cuePosition=${this._cuePosition}
             .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm, lang)}
@@ -969,6 +1128,11 @@ export class MaDjPanel extends LitElement {
           .loadedDeckBId=${deckB?.queue_item_id ?? null}
           .searchResults=${this._searchResults}
           .playlists=${this._playlists}
+          .providers=${st?.providers ?? []}
+          .browseFolders=${this._browseFolders}
+          .browseBreadcrumbs=${this._browseBreadcrumbs}
+          .radioGenres=${this._radioGenres}
+          .radioProviderId=${this._radioProviderId}
           .loadingSearch=${this._loadingSearch}
           .signedImages=${signedImageMap}
           .guestModeEnabled=${Boolean(guest?.enabled)}
@@ -978,8 +1142,13 @@ export class MaDjPanel extends LitElement {
           @queue-move=${this._onQueueMove}
           @queue-remove=${this._onQueueRemove}
           @search-tracks=${this._onSearchTracks}
+          @load-library-radios=${this._onLoadLibraryRadios}
+          @load-radio-genres=${this._onLoadRadioGenres}
+          @browse-path=${this._onBrowsePath}
+          @browse-back=${this._onBrowseBack}
           @load-playlists=${this._onLoadPlaylists}
           @select-playlist=${this._onSelectPlaylist}
+          @select-album=${this._onSelectAlbum}
           @search-load-deck-b=${this._onSearchLoadDeckB}
           @search-add-queue=${this._onSearchAddQueue}
         ></ma-dj-queue-browser>

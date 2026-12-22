@@ -6,7 +6,7 @@ import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.3.1"
+VERSION: Final = "0.4.0"
 
 # Frontend / sidebar panel registration
 FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")
@@ -179,6 +179,25 @@ QUEUE_ACTIONS: Final[tuple[str, ...]] = (
     "search",
     "playlists",
     "playlist_tracks",
+    "album_tracks",
+    "radios",
+    "radio_genres",
+    "browse",
+)
+SEARCH_MEDIA_TYPES: Final[tuple[str, ...]] = ("track", "radio", "playlist", "album")
+RADIO_PROVIDER_DOMAINS: Final[frozenset[str]] = frozenset(
+    {
+        "radiobrowser",
+        "tunein",
+        "radioparadise",
+        "iheartradio",
+        "abc_radio_network",
+        "ai_radio",
+        "orf_radiothek",
+        "sverigesradio",
+        "mammamiradio",
+        "radio_playlist",
+    }
 )
 TRANSPORT_COMMANDS: Final[tuple[str, ...]] = ("play", "pause", "play_pause")
 

@@ -1,6 +1,15 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import type { DjLanguage, MaDjPlaylist, MaDjQueueItem, MaDjSearchTrack } from '../types';
+import type {
+  DjLanguage,
+  MaDjBrowseFolder,
+  MaDjPlaylist,
+  MaDjProvider,
+  MaDjQueueItem,
+  MaDjRadioGenre,
+  MaDjSearchTrack,
+  SearchRequestDetail,
+} from '../types';
 import { formatBpm, formatMediaTime, isSafeMediaUrl } from '../utils/dj-helpers';
 import { getStrings } from '../utils/i18n';
 import { traktorThemeStyles } from '../styles/traktor-theme';
@@ -356,6 +365,102 @@ export class MaDjQueueBrowser extends LitElement {
         background: var(--dj-deck-b-dim);
       }
 
+      .mode-pills,
+      .provider-strip,
+      .radio-quick-bar,
+      .genre-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+
+      .mode-pill,
+      .provider-chip {
+        padding: 5px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface-elevated);
+        color: var(--dj-text-muted);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 120ms ease;
+      }
+
+      .mode-pill.active {
+        border-color: var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+        color: var(--dj-deck-a);
+      }
+
+      .provider-chip.active {
+        border-color: var(--dj-deck-b);
+        background: var(--dj-deck-b-dim);
+        color: var(--dj-deck-b);
+      }
+
+      .provider-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        margin-left: 6px;
+        border-radius: 4px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface);
+        color: var(--dj-text-muted);
+        font-family: var(--dj-mono);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        vertical-align: middle;
+      }
+
+      .breadcrumb-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding: 6px 8px;
+        border-radius: 7px;
+        background: var(--dj-surface-elevated);
+        border: 1px solid var(--dj-border);
+        min-width: 0;
+      }
+
+      .breadcrumb-label {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--dj-text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .folder-row {
+        cursor: pointer;
+      }
+
+      .folder-row:hover {
+        border-color: var(--dj-deck-a);
+      }
+
+      .genre-filter {
+        width: 100%;
+        min-width: 0;
+        margin-bottom: 8px;
+        background: var(--dj-surface-elevated);
+        border: 1px solid var(--dj-border-strong);
+        border-radius: 7px;
+        padding: 6px 10px;
+        font-size: 12px;
+        outline: none;
+      }
+
+      .genre-filter:focus {
+        border-color: var(--dj-deck-b);
+      }
+
       .empty-hint {
         padding: 20px;
         text-align: center;
@@ -370,11 +475,21 @@ export class MaDjQueueBrowser extends LitElement {
   @property({ type: String }) loadedDeckBId: string | null = null;
   @property({ type: Array }) searchResults: MaDjSearchTrack[] = [];
   @property({ type: Array }) playlists: MaDjPlaylist[] = [];
+  @property({ type: Array }) providers: MaDjProvider[] = [];
+  @property({ type: Array }) browseFolders: MaDjBrowseFolder[] = [];
+  @property({ type: Array }) browseBreadcrumbs: Array<{ label: string; path: string }> = [];
+  @property({ type: Array }) radioGenres: MaDjRadioGenre[] = [];
+  @property({ type: String }) radioProviderId: string | null = null;
   @property({ type: Boolean }) loadingSearch = false;
   @property({ type: Object }) signedImages: Record<string, string> = {};
   @property({ type: Boolean }) guestModeEnabled = false;
 
   @state() private _activeTab: 'queue' | 'search' = 'queue';
+  @state() private _searchMode: 'all' | 'tracks' | 'radio' | 'playlists' | 'browse' = 'all';
+  @state() private _selectedProvider = '';
+  @state() private _radioSubView: 'search' | 'library' | 'popular' | 'genres' = 'search';
+  @state() private _genreFilter = '';
+  @state() private _activeGenreTag: string | null = null;
   @state() private _query = '';
   @state() private _dragSourceId: string | null = null;
   @state() private _dragSourceIdx = -1;
@@ -405,12 +520,154 @@ export class MaDjQueueBrowser extends LitElement {
     }
   }
 
+  private _getSearchMediaTypes(): SearchRequestDetail['mediaTypes'] {
+    if (this._searchMode === 'radio') return ['radio'];
+    if (this._searchMode === 'tracks') return ['track', 'playlist', 'album'];
+    return ['track', 'radio'];
+  }
+
+  private _getVisibleProviders(): MaDjProvider[] {
+    if (this._searchMode === 'radio') {
+      return this.providers.filter((p) => p.is_radio_provider);
+    }
+    if (this._searchMode === 'tracks') {
+      return this.providers.filter((p) => !p.is_radio_provider);
+    }
+    return this.providers;
+  }
+
+  private _findRadioBrowserProviderId(): string | null {
+    return (
+      this.radioProviderId ??
+      this.providers.find((p) => p.domain === 'radiobrowser')?.instance_id ??
+      null
+    );
+  }
+
+  private _emitSearch(): void {
+    const query = this._query.trim();
+    if (!query) return;
+    this._activePlaylistId = null;
+    this._activeGenreTag = null;
+    const detail: SearchRequestDetail = {
+      query,
+      mediaTypes: this._getSearchMediaTypes(),
+      providers: this._selectedProvider ? [this._selectedProvider] : [],
+    };
+    this.dispatchEvent(new CustomEvent('search-tracks', { detail, bubbles: true, composed: true }));
+  }
+
+  private _switchSearchMode(mode: 'all' | 'tracks' | 'radio' | 'playlists' | 'browse'): void {
+    const t = getStrings(this.lang).queue;
+    this._searchMode = mode;
+    this._activePlaylistId = null;
+    if (mode === 'playlists') {
+      if (this.playlists.length === 0) {
+        this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
+      }
+      return;
+    }
+    if (mode === 'radio') {
+      if (
+        this._selectedProvider &&
+        this._selectedProvider !== 'library' &&
+        !this.providers.some(
+          (p) => p.instance_id === this._selectedProvider && p.is_radio_provider,
+        )
+      ) {
+        this._selectedProvider = '';
+      }
+      if (!this._query.trim()) {
+        this._radioSubView = 'library';
+        this.dispatchEvent(
+          new CustomEvent('load-library-radios', { bubbles: true, composed: true }),
+        );
+      } else {
+        this._radioSubView = 'search';
+        this._emitSearch();
+      }
+      return;
+    }
+    if (mode === 'browse') {
+      this.dispatchEvent(
+        new CustomEvent('browse-path', {
+          detail: { path: 'root', label: t.modeBrowse, reset: true },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      return;
+    }
+    if (
+      mode === 'tracks' &&
+      this._selectedProvider &&
+      this._selectedProvider !== 'library' &&
+      this.providers.some((p) => p.instance_id === this._selectedProvider && p.is_radio_provider)
+    ) {
+      this._selectedProvider = '';
+    }
+    if (this._query.trim()) {
+      this._emitSearch();
+    }
+  }
+
+  private _onSelectProviderFilter(providerId: string): void {
+    this._selectedProvider = providerId;
+    if (this._query.trim()) {
+      this._emitSearch();
+    }
+  }
+
   private _onSearchSubmit(ev: Event): void {
     ev.preventDefault();
-    this._activePlaylistId = null;
+    this._radioSubView = 'search';
+    this._emitSearch();
+  }
+
+  private _onBrowseSelectedProvider(prov: MaDjProvider): void {
+    this._searchMode = 'browse';
     this.dispatchEvent(
-      new CustomEvent('search-tracks', {
-        detail: this._query.trim(),
+      new CustomEvent('browse-path', {
+        detail: { path: `${prov.instance_id}://`, label: prov.name, reset: true },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private _onRadioSubView(view: 'library' | 'popular' | 'genres'): void {
+    const t = getStrings(this.lang).queue;
+    this._radioSubView = view;
+    this._activeGenreTag = null;
+    if (view === 'library') {
+      this.dispatchEvent(
+        new CustomEvent('load-library-radios', { bubbles: true, composed: true }),
+      );
+      return;
+    }
+    const rbId = this._findRadioBrowserProviderId();
+    if (view === 'popular' && rbId) {
+      this.dispatchEvent(
+        new CustomEvent('browse-path', {
+          detail: { path: `${rbId}://popularity/popular`, label: t.radioPopular, reset: true },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      return;
+    }
+    if (view === 'genres' && this.radioGenres.length === 0) {
+      this.dispatchEvent(
+        new CustomEvent('load-radio-genres', { bubbles: true, composed: true }),
+      );
+    }
+  }
+
+  private _onGenreClick(genre: MaDjRadioGenre): void {
+    this._activeGenreTag = genre.tag;
+    this.dispatchEvent(
+      new CustomEvent('browse-path', {
+        detail: { path: genre.path, label: genre.name, reset: true },
         bubbles: true,
         composed: true,
       }),
@@ -662,27 +919,180 @@ export class MaDjQueueBrowser extends LitElement {
 
   private _renderSearchTab() {
     const t = getStrings(this.lang).queue;
-    return html`
-      <form class="search-bar" @submit=${this._onSearchSubmit}>
-        <input
-          type="search"
-          placeholder=${t.searchPlaceholder}
-          .value=${this._query}
-          @input=${(ev: Event) => {
-            this._query = (ev.target as HTMLInputElement).value;
-          }}
-        />
-        <button class="search-btn" type="submit">
-          ${this.loadingSearch ? t.searching : t.search}
-        </button>
-      </form>
+    const showSearchBar =
+      this._searchMode === 'all' || this._searchMode === 'tracks' || this._searchMode === 'radio';
+    const visibleProviders = this._getVisibleProviders();
+    const showProviderStrip =
+      showSearchBar && (visibleProviders.length > 0 || this._searchMode !== 'radio');
+    const selectedProviderObj = this._selectedProvider
+      ? this.providers.find((p) => p.instance_id === this._selectedProvider) ?? null
+      : null;
+    const rbId = this._findRadioBrowserProviderId();
+    const genreNeedle = this._genreFilter.trim().toLowerCase();
+    const filteredGenres = genreNeedle
+      ? this.radioGenres.filter(
+          (g) =>
+            g.name.toLowerCase().includes(genreNeedle) ||
+            g.tag.toLowerCase().includes(genreNeedle),
+        )
+      : this.radioGenres;
+    const showFolders = this._searchMode === 'browse' && this.browseFolders.length > 0;
+    const emptyHint =
+      this._searchMode === 'radio'
+        ? t.emptyRadioHint
+        : this._searchMode === 'browse'
+          ? t.emptyBrowseHint
+          : t.emptySearchHint;
 
-      ${this.playlists.length > 0
+    return html`
+      <div class="mode-pills" role="tablist">
+        <button
+          type="button"
+          class="mode-pill ${this._searchMode === 'all' ? 'active' : ''}"
+          @click=${() => this._switchSearchMode('all')}
+        >${t.modeAll}</button>
+        <button
+          type="button"
+          class="mode-pill ${this._searchMode === 'tracks' ? 'active' : ''}"
+          @click=${() => this._switchSearchMode('tracks')}
+        >${t.modeTracks}</button>
+        <button
+          type="button"
+          class="mode-pill ${this._searchMode === 'radio' ? 'active' : ''}"
+          @click=${() => this._switchSearchMode('radio')}
+        >${t.modeRadio}</button>
+        <button
+          type="button"
+          class="mode-pill ${this._searchMode === 'playlists' ? 'active' : ''}"
+          @click=${() => this._switchSearchMode('playlists')}
+        >${t.modePlaylists}</button>
+        <button
+          type="button"
+          class="mode-pill ${this._searchMode === 'browse' ? 'active' : ''}"
+          @click=${() => this._switchSearchMode('browse')}
+        >${t.modeBrowse}</button>
+      </div>
+
+      ${showSearchBar
+        ? html`
+            <div class="search-bar" role="search">
+              <input
+                type="search"
+                placeholder=${t.searchPlaceholder}
+                .value=${this._query}
+                @input=${(ev: Event) => {
+                  this._query = (ev.target as HTMLInputElement).value;
+                }}
+                @keydown=${(ev: KeyboardEvent) => {
+                  if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    this._onSearchSubmit(ev);
+                  }
+                }}
+              />
+              <button class="search-btn" type="button" @click=${this._onSearchSubmit}>
+                ${this.loadingSearch ? t.searching : t.search}
+              </button>
+            </div>
+          `
+        : nothing}
+
+      ${showProviderStrip
+        ? html`
+            <div class="provider-strip">
+              <button
+                type="button"
+                class="provider-chip ${this._selectedProvider === '' ? 'active' : ''}"
+                @click=${() => this._onSelectProviderFilter('')}
+              >${t.sourceAll}</button>
+              <button
+                type="button"
+                class="provider-chip ${this._selectedProvider === 'library' ? 'active' : ''}"
+                @click=${() => this._onSelectProviderFilter('library')}
+              >${t.sourceLibrary}</button>
+              ${visibleProviders.map(
+                (prov) => html`
+                  <button
+                    type="button"
+                    class="provider-chip ${this._selectedProvider === prov.instance_id ? 'active' : ''}"
+                    @click=${() => this._onSelectProviderFilter(prov.instance_id)}
+                  >${prov.name}</button>
+                `,
+              )}
+              ${selectedProviderObj &&
+              selectedProviderObj.supports_browse &&
+              !this._query.trim()
+                ? html`
+                    <button
+                      type="button"
+                      class="row-btn deck-b"
+                      @click=${() => this._onBrowseSelectedProvider(selectedProviderObj)}
+                    >${t.browseProviderBtn(selectedProviderObj.name)}</button>
+                  `
+                : nothing}
+            </div>
+          `
+        : nothing}
+
+      ${this._searchMode === 'radio'
+        ? html`
+            <div class="radio-quick-bar">
+              <button
+                type="button"
+                class="playlist-chip ${this._radioSubView === 'library' ? 'active' : ''}"
+                @click=${() => this._onRadioSubView('library')}
+              >${t.radioLibrary}</button>
+              ${rbId
+                ? html`
+                    <button
+                      type="button"
+                      class="playlist-chip ${this._radioSubView === 'popular' ? 'active' : ''}"
+                      @click=${() => this._onRadioSubView('popular')}
+                    >${t.radioPopular}</button>
+                    <button
+                      type="button"
+                      class="playlist-chip ${this._radioSubView === 'genres' ? 'active' : ''}"
+                      @click=${() => this._onRadioSubView('genres')}
+                    >${t.radioGenres}</button>
+                  `
+                : nothing}
+            </div>
+            ${this._radioSubView === 'genres'
+              ? rbId
+                ? html`
+                    <input
+                      type="search"
+                      class="genre-filter"
+                      placeholder=${t.genreFilterPlaceholder}
+                      .value=${this._genreFilter}
+                      @input=${(ev: Event) => {
+                        this._genreFilter = (ev.target as HTMLInputElement).value;
+                      }}
+                    />
+                    <div class="genre-strip">
+                      ${filteredGenres.slice(0, 60).map(
+                        (genre) => html`
+                          <button
+                            type="button"
+                            class="playlist-chip ${this._activeGenreTag === genre.tag ? 'active' : ''}"
+                            @click=${() => this._onGenreClick(genre)}
+                          >${genre.name}</button>
+                        `,
+                      )}
+                    </div>
+                  `
+                : html`<div class="empty-hint">${t.noGenresAvailable}</div>`
+              : nothing}
+          `
+        : nothing}
+
+      ${this._searchMode === 'playlists' && this.playlists.length > 0
         ? html`
             <div class="playlist-strip">
               ${this.playlists.map(
                 (pl) => html`
                   <button
+                    type="button"
                     class="playlist-chip ${this._activePlaylistId === pl.item_id ? 'active' : ''}"
                     @click=${() => this._onPlaylistClick(pl)}
                   >
@@ -694,68 +1104,176 @@ export class MaDjQueueBrowser extends LitElement {
           `
         : nothing}
 
-      ${this.searchResults.length === 0
-        ? html`<div class="empty-hint">
-            ${this.loadingSearch ? t.loadingResults : t.emptySearchHint}
-          </div>`
-        : html`
-            <div class="track-list">
-              ${this.searchResults.map((track) => {
-                const img = this._img(track.image_url);
+      ${this.browseBreadcrumbs.length > 0
+        ? html`
+            <div class="breadcrumb-bar">
+              <button
+                type="button"
+                class="row-btn"
+                @click=${() =>
+                  this.dispatchEvent(new CustomEvent('browse-back', { bubbles: true, composed: true }))}
+              >${t.backBtn}</button>
+              <span class="breadcrumb-label">
+                ${this.browseBreadcrumbs.map((b) => b.label).join(' / ')}
+              </span>
+            </div>
+          `
+        : nothing}
+
+      ${showFolders
+        ? html`
+            <div class="track-list" style="margin-bottom: ${this.searchResults.length > 0 ? '8px' : '0'}">
+              ${this.browseFolders.map((folder) => {
+                const img = this._img(folder.image_url);
                 return html`
-                  <div class="track-row">
+                  <div
+                    class="track-row folder-row"
+                    @click=${() =>
+                      this.dispatchEvent(
+                        new CustomEvent('browse-path', {
+                          detail: { path: folder.path, label: folder.name, reset: false },
+                          bubbles: true,
+                          composed: true,
+                        }),
+                      )}
+                  >
                     <div class="row-main">
                       <div class="row-cover">
-                        ${img ? html`<img src=${img} alt=${track.title} />` : '♪'}
+                        ${img ? html`<img src=${img} alt=${folder.name} />` : '📂'}
                       </div>
                       <div class="row-info">
-                        <div class="row-title" title=${track.title}>${track.title}</div>
-                        <div class="row-artist" title=${track.artist}>${track.artist || t.unknownArtist}</div>
-                      </div>
-                      <div class="row-meta">
-                        ${track.is_live || track.media_type === 'radio'
-                          ? html`<span class="pill on-air" style="padding:2px 6px;font-size:10px;">LIVE</span>`
-                          : html`
-                              ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
-                              <span>${formatMediaTime(track.duration)}</span>
-                            `}
+                        <div class="row-title" title=${folder.name}>${folder.name}</div>
                       </div>
                     </div>
                     <div class="row-actions">
                       <button
-                        class="row-btn deck-b"
-                        title=${t.searchLoadDeckBTitle}
-                        @click=${() =>
-                          this.dispatchEvent(
-                            new CustomEvent('search-load-deck-b', {
-                              detail: track,
-                              bubbles: true,
-                              composed: true,
-                            }),
-                          )}
-                      >
-                        ${t.searchLoadDeckB}
-                      </button>
-                      <button
+                        type="button"
                         class="row-btn"
-                        title=${t.searchAddQueueTitle}
-                        @click=${() =>
+                        @click=${(ev: Event) => {
+                          ev.stopPropagation();
                           this.dispatchEvent(
-                            new CustomEvent('search-add-queue', {
-                              detail: track,
+                            new CustomEvent('browse-path', {
+                              detail: { path: folder.path, label: folder.name, reset: false },
                               bubbles: true,
                               composed: true,
                             }),
-                          )}
-                      >
-                        ${t.searchAddQueue}
-                      </button>
+                          );
+                        }}
+                      >${t.openContainer}</button>
                     </div>
                   </div>
                 `;
               })}
             </div>
-          `}
+          `
+        : nothing}
+
+      ${this.searchResults.length === 0 && !showFolders
+        ? html`<div class="empty-hint">
+            ${this.loadingSearch ? t.loadingResults : emptyHint}
+          </div>`
+        : this.searchResults.length > 0
+          ? html`
+              <div class="track-list">
+                ${this.searchResults.map((track) => {
+                  const img = this._img(track.image_url);
+                  const isContainer = Boolean(
+                    track.is_container ||
+                      track.media_type === 'playlist' ||
+                      track.media_type === 'album',
+                  );
+                  return html`
+                    <div class="track-row">
+                      <div class="row-main">
+                        <div class="row-cover">
+                          ${img
+                            ? html`<img src=${img} alt=${track.title} />`
+                            : isContainer
+                              ? '♫'
+                              : track.media_type === 'radio'
+                                ? '📻'
+                                : '♪'}
+                        </div>
+                        <div class="row-info">
+                          <div class="row-title" title=${track.title}>
+                            ${track.title}
+                            ${track.provider_name
+                              ? html`<span class="provider-badge">${track.provider_name}</span>`
+                              : nothing}
+                          </div>
+                          <div class="row-artist" title=${track.artist}>
+                            ${track.artist || t.unknownArtist}
+                          </div>
+                        </div>
+                        <div class="row-meta">
+                          ${isContainer
+                            ? html`<span class="pill" style="padding:2px 6px;font-size:10px;">
+                                ${track.media_type === 'album' ? t.albumBadge : t.playlistBadge}
+                              </span>`
+                            : track.is_live || track.media_type === 'radio'
+                              ? html`<span class="pill on-air" style="padding:2px 6px;font-size:10px;">LIVE</span>`
+                              : html`
+                                  ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
+                                  <span>${formatMediaTime(track.duration)}</span>
+                                `}
+                        </div>
+                      </div>
+                      <div class="row-actions">
+                        ${isContainer
+                          ? html`
+                              <button
+                                type="button"
+                                class="row-btn deck-b"
+                                @click=${() =>
+                                  this.dispatchEvent(
+                                    new CustomEvent(
+                                      track.media_type === 'album'
+                                        ? 'select-album'
+                                        : 'select-playlist',
+                                      { detail: track, bubbles: true, composed: true },
+                                    ),
+                                  )}
+                              >${t.openContainer}</button>
+                            `
+                          : html`
+                              <button
+                                type="button"
+                                class="row-btn deck-b"
+                                title=${t.searchLoadDeckBTitle}
+                                @click=${() =>
+                                  this.dispatchEvent(
+                                    new CustomEvent('search-load-deck-b', {
+                                      detail: track,
+                                      bubbles: true,
+                                      composed: true,
+                                    }),
+                                  )}
+                              >
+                                ${t.searchLoadDeckB}
+                              </button>
+                              <button
+                                type="button"
+                                class="row-btn"
+                                title=${t.searchAddQueueTitle}
+                                @click=${() =>
+                                  this.dispatchEvent(
+                                    new CustomEvent('search-add-queue', {
+                                      detail: track,
+                                      bubbles: true,
+                                      composed: true,
+                                    }),
+                                  )}
+                              >
+                                ${t.searchAddQueue}
+                              </button>
+                            `}
+                      </div>
+                    </div>
+                  `;
+                })}
+              </div>
+            `
+          : nothing}
     `;
   }
 

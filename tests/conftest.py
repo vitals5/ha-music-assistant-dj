@@ -566,19 +566,159 @@ class FakeMaClient:
             return self.preview_url
         if command == "audio_analysis/wave_form":
             return self.waveform
+        if command == "providers":
+            return [
+                {
+                    "type": "music",
+                    "domain": "spotify",
+                    "name": "Spotify",
+                    "instance_id": "spotify--1",
+                    "supported_features": ["search", "browse"],
+                    "available": True,
+                    "is_streaming_provider": True,
+                },
+                {
+                    "type": "music",
+                    "domain": "radiobrowser",
+                    "name": "RadioBrowser",
+                    "instance_id": "radiobrowser--1",
+                    "supported_features": ["search", "browse"],
+                    "available": True,
+                    "is_streaming_provider": True,
+                },
+            ]
         if command == "music/search":
-            return {
-                "tracks": [
+            media_types = kwargs.get("media_types") or ["track", "radio"]
+            res: dict[str, Any] = {}
+            if "track" in media_types:
+                res["tracks"] = [
                     {
-                        "uri": "spotify://track/s1",
+                        "uri": "spotify--1://track/s1",
                         "name": "Club Anthem",
                         "artists": [{"name": "DJ Test"}],
                         "duration": 210,
-                        "provider": "spotify",
+                        "provider": "spotify--1",
                         "item_id": "s1",
+                        "media_type": "track",
                     }
                 ]
-            }
+            if "radio" in media_types:
+                res["radio"] = [
+                    {
+                        "uri": "radiobrowser--1://radio/r1",
+                        "name": "House Radio Live",
+                        "provider": "radiobrowser--1",
+                        "item_id": "r1",
+                        "media_type": "radio",
+                        "metadata": {"genres": ["house", "dance"]},
+                    }
+                ]
+            if "playlist" in media_types:
+                res["playlists"] = [
+                    {
+                        "uri": "spotify--1://playlist/sp_pl1",
+                        "name": "Spotify Club Hits",
+                        "provider": "spotify--1",
+                        "item_id": "sp_pl1",
+                        "media_type": "playlist",
+                        "owner": "Spotify",
+                    }
+                ]
+            if "album" in media_types:
+                res["albums"] = [
+                    {
+                        "uri": "spotify--1://album/sp_al1",
+                        "name": "Peak Time EP",
+                        "artists": [{"name": "DJ Album"}],
+                        "provider": "spotify--1",
+                        "item_id": "sp_al1",
+                        "media_type": "album",
+                    }
+                ]
+            return res
+        if command == "music/radios/library_items":
+            return [
+                {
+                    "uri": "radiobrowser--1://radio/lib_r1",
+                    "name": "Saved FM",
+                    "provider": "radiobrowser--1",
+                    "item_id": "lib_r1",
+                    "media_type": "radio",
+                    "metadata": {"genres": ["electronic"]},
+                }
+            ]
+        if command == "music/browse":
+            path = str(kwargs.get("path") or "root")
+            if path.endswith("://category/tag"):
+                return [
+                    {"name": "..", "path": "radiobrowser--1://category", "media_type": "folder"},
+                    {
+                        "name": "House",
+                        "item_id": "house",
+                        "path": "radiobrowser--1://category/tag/house",
+                        "media_type": "folder",
+                    },
+                    {
+                        "name": "Techno",
+                        "item_id": "techno",
+                        "path": "radiobrowser--1://category/tag/techno",
+                        "media_type": "folder",
+                    },
+                ]
+            if "://category/tag/" in path:
+                tag = path.rsplit("/", 1)[-1]
+                return [
+                    {
+                        "uri": f"radiobrowser--1://radio/tag_{tag}",
+                        "name": f"{tag.title()} Station",
+                        "provider": "radiobrowser--1",
+                        "item_id": f"tag_{tag}",
+                        "media_type": "radio",
+                        "metadata": {"genres": [tag]},
+                    }
+                ]
+            if path == "root":
+                return [
+                    {
+                        "name": "Spotify",
+                        "path": "spotify--1://",
+                        "provider": "spotify--1",
+                        "item_id": "spotify--1",
+                        "media_type": "folder",
+                        "is_playable": False,
+                    }
+                ]
+            return [
+                {
+                    "name": "Genres & Moods",
+                    "path": f"{path}categories",
+                    "provider": "spotify--1",
+                    "item_id": "categories",
+                    "media_type": "folder",
+                    "is_playable": False,
+                },
+                {
+                    "uri": "spotify--1://track/b1",
+                    "name": "Browsed Track",
+                    "artists": [{"name": "Artist B"}],
+                    "duration": 200,
+                    "provider": "spotify--1",
+                    "item_id": "b1",
+                    "media_type": "track",
+                },
+            ]
+        if command == "music/albums/album_tracks":
+            return [
+                {
+                    "uri": "spotify--1://track/at1",
+                    "name": "Album Track 1",
+                    "artists": [{"name": "DJ Album"}],
+                    "duration": 220,
+                    "provider": "spotify--1",
+                    "item_id": "at1",
+                    "media_type": "track",
+                }
+            ]
         if command == "music/playlists/library_items":
             return [
                 {

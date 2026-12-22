@@ -236,3 +236,137 @@ async def test_ws_capability_flags_and_live_transitions_setting(hass: Any) -> No
         assert updated_event["deck_b_default"]["can_transition"] is True
     finally:
         await coordinator.async_stop()
+
+
+async def test_radio_to_mp3_hard_cut_fallback_when_flow_inactive(hass: Any) -> None:
+    """When Flow mode is inactive (e.g. Radio playing outside Flow), TRANSITION NOW hard-cuts via play_index."""
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": False,
+                "crossfade_available": True,
+                "crossfade_enabled": True,
+                "current_index": 0,
+                "state": "playing",
+            }
+        ],
+        queue_items={
+            "living": [
+                {
+                    "queue_item_id": "r_live",
+                    "name": "89.0 RTL",
+                    "duration": None,
+                    "media_type": "radio",
+                    "streamdetails": {"media_type": "radio", "is_realtime": True},
+                    "media_item": {"uri": "radiobrowser://radio/rtl", "media_type": "radio", "name": "89.0 RTL"},
+                },
+                {
+                    "queue_item_id": "mp3_b",
+                    "name": "Club Track.mp3",
+                    "duration": 210,
+                    "media_type": "track",
+                    "media_item": {"uri": "filesystem://track/club.mp3", "media_type": "track", "name": "Club Track.mp3"},
+                },
+            ]
+        },
+        core_config={
+            "values": {
+                "dj_mode_enabled": True,
+                CONF_DJ_LIVE_TRANSITIONS: True,
+                "crossfade_on_skip": True,
+            }
+        },
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        closed_preview = False
+
+        class _FakePreview:
+            async def async_close_active_previews(self) -> None:
+                nonlocal closed_preview
+                closed_preview = True
+
+        hass.data["ma_dj_preview_view"] = _FakePreview()
+        snap = coordinator.build_state_snapshot()
+        assert snap["deck_b_default"]["transition_mode"] == "hard_cut"
+        assert snap["deck_b_default"]["can_hard_cut"] is True
+
+        res = await coordinator.async_trigger_transition(
+            queue_id="living",
+            queue_item_id="mp3_b",
+            source_item_id="r_live",
+            seek_position=42.4,
+        )
+        assert closed_preview is True
+        assert res == {"status": "hard_cut", "ok": True, "mode": "hard_cut"}
+        assert [c for c in fake.commands if c[0] == "player_queues/flow_transition"] == []
+        play_calls = [c[1] for c in fake.commands if c[0] == "player_queues/play_index"]
+        assert play_calls == [
+            {
+                "queue_id": "living",
+                "index": "mp3_b",
+                "fade_in": True,
+                "seek_position": 42,
+            }
+        ]
+    finally:
+        hass.data.pop("ma_dj_preview_view", None)
+        await coordinator.async_stop()
+
+
+async def test_live_not_mixable_and_not_ready_fall_back_to_hard_cut(hass: Any) -> None:
+    """When Flow returns not_ready or live not_mixable, fall back cleanly to play_index."""
+    coordinator, fake = await _setup_live_coordinator(
+        hass, dj_mode=True, live_transitions=True, crossfade_enabled=True
+    )
+    try:
+        for reason in ("not_ready", "not_mixable"):
+            fake.flow_transition_status = reason
+            fake.commands.clear()
+            res = await coordinator.async_trigger_transition(
+                queue_id="living",
+                queue_item_id="b",
+                source_item_id="a",
+            )
+            assert res == {"status": "hard_cut", "ok": True, "mode": "hard_cut"}
+            play_calls = [c[1] for c in fake.commands if c[0] == "player_queues/play_index"]
+            assert play_calls == [
+                {"queue_id": "living", "index": "b", "fade_in": False}
+            ]
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_explicit_hard_cut_via_websocket(hass: Any) -> None:
+    """WS trigger_transition with hard_cut=True bypasses flow_transition and calls play_index."""
+    coordinator, fake, = await _setup_live_coordinator(
+        hass, dj_mode=True, live_transitions=True, crossfade_enabled=True
+    )
+    try:
+        websocket_api._registered_commands.clear()
+        async_register_commands(hass)
+        conn = websocket_api.ActiveConnection()
+        handler = websocket_api._registered_commands["ma_dj/trigger_transition"]
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 77,
+                "type": "ma_dj/trigger_transition",
+                "queue_id": "living",
+                "source_item_id": "a",
+                "queue_item_id": "b",
+                "hard_cut": True,
+            },
+        )
+        assert conn.results == [(77, {"status": "hard_cut", "ok": True, "mode": "hard_cut"})]
+        assert [c for c in fake.commands if c[0] == "player_queues/flow_transition"] == []
+        assert any(c[0] == "player_queues/play_index" for c in fake.commands)
+    finally:
+        await coordinator.async_stop()

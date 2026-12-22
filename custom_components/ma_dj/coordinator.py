@@ -49,8 +49,10 @@ from .const import (
     MIN_PREVIEW_DURATION,
     NON_SEEKABLE_MEDIA_TYPES,
     OUTRO_ARMED_WINDOW_SECONDS,
+    RADIO_PROVIDER_DOMAINS,
     RECONNECT_INITIAL_DELAY,
     RECONNECT_MAX_DELAY,
+    SEARCH_MEDIA_TYPES,
     WAVEFORM_DEFAULT_BINS,
 )
 from .guest_manager import GuestManager
@@ -314,6 +316,10 @@ def _extract_media_type(item: Any) -> str:
         return "radio"
     if "://audio_source/" in uri:
         return "audio_source"
+    if "://playlist/" in uri:
+        return "playlist"
+    if "://album/" in uri:
+        return "album"
     return "track"
 
 
@@ -469,6 +475,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._item_ref_cache: dict[str, tuple[str, str]] = {}
         self._concrete_refs_cache: dict[str, list[tuple[str, str]]] = {}
         self._single_stream_providers: set[str] = set()
+        self._music_providers: list[dict[str, Any]] = []
         self._live_uris: set[str] = set()
 
         # HA WebSocket subscribers
@@ -688,17 +695,45 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("Could not fetch player_queues core config: %s", err)
 
         try:
-            providers = await self._client.send_command("providers/all") or []
+            providers: list[Any] = []
+            try:
+                providers = await self._client.send_command("providers") or []
+            except Exception:
+                providers = []
+            if not providers:
+                with contextlib.suppress(Exception):
+                    providers = await self._client.send_command("providers/all") or []
+
             single_set: set[str] = set()
+            music_providers: list[dict[str, Any]] = []
             for prov in providers:
+                instance_id = str(_get_field(prov, "instance_id") or "").strip()
+                domain = str(_get_field(prov, "domain") or "").strip().lower()
                 max_streams = _get_field(prov, "max_concurrent_streams")
-                if max_streams == 1:
-                    instance_id = _get_field(prov, "instance_id")
-                    if instance_id:
-                        single_set.add(str(instance_id))
+                if max_streams == 1 and instance_id:
+                    single_set.add(instance_id)
+
+                prov_type = _enum_str(_get_field(prov, "type")).lower()
+                available = bool(_get_field(prov, "available", True))
+                if prov_type == "music" and available and instance_id:
+                    raw_features = _get_field(prov, "supported_features") or []
+                    features = {_enum_str(f).lower() for f in raw_features}
+                    music_providers.append(
+                        {
+                            "instance_id": instance_id,
+                            "domain": domain,
+                            "name": str(_get_field(prov, "name") or domain or instance_id),
+                            "supports_search": "search" in features,
+                            "supports_browse": "browse" in features,
+                            "is_radio_provider": domain in RADIO_PROVIDER_DOMAINS,
+                            "is_streaming": bool(_get_field(prov, "is_streaming_provider", False)),
+                        }
+                    )
+            music_providers.sort(key=lambda item: item["name"].lower())
             self._single_stream_providers = single_set
+            self._music_providers = music_providers
         except Exception as err:
-            _LOGGER.debug("Could not inspect provider stream limits: %s", err)
+            _LOGGER.debug("Could not inspect provider metadata: %s", err)
 
         self._ensure_selected_queue()
         if self._selected_queue_id:
@@ -1020,6 +1055,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         dj_enabled: bool,
         live_transitions: bool,
         crossfade_enabled: bool,
+        crossfade_on_skip: bool = False,
         is_deck_a: bool = False,
     ) -> None:
         """Annotate serialized deck/queue items with live/single-stream capability flags."""
@@ -1044,6 +1080,15 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             item["can_transition"] = dj_enabled and live_transitions and crossfade_enabled
         else:
             item["can_transition"] = True
+        item["can_hard_cut"] = bool(item.get("available", True))
+        flow_ready = (
+            bool(deck_a and deck_a.get("flow_active"))
+            and dj_enabled
+            and crossfade_enabled
+            and crossfade_on_skip
+            and (not involves_live or live_transitions)
+        )
+        item["transition_mode"] = "flow" if flow_ready else "hard_cut"
 
     def build_state_snapshot(self) -> dict[str, Any]:
         """Build a JSON-serializable state snapshot for HA entities and the DJ Desk UI."""
@@ -1065,6 +1110,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             crossfade_enabled = bool(_get_field(queue, "crossfade_enabled", False))
             dj_enabled = bool(config.get(CONF_DJ_MODE_ENABLED, False))
             live_transitions = bool(config.get(CONF_DJ_LIVE_TRANSITIONS, False))
+            crossfade_on_skip = bool(config.get(CONF_CROSSFADE_ON_SKIP, False))
 
             raw_items = self._queue_items.get(self._selected_queue_id or "", [])
             current_item = _get_field(queue, "current_item")
@@ -1116,6 +1162,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     dj_enabled=dj_enabled,
                     live_transitions=live_transitions,
                     crossfade_enabled=crossfade_enabled,
+                    crossfade_on_skip=crossfade_on_skip,
                     is_deck_a=True,
                 )
 
@@ -1128,6 +1175,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     dj_enabled=dj_enabled,
                     live_transitions=live_transitions,
                     crossfade_enabled=crossfade_enabled,
+                    crossfade_on_skip=crossfade_on_skip,
                 )
                 qid = serialized["queue_item_id"]
                 serialized["vote_count"] = self.guest_manager.get_vote_count(qid)
@@ -1149,6 +1197,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         dj_enabled=dj_enabled,
                         live_transitions=live_transitions,
                         crossfade_enabled=crossfade_enabled,
+                        crossfade_on_skip=crossfade_on_skip,
                     )
 
         last_locked_index = _get_field(queue, "last_locked_index") if queue is not None else None
@@ -1165,6 +1214,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "index_in_buffer": index_in_buffer if isinstance(index_in_buffer, int) else None,
             "last_locked_index": last_locked_index if isinstance(last_locked_index, int) else None,
             "players": players,
+            "providers": list(self._music_providers),
             "config": config,
             "deck_a": deck_a,
             "deck_b_default": deck_b_default,
@@ -1252,35 +1302,45 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         queue_item_id: str,
         source_item_id: str | None = None,
         seek_position: float | None = None,
+        hard_cut: bool = False,
     ) -> dict[str, Any]:
-        """Request an explicit flow transition via `player_queues/flow_transition`.
+        """Request a flow transition via `player_queues/flow_transition`, or hard-cut when Flow is inactive.
 
         Always closes active preview proxy streams first so limited providers can
-        release their source slot. Never falls back to `player_queues/play_index`.
+        release their source slot. During active Flow crossfades, declined statuses
+        like `already_buffered`, `busy`, `source_changed`, `invalid_cue`, `unavailable`,
+        and non-live `not_mixable` never fall back to `play_index`.
         """
         preview_view = self.hass.data.get(DATA_PREVIEW_VIEW)
         if preview_view is not None and hasattr(preview_view, "async_close_active_previews"):
             await preview_view.async_close_active_previews()
 
+        client = self._require_client()
+        queue = self._queues.get(queue_id)
+        queue_flow_mode = bool(_get_field(queue, "flow_mode", False))
+        queue_state = _enum_str(_get_field(queue, "state"), "idle").lower()
+
+        raw_items = self._queue_items.get(queue_id, [])
+        current_item = _get_field(queue, "current_item")
+        if current_item is None:
+            current_index = _get_field(queue, "current_index")
+            if isinstance(current_index, int) and 0 <= current_index < len(raw_items):
+                current_item = raw_items[current_index]
+
         resolved_source_id = source_item_id.strip() if isinstance(source_item_id, str) else ""
         if not resolved_source_id:
-            queue = self._queues.get(queue_id)
-            current_item = _get_field(queue, "current_item")
-            if current_item is None:
-                current_index = _get_field(queue, "current_index")
-                raw_items = self._queue_items.get(queue_id, [])
-                if isinstance(current_index, int) and 0 <= current_index < len(raw_items):
-                    current_item = raw_items[current_index]
             resolved_source_id = str(_get_field(current_item, "queue_item_id") or "").strip()
 
-        if not resolved_source_id:
-            await self._refresh_all_state()
-            self._emit_state()
-            return {"status": "not_ready", "ok": False}
+        source_item = current_item
+        if source_item is None and resolved_source_id:
+            for candidate in raw_items:
+                if str(_get_field(candidate, "queue_item_id")) == resolved_source_id:
+                    source_item = candidate
+                    break
+        source_is_live = _is_item_live(source_item) if source_item is not None else False
 
-        client = self._require_client()
         target_is_live = False
-        for candidate in self._queue_items.get(queue_id, []):
+        for candidate in raw_items:
             if str(_get_field(candidate, "queue_item_id")) == str(queue_item_id):
                 target_is_live = _is_item_live(candidate)
                 break
@@ -1289,6 +1349,29 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if target_is_live
             else (max(0, round(float(seek_position))) if seek_position is not None else 0)
         )
+
+        async def _run_hard_cut() -> dict[str, Any]:
+            play_kwargs: dict[str, Any] = {
+                "queue_id": queue_id,
+                "index": str(queue_item_id),
+                "fade_in": not target_is_live,
+            }
+            if int_seek > 0 and not target_is_live:
+                play_kwargs["seek_position"] = int_seek
+            await client.send_command("player_queues/play_index", **play_kwargs)
+            self._selected_deck_b_item_id = None
+            await self._refresh_all_state()
+            self._emit_state()
+            return {"status": "hard_cut", "ok": True, "mode": "hard_cut"}
+
+        if hard_cut or not queue_flow_mode or queue_state != "playing":
+            return await _run_hard_cut()
+
+        if not resolved_source_id:
+            await self._refresh_all_state()
+            self._emit_state()
+            return {"status": "not_ready", "ok": False}
+
         raw_result = await client.send_command(
             "player_queues/flow_transition",
             queue_id=queue_id,
@@ -1304,10 +1387,13 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if status == "accepted":
             self._selected_deck_b_item_id = None
             self._emit_state()
-        elif status in ("source_changed", "busy", "not_ready"):
+            return {"status": "accepted", "ok": True}
+        if status == "not_ready" or (status == "not_mixable" and (source_is_live or target_is_live)):
+            return await _run_hard_cut()
+        if status in ("source_changed", "busy"):
             await self._refresh_all_state()
             self._emit_state()
-        return {"status": status, "ok": status == "accepted"}
+        return {"status": status, "ok": False}
 
     async def async_queue_action(self, action: str, **kwargs: Any) -> dict[str, Any]:
         """Execute queue manipulation or catalog search/playlist queries."""
@@ -1421,20 +1507,150 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not query:
                 return {"tracks": []}
             limit = int(kwargs.get("limit", 25))
-            raw = await client.send_command(
-                "music/search",
-                search_query=query,
-                media_types=["track", "radio"],
-                limit=limit,
+            raw_media_types = kwargs.get("media_types")
+            if isinstance(raw_media_types, (list, tuple)) and raw_media_types:
+                req_media_types = [
+                    str(mt).lower()
+                    for mt in raw_media_types
+                    if str(mt).lower() in SEARCH_MEDIA_TYPES
+                ] or ["track", "radio"]
+            else:
+                req_media_types = ["track", "radio"]
+
+            raw_providers = kwargs.get("providers")
+            req_providers = (
+                [str(p).strip() for p in raw_providers if str(p).strip()]
+                if isinstance(raw_providers, (list, tuple))
+                else []
             )
+            search_kwargs: dict[str, Any] = {
+                "search_query": query,
+                "media_types": req_media_types,
+                "limit": limit,
+            }
+            if req_providers:
+                search_kwargs["providers"] = req_providers
+
+            raw = await client.send_command("music/search", **search_kwargs)
             tracks = _get_field(raw, "tracks", []) or []
             radios = _get_field(raw, "radio", None)
             if radios is None:
                 radios = _get_field(raw, "radios", []) or []
-            combined = [self._serialize_search_track(t) for t in tracks] + [
-                self._serialize_search_track(r) for r in (radios or [])
-            ]
+            playlists_found = _get_field(raw, "playlists", []) or []
+            albums_found = _get_field(raw, "albums", []) or []
+
+            combined: list[dict[str, Any]] = []
+            seen_uris: set[str] = set()
+
+            def _append_unique(items_seq: Any) -> None:
+                for entry in items_seq or []:
+                    serialized = self._serialize_search_track(entry)
+                    uri_key = serialized["uri"] or f"{serialized['provider']}:{serialized['item_id']}"
+                    if uri_key and uri_key in seen_uris:
+                        continue
+                    if uri_key:
+                        seen_uris.add(uri_key)
+                    combined.append(serialized)
+
+            _append_unique(tracks)
+            _append_unique(radios)
+            _append_unique(playlists_found)
+            _append_unique(albums_found)
+
+            # RadioBrowser `search` only matches station names; also query exact genre tag
+            # so searching "house", "techno", "80s", "jazz", etc. finds genre stations too.
+            if "radio" in req_media_types:
+                rb_instances = self._find_radiobrowser_instances(req_providers or None)
+                if rb_instances:
+                    tag_query = query.lower()
+                    with contextlib.suppress(Exception):
+                        tag_items = (
+                            await client.send_command(
+                                "music/browse",
+                                path=f"{rb_instances[0]}://category/tag/{tag_query}",
+                                limit=min(limit, 25),
+                            )
+                            or []
+                        )
+                        radio_tag_hits = [
+                            it
+                            for it in tag_items
+                            if _enum_str(_get_field(it, "media_type")).lower() != "folder"
+                            and str(_get_field(it, "name") or "") != ".."
+                        ]
+                        _append_unique(radio_tag_hits)
+
             return {"tracks": combined}
+
+        if action == "radios":
+            limit = int(kwargs.get("limit", 50))
+            query = str(kwargs.get("query") or kwargs.get("search") or "").strip()
+            cmd_kwargs: dict[str, Any] = {"limit": limit}
+            if query:
+                cmd_kwargs["search"] = query
+            raw = await client.send_command("music/radios/library_items", **cmd_kwargs) or []
+            rb_instances = self._find_radiobrowser_instances()
+            return {
+                "tracks": [self._serialize_search_track(r) for r in raw],
+                "radio_provider_id": rb_instances[0] if rb_instances else None,
+            }
+
+        if action == "radio_genres":
+            req_provider = str(kwargs.get("provider") or "").strip()
+            rb_instances = self._find_radiobrowser_instances()
+            rb_id = req_provider or (rb_instances[0] if rb_instances else "")
+            if not rb_id:
+                return {"genres": [], "provider": None}
+            raw = (
+                await client.send_command(
+                    "music/browse",
+                    path=f"{rb_id}://category/tag",
+                    limit=150,
+                )
+                or []
+            )
+            genres: list[dict[str, str]] = []
+            for entry in raw:
+                name = str(_get_field(entry, "name") or "").strip()
+                path = str(_get_field(entry, "path") or "").strip()
+                tag = str(_get_field(entry, "item_id") or name.lower()).strip()
+                if not path or not name or name == "..":
+                    continue
+                genres.append({"name": name, "tag": tag, "path": path})
+            return {"genres": genres, "provider": rb_id}
+
+        if action == "browse":
+            path = str(kwargs.get("path") or "root").strip() or "root"
+            limit = int(kwargs.get("limit", 100))
+            search_text = str(kwargs.get("search") or "").strip()
+            browse_kwargs: dict[str, Any] = {"path": path, "limit": limit}
+            if search_text:
+                browse_kwargs["search"] = search_text
+            raw = await client.send_command("music/browse", **browse_kwargs) or []
+            folders: list[dict[str, Any]] = []
+            tracks: list[dict[str, Any]] = []
+            for entry in raw:
+                name = str(_get_field(entry, "name") or "").strip()
+                if name == "..":
+                    continue
+                entry_type = _enum_str(_get_field(entry, "media_type")).lower()
+                if entry_type == "folder" or (_get_field(entry, "path") and not _get_field(entry, "uri")):
+                    folder_path = str(_get_field(entry, "path") or _get_field(entry, "uri") or "").strip()
+                    if not folder_path:
+                        continue
+                    folders.append(
+                        {
+                            "name": name or folder_path,
+                            "path": folder_path,
+                            "provider": str(_get_field(entry, "provider") or ""),
+                            "item_id": str(_get_field(entry, "item_id") or ""),
+                            "is_playable": bool(_get_field(entry, "is_playable", False)),
+                            "image_url": _build_proxy_image_url(entry, self.ma_url, size=128),
+                        }
+                    )
+                elif entry_type in ("track", "radio", "playlist", "album", ""):
+                    tracks.append(self._serialize_search_track(entry))
+            return {"path": path, "folders": folders, "tracks": tracks}
 
         if action == "playlists":
             limit = int(kwargs.get("limit", 50))
@@ -1465,7 +1681,49 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ) or []
             return {"tracks": [self._serialize_search_track(t) for t in raw]}
 
+        if action == "album_tracks":
+            item_id = kwargs.get("item_id")
+            provider = kwargs.get("provider")
+            if not item_id or not provider:
+                raise ValueError("item_id and provider are required for album_tracks")
+            raw = await client.send_command(
+                "music/albums/album_tracks",
+                item_id=str(item_id),
+                provider_instance_id_or_domain=str(provider),
+            ) or []
+            return {"tracks": [self._serialize_search_track(t) for t in raw]}
+
         raise ValueError(f"Unsupported queue action: {action}")
+
+    def _provider_display_name(self, provider_id: str | None) -> str | None:
+        """Resolve a human-readable provider display name for badges in search/browse."""
+        if not provider_id:
+            return None
+        low = provider_id.lower()
+        if low == "library":
+            return "Library"
+        for prov in self._music_providers:
+            if prov["instance_id"].lower() == low or prov["domain"].lower() == low:
+                return str(prov["name"])
+        return provider_id.split("--", 1)[0].replace("_", " ").title()
+
+    def _find_radiobrowser_instances(
+        self, provider_filter: list[str] | None = None
+    ) -> list[str]:
+        """Return active RadioBrowser instance IDs, optionally filtered by requested providers."""
+        rb_instances = [
+            str(prov["instance_id"])
+            for prov in self._music_providers
+            if prov.get("domain") == "radiobrowser" and prov.get("instance_id")
+        ]
+        if not provider_filter:
+            return rb_instances
+        req_low = {p.lower() for p in provider_filter}
+        return [
+            inst
+            for inst in rb_instances
+            if inst.lower() in req_low or "radiobrowser" in req_low
+        ]
 
     def _find_inserted_item_id(self, queue_id: str, uri: str) -> str | None:
         """Find the queue_item_id of a newly inserted track matching `uri`."""
@@ -1480,7 +1738,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return None
 
     def _serialize_search_track(self, track: Any) -> dict[str, Any]:
-        """Serialize a track from search or playlist listing."""
+        """Serialize a track, radio, playlist, or album from search or browse."""
         uri = str(_get_field(track, "uri", "") or "")
         provider, item_id = _extract_provider_item_id(track)
         if uri and provider and item_id:
@@ -1490,7 +1748,23 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cached = self._audio_meta_cache.get(uri, {})
         bpm = _float_or_none(_get_field(meta, "bpm")) or _float_or_none(cached.get("bpm"))
         media_type = _extract_media_type(track)
-        is_live = _is_item_live(track)
+        is_container = media_type in ("playlist", "album")
+        is_live = False if is_container else _is_item_live(track)
+        is_seekable = False if is_container else _is_item_seekable(track)
+        provider_name = self._provider_display_name(provider)
+
+        if not artist:
+            if media_type == "playlist":
+                artist = str(_get_field(track, "owner") or provider_name or "")
+            elif media_type == "radio":
+                item_meta = _get_field(track, "metadata")
+                genres = _get_field(item_meta, "genres") or []
+                if isinstance(genres, (list, tuple, set)):
+                    genre_labels = [str(g).strip() for g in genres if str(g).strip()][:3]
+                    artist = ", ".join(genre_labels)
+                if not artist and provider_name:
+                    artist = provider_name
+
         if uri and is_live:
             self._live_uris.add(uri)
         return {
@@ -1498,14 +1772,16 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "title": title,
             "artist": artist,
             "album": album,
-            "duration": _float_or_none(_get_field(track, "duration")),
+            "duration": None if is_container else _float_or_none(_get_field(track, "duration")),
             "image_url": _build_proxy_image_url(track, self.ma_url, size=128),
-            "bpm": bpm,
+            "bpm": None if is_container else bpm,
             "provider": provider,
+            "provider_name": provider_name,
             "item_id": item_id,
             "media_type": media_type,
             "is_live": is_live,
-            "is_seekable": _is_item_seekable(track),
+            "is_seekable": is_seekable,
+            "is_container": is_container,
         }
 
     async def async_set_volume(

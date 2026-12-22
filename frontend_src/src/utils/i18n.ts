@@ -26,6 +26,7 @@ export interface DjStrings {
     transitionCommandFailed: string;
   };
   flowStatus: {
+    hard_cut: string;
     already_buffered: string;
     source_changed: string;
     busy: string;
@@ -72,6 +73,10 @@ export interface DjStrings {
     warnQueueCrossfade: string;
     warnLiveTransitionsOff: string;
     liveTransitionSub: string;
+    directSwitchSub: string;
+    directSwitchAt: (cue: string) => string;
+    infoRadioNoFlow: string;
+    hardCutStarted: (title: string) => string;
     infoDeckBBuffered: string;
     transitionPreset: string;
     adaptiveActive: string;
@@ -143,6 +148,25 @@ export interface DjStrings {
     search: string;
     loadingResults: string;
     emptySearchHint: string;
+    emptyRadioHint: string;
+    emptyBrowseHint: string;
+    modeAll: string;
+    modeTracks: string;
+    modeRadio: string;
+    modePlaylists: string;
+    modeBrowse: string;
+    sourceAll: string;
+    sourceLibrary: string;
+    radioLibrary: string;
+    radioPopular: string;
+    radioGenres: string;
+    genreFilterPlaceholder: string;
+    noGenresAvailable: string;
+    browseProviderBtn: (name: string) => string;
+    backBtn: string;
+    openContainer: string;
+    albumBadge: string;
+    playlistBadge: string;
     searchLoadDeckBTitle: string;
     searchLoadDeckB: string;
     searchAddQueueTitle: string;
@@ -281,6 +305,8 @@ const DE_STRINGS: DjStrings = {
       'Übergang konnte nicht gestartet werden (Befehl fehlgeschlagen – kein Hard-Skip-Fallback).',
   },
   flowStatus: {
+    hard_cut:
+      'Direkter Wechsel (Hard Cut) zu Deck B gestartet – Flow-Übergang war nicht aktiv.',
     already_buffered:
       'Übergang für diesen Track läuft bereits im Flow-Puffer – bestehender Übergang bleibt unverändert.',
     source_changed: 'Deck A hat gewechselt – Wiedergabestatus wurde aktualisiert.',
@@ -329,6 +355,12 @@ const DE_STRINGS: DjStrings = {
     warnQueueCrossfade: '⚠ Queue-Crossfade: AUS – aktivieren',
     warnLiveTransitionsOff: '⚠ Live-Übergänge (Radio): AUS – aktivieren',
     liveTransitionSub: 'Live-Übergang (Radio)',
+    directSwitchSub: 'Direkter Wechsel (kein Flow)',
+    directSwitchAt: (cue) => `Direkt ab ${cue} (Hard Cut)`,
+    infoRadioNoFlow:
+      'ℹ Radio läuft außerhalb des Flow-Modus → TRANSITION NOW wechselt direkt (Hard Cut). Für weiches Überblenden Radio neu starten, während „Live (Radio)“ aktiv ist.',
+    hardCutStarted: (title) =>
+      `⚡ Direkter Wechsel (Hard Cut) zu „${title}“ gestartet (kein Flow aktiv).`,
     infoDeckBBuffered: '✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits)',
     transitionPreset: 'Transition Preset',
     adaptiveActive: 'ADAPTIV AKTIV',
@@ -397,7 +429,7 @@ const DE_STRINGS: DjStrings = {
   },
   queue: {
     tabQueue: 'Warteschlange',
-    tabSearch: 'Suche & Playlists',
+    tabSearch: 'Suche & Quellen',
     emptyQueue: 'Keine kommenden Tracks in der Warteschlange.',
     dragBanner: (pos) =>
       `Verschieben → Position #${pos} (oben/unten am Rand halten zum schnellen Scrollen)`,
@@ -409,11 +441,32 @@ const DE_STRINGS: DjStrings = {
     playNext: '↑ Als Nächstes',
     removeTitle: 'Aus Warteschlange entfernen',
     removeAriaLabel: 'Entfernen',
-    searchPlaceholder: 'Track oder Interpret über alle MA-Provider suchen…',
+    searchPlaceholder: 'Track, Interpret, Radio oder Genre suchen…',
     searching: 'Suche…',
     search: 'Suchen',
     loadingResults: 'Ergebnisse werden geladen…',
-    emptySearchHint: 'Suche starten oder eine Playlist oben auswählen.',
+    emptySearchHint: 'Suche starten, Quelle filtern oder oben eine Playlist bzw. Radio wählen.',
+    emptyRadioHint:
+      'Radiosender per Name oder Genre suchen – oder oben „Meine Radios“, „Beliebt“ bzw. „Genres“ wählen.',
+    emptyBrowseHint: 'Quelle oder Ordner oben auswählen zum Durchsuchen.',
+    modeAll: 'Alle',
+    modeTracks: '🎵 Tracks',
+    modeRadio: '📻 Radio',
+    modePlaylists: '📋 Playlists',
+    modeBrowse: '📂 Quellen',
+    sourceAll: 'Alle Quellen',
+    sourceLibrary: 'Bibliothek',
+    radioLibrary: '⭐ Meine Radios',
+    radioPopular: '🔥 Beliebt',
+    radioGenres: '🏷️ Genres',
+    genreFilterPlaceholder: 'Genre filtern (z. B. House, Techno, 80s)…',
+    noGenresAvailable:
+      'Keine RadioBrowser-Genres verfügbar (RadioBrowser-Provider in MA prüfen).',
+    browseProviderBtn: (name) => `📂 ${name} durchsuchen`,
+    backBtn: '← Zurück',
+    openContainer: 'Öffnen →',
+    albumBadge: 'ALBUM',
+    playlistBadge: 'PLAYLIST',
     searchLoadDeckBTitle: 'Direkt nach dem aktuellen Song einreihen und in Deck B laden',
     searchLoadDeckB: 'In Deck B (Next)',
     searchAddQueueTitle: 'Hinten an die Warteschlange anhängen',
@@ -554,6 +607,8 @@ const EN_STRINGS: DjStrings = {
       'Transition could not be started (command failed – no hard-skip fallback).',
   },
   flowStatus: {
+    hard_cut:
+      'Direct switch (Hard Cut) to Deck B started – Flow transition was not active.',
     already_buffered:
       'Transition for this track is already in the flow buffer – keeping the existing transition.',
     source_changed: 'Deck A changed – playback state has been refreshed.',
@@ -602,6 +657,12 @@ const EN_STRINGS: DjStrings = {
     warnQueueCrossfade: '⚠ Queue Crossfade: OFF – Enable',
     warnLiveTransitionsOff: '⚠ Live Transitions (Radio): OFF – Enable',
     liveTransitionSub: 'Live Transition (Radio)',
+    directSwitchSub: 'Direct switch (no Flow)',
+    directSwitchAt: (cue) => `Direct at ${cue} (Hard Cut)`,
+    infoRadioNoFlow:
+      'ℹ Radio is playing outside Flow mode → TRANSITION NOW switches directly (Hard Cut). Restart the radio with “Live (Radio)” enabled for smooth blending.',
+    hardCutStarted: (title) =>
+      `⚡ Direct switch (Hard Cut) to “${title}” started (Flow not active).`,
     infoDeckBBuffered: '✓ Deck B is already in flow buffer (transition in progress)',
     transitionPreset: 'Transition Preset',
     adaptiveActive: 'ADAPTIVE ON',
@@ -670,7 +731,7 @@ const EN_STRINGS: DjStrings = {
   },
   queue: {
     tabQueue: 'Up Next',
-    tabSearch: 'Search & Playlists',
+    tabSearch: 'Search & Sources',
     emptyQueue: 'No upcoming tracks in queue.',
     dragBanner: (pos) =>
       `Move → Position #${pos} (hold near top/bottom edge to fast-scroll)`,
@@ -682,11 +743,32 @@ const EN_STRINGS: DjStrings = {
     playNext: '↑ Play Next',
     removeTitle: 'Remove from queue',
     removeAriaLabel: 'Remove',
-    searchPlaceholder: 'Search tracks or artists across all MA providers…',
+    searchPlaceholder: 'Search track, artist, radio, or genre…',
     searching: 'Searching…',
     search: 'Search',
     loadingResults: 'Loading results…',
-    emptySearchHint: 'Start a search or select a playlist above.',
+    emptySearchHint: 'Start a search, filter by source, or choose a playlist or radio above.',
+    emptyRadioHint:
+      'Search stations by name or genre – or pick My Radios, Popular, or Genres above.',
+    emptyBrowseHint: 'Select a source or folder above to browse.',
+    modeAll: 'All',
+    modeTracks: '🎵 Tracks',
+    modeRadio: '📻 Radio',
+    modePlaylists: '📋 Playlists',
+    modeBrowse: '📂 Sources',
+    sourceAll: 'All sources',
+    sourceLibrary: 'Library',
+    radioLibrary: '⭐ My Radios',
+    radioPopular: '🔥 Popular',
+    radioGenres: '🏷️ Genres',
+    genreFilterPlaceholder: 'Filter genre (e.g. House, Techno, 80s)…',
+    noGenresAvailable:
+      'No RadioBrowser genres available (check RadioBrowser provider in MA).',
+    browseProviderBtn: (name) => `📂 Browse ${name}`,
+    backBtn: '← Back',
+    openContainer: 'Open →',
+    albumBadge: 'ALBUM',
+    playlistBadge: 'PLAYLIST',
     searchLoadDeckBTitle: 'Queue directly after current track and load into Deck B',
     searchLoadDeckB: 'Load Deck B (Next)',
     searchAddQueueTitle: 'Append to end of queue',

@@ -969,12 +969,13 @@ class GuestManager:
             source_item_id=str(deck_a["queue_item_id"]),
         )
         status = str(result.get("status") or "not_ready")
-        if status == "accepted":
+        ok = status in ("accepted", "hard_cut")
+        if ok:
             now = time.monotonic()
             self._global_last_skip_at = now
             self._guest_skip_times[guest_id] = now
             self._notify_change()
-        return {"ok": status == "accepted", "status": status}
+        return {"ok": ok, "status": status}
 
     # --- Sanitized guest views ---
 

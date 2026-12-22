@@ -119,6 +119,12 @@ export function describeFlowTransitionStatus(
   switch (status) {
     case 'accepted':
       return null;
+    case 'hard_cut':
+      return {
+        status: 'hard_cut',
+        kind: 'info',
+        message: s.hard_cut,
+      };
     case 'already_buffered':
       return {
         status: 'already_buffered',

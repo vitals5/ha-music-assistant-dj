@@ -6,6 +6,9 @@ import '../src/components/deck-cue';
 import type { MaDjDeckCue } from '../src/components/deck-cue';
 import '../src/components/mixer-center';
 import type { MaDjMixerCenter } from '../src/components/mixer-center';
+import '../src/components/queue-browser';
+import type { MaDjQueueBrowser } from '../src/components/queue-browser';
+import type { SearchRequestDetail } from '../src/types';
 
 function makeRadioItem(overrides: Partial<MaDjQueueItem> = {}): MaDjQueueItem {
   return {
@@ -181,6 +184,138 @@ describe('deck A prominent play/pause transport button', () => {
     expect(playBtn.getAttribute('aria-label')).toBe('Wiedergabe starten');
     playBtn.click();
     expect(events).toEqual(['play_pause', 'play_pause']);
+
+    el.remove();
+  });
+});
+
+describe('mixer hard-cut mode and multi-source queue browser', () => {
+  it('shows direct switch sublabel and radio-no-flow hint when Flow is inactive', async () => {
+    const el = document.createElement('ma-dj-mixer-center') as MaDjMixerCenter;
+    el.lang = 'de';
+    el.config = {
+      dj_mode_enabled: true,
+      flow_master_limiter: false,
+      crossfade_on_skip: true,
+      crossfade_duration: 8,
+      dj_transition_preset: 'standard',
+      dj_adaptive_transitions: false,
+      dj_bpm_sync: false,
+      dj_intro_skip_mode: 'off',
+      dj_intro_skip_max_seconds: 20,
+      dj_outro_trim_mode: 'off',
+      dj_live_transitions: true,
+    };
+    el.deckA = makeDeckA({ is_live: true, flow_active: false });
+    el.deckB = makeRadioItem({
+      is_live: false,
+      media_type: 'track',
+      uri: 'filesystem://track/song.mp3',
+      transition_mode: 'hard_cut',
+      can_hard_cut: true,
+    });
+    el.canTransition = true;
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const text = el.shadowRoot!.textContent ?? '';
+    expect(text).toContain('Direkter Wechsel (kein Flow)');
+    expect(text).toContain('Radio läuft außerhalb des Flow-Modus');
+    el.remove();
+  });
+
+  it('renders mode pills, provider filters, radio genres, and browse folders in queue-browser', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.providers = [
+      {
+        instance_id: 'spotify--1',
+        domain: 'spotify',
+        name: 'Spotify',
+        supports_search: true,
+        supports_browse: true,
+        is_radio_provider: false,
+        is_streaming: true,
+      },
+      {
+        instance_id: 'radiobrowser--1',
+        domain: 'radiobrowser',
+        name: 'RadioBrowser',
+        supports_search: true,
+        supports_browse: true,
+        is_radio_provider: true,
+        is_streaming: true,
+      },
+    ];
+    el.radioGenres = [{ name: 'House', tag: 'house', path: 'radiobrowser--1://category/tag/house' }];
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    // Switch to Search & Sources tab
+    const tabs = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-btn'));
+    tabs[1].click();
+    await el.updateComplete;
+
+    const searchEvents: SearchRequestDetail[] = [];
+    el.addEventListener('search-tracks', (ev) => {
+      searchEvents.push((ev as CustomEvent<SearchRequestDetail>).detail);
+    });
+
+    // Click Spotify provider chip and submit query
+    const provBtns = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.provider-chip'));
+    const spotifyBtn = provBtns.find((b) => b.textContent?.includes('Spotify'))!;
+    spotifyBtn.click();
+    await el.updateComplete;
+
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'club';
+    input.dispatchEvent(new Event('input'));
+    el.shadowRoot!.querySelector<HTMLButtonElement>('.search-btn')!.click();
+    await el.updateComplete;
+
+    expect(searchEvents).toEqual([
+      { query: 'club', mediaTypes: ['track', 'radio'], providers: ['spotify--1'] },
+    ]);
+
+    // Switch to Radio mode -> opens quick bar with Genres
+    const modeBtns = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.mode-pill'));
+    const radioModeBtn = modeBtns.find((b) => b.textContent?.includes('Radio'))!;
+    radioModeBtn.click();
+    await el.updateComplete;
+
+    const quickBtns = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.playlist-chip'));
+    const genresBtn = quickBtns.find((b) => b.textContent?.includes('Genres'))!;
+    genresBtn.click();
+    await el.updateComplete;
+
+    const browseEvents: Array<{ path: string; label: string; reset?: boolean }> = [];
+    el.addEventListener('browse-path', (ev) => {
+      browseEvents.push((ev as CustomEvent<{ path: string; label: string; reset?: boolean }>).detail);
+    });
+    const houseChip = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.genre-strip .playlist-chip')).find(
+      (b) => b.textContent?.includes('House'),
+    )!;
+    houseChip.click();
+    expect(browseEvents).toEqual([
+      { path: 'radiobrowser--1://category/tag/house', label: 'House', reset: true },
+    ]);
+
+    // Switch to Browse mode and render folders
+    el.browseFolders = [
+      {
+        name: 'Genres & Moods',
+        path: 'spotify--1://categories',
+        provider: 'spotify--1',
+        item_id: 'categories',
+        is_playable: false,
+        image_url: null,
+      },
+    ];
+    el.browseBreadcrumbs = [{ label: 'Spotify', path: 'spotify--1://' }];
+    modeBtns.find((b) => b.textContent?.includes('Quellen'))!.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.textContent).toContain('Genres & Moods');
+    expect(el.shadowRoot!.textContent).toContain('← Zurück');
 
     el.remove();
   });
