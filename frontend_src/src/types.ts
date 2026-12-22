@@ -50,6 +50,8 @@ export interface MaDjQueueItem {
   provider: string | null;
   item_id: string | null;
   available: boolean;
+  vote_count?: number;
+  pinned?: boolean;
 }
 
 export interface MaDjDeckA extends MaDjQueueItem {
@@ -84,6 +86,131 @@ export interface MaDjPlaylist {
   image_url: string | null;
 }
 
+export interface GuestPermissions {
+  guest_allow_queue_add: boolean;
+  guest_require_approval: boolean;
+  guest_allow_play_next: boolean;
+  guest_allow_load_deck_b: boolean;
+  guest_allow_skip: boolean;
+}
+
+export interface GuestCooldowns {
+  request_cooldown_seconds: number;
+  skip_track_min_elapsed_seconds: number;
+  skip_global_cooldown_seconds: number;
+  skip_guest_cooldown_seconds: number;
+}
+
+export interface GuestRuntimeCooldowns {
+  request_retry_after: number;
+  skip_retry_after: number;
+  skip_track_wait: number;
+  skip_global_wait: number;
+  skip_guest_wait: number;
+}
+
+export interface GuestInboxItem {
+  inbox_id: string;
+  uri: string;
+  title: string;
+  artist: string;
+  image_url: string | null;
+  duration: number | null;
+  requested_action: 'add' | 'play_next' | 'load_deck_b';
+  guest_id: string;
+  requested_at: string | null;
+}
+
+export interface GuestDeckBNotice {
+  id: string;
+  queue_item_id: string | null;
+  title: string;
+  artist: string;
+  guest_id: string;
+  created_at: number;
+}
+
+export interface GuestAdminState {
+  enabled: boolean;
+  party_name: string;
+  party_token: string;
+  expires_at: string | null;
+  auto_expire_hours: number;
+  public_ha_url: string;
+  resolved_public_ha_url: string;
+  active_guest_count: number;
+  permissions: GuestPermissions;
+  cooldowns: GuestCooldowns;
+  deck_b_locked: boolean;
+  guest_deck_b_item_id: string | null;
+  guest_deck_b_notice: GuestDeckBNotice | null;
+  inbox: GuestInboxItem[];
+  pinned_items: string[];
+  vote_counts: Record<string, number>;
+}
+
+export interface GuestQueueItem {
+  queue_item_id: string;
+  position: number;
+  uri: string;
+  title: string;
+  artist: string;
+  image_url: string | null;
+  duration: number | null;
+  vote_count: number;
+  user_voted: boolean;
+  pinned: boolean;
+  is_deck_b: boolean;
+  can_vote: boolean;
+}
+
+export interface GuestSearchTrack {
+  uri: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  duration: number | null;
+  image_url: string | null;
+}
+
+export interface GuestPublicState {
+  active: boolean;
+  connected: boolean;
+  party_name: string;
+  deck_b_locked: boolean;
+  permissions: GuestPermissions;
+  cooldowns: GuestRuntimeCooldowns;
+  deck_a: {
+    queue_item_id: string;
+    title: string;
+    artist: string;
+    image_url: string | null;
+    duration: number | null;
+    state: string;
+    elapsed_time: number;
+    elapsed_time_last_updated: number | null;
+    playback_speed: number;
+  } | null;
+  deck_b: {
+    queue_item_id: string;
+    title: string;
+    artist: string;
+    image_url: string | null;
+    duration: number | null;
+  } | null;
+  queue_items: GuestQueueItem[];
+}
+
+export interface PwaContext {
+  mode: 'same_origin' | 'hosted';
+  haBaseUrl: string;
+  isStandalone: boolean;
+  isIos: boolean;
+  canPromptInstall: boolean;
+  promptInstall?: () => Promise<boolean>;
+  logoutOAuth?: () => Promise<void>;
+}
+
 export interface MaDjState {
   connected: boolean;
   reconnecting: boolean;
@@ -98,6 +225,7 @@ export interface MaDjState {
   deck_a: MaDjDeckA | null;
   deck_b_default: MaDjQueueItem | null;
   queue_items: MaDjQueueItem[];
+  guest?: GuestAdminState;
 }
 
 export interface ActiveTransitionState {
@@ -143,6 +271,7 @@ export interface HomeAssistant {
   themes?: { darkMode?: boolean };
   language?: string;
   locale?: { language?: string };
+  config?: { external_url?: string | null; internal_url?: string | null; language?: string };
 }
 
 export type BpmTier = 'green' | 'yellow' | 'red' | 'neutral';

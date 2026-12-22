@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Music Assistant DJ Desk</title>
+    <meta
+      name="description"
+      content="Traktor-inspired 2-deck DJ panel and QR-code Guest Mode for Home Assistant and Music Assistant."
+    />
+    <meta name="theme-color" content="#080a0e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="DJ Desk" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <style>
+      :root {
+        --dj-bg: #080a0e;
+        --dj-surface: #11151d;
+        --dj-surface-elevated: #19202c;
+        --dj-border: #263144;
+        --dj-border-strong: #35455e;
+        --dj-text: #eef3fb;
+        --dj-text-muted: #8b9ab2;
+        --dj-deck-a: #00d2ff;
+        --dj-deck-b: #ff9500;
+        --dj-red: #ff3b30;
+        --dj-green: #30d158;
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        min-height: 100dvh;
+        width: 100%;
+        background: var(--dj-bg);
+        color: var(--dj-text);
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #app-root {
+        min-height: 100dvh;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .dj-auth-shell {
+        min-height: 100dvh;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+          max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        background: radial-gradient(circle at top, rgba(0, 210, 255, 0.08), transparent 55%),
+          var(--dj-bg);
+      }
+
+      .dj-auth-card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--dj-surface);
+        border: 1px solid var(--dj-border);
+        border-top: 3px solid var(--dj-deck-a);
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      }
+
+      .dj-auth-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+
+      .dj-auth-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .dj-auth-brand img {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        border: 1px solid var(--dj-border-strong);
+      }
+
+      .dj-auth-brand h1 {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+      }
+
+      .dj-auth-brand p {
+        margin: 2px 0 0;
+        font-size: 12px;
+        color: var(--dj-deck-a);
+        font-weight: 600;
+      }
+
+      .dj-lang-select {
+        background: var(--dj-surface-elevated);
+        color: var(--dj-text);
+        border: 1px solid var(--dj-border-strong);
+        border-radius: 8px;
+        padding: 6px 8px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .dj-auth-desc {
+        margin: 0 0 18px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--dj-text-muted);
+      }
+
+      .dj-auth-form {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .dj-auth-label {
+        display: block;
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--dj-text-muted);
+        margin-bottom: 6px;
+      }
+
+      .dj-auth-input {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 9px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface-elevated);
+        color: var(--dj-text);
+        font-size: 14px;
+        outline: none;
+      }
+
+      .dj-auth-input:focus {
+        border-color: var(--dj-deck-a);
+      }
+
+      .dj-auth-hint {
+        margin: 6px 0 0;
+        font-size: 11px;
+        color: var(--dj-text-muted);
+        line-height: 1.4;
+      }
+
+      .dj-auth-error {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 9px;
+        border: 1px solid var(--dj-red);
+        background: rgba(255, 59, 48, 0.14);
+        color: #ff9c97;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .dj-auth-btn {
+        width: 100%;
+        padding: 12px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--dj-deck-a);
+        background: linear-gradient(180deg, rgba(0, 210, 255, 0.9), rgba(0, 150, 200, 0.9));
+        color: #051117;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        cursor: pointer;
+      }
+
+      .dj-auth-btn:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+
+      .dj-auth-install {
+        margin-top: 20px;
+        padding-top: 16px;
+        border-top: 1px solid var(--dj-border);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--dj-text-muted);
+        text-align: center;
+        line-height: 1.45;
+      }
+
+      .dj-install-btn {
+        width: 100%;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface-elevated);
+        color: var(--dj-text);
+        border-radius: 10px;
+        padding: 9px 14px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .dj-install-btn:hover {
+        border-color: var(--dj-deck-a);
+        color: var(--dj-deck-a);
+      }
+
+      .dj-auth-coexist {
+        font-size: 11px;
+        opacity: 0.85;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app-root"></div>
+    <script type="module" src="./pwa-app.js"></script>
+  </body>
+</html>

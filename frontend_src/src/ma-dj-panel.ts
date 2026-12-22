@@ -10,6 +10,7 @@ import type {
   MaDjSearchTrack,
   MaDjState,
   PreviewRequestDetail,
+  PwaContext,
   TransitionFeedback,
 } from './types';
 import {
@@ -27,6 +28,7 @@ import './components/deck-live';
 import './components/deck-cue';
 import './components/mixer-center';
 import './components/queue-browser';
+import './components/guest-modal';
 import type { MaDjDeckCue } from './components/deck-cue';
 
 const DEFAULT_CONFIG: MaDjConfig = {
@@ -55,9 +57,13 @@ export class MaDjPanel extends LitElement {
   static styles = [traktorThemeStyles];
 
   @property({ attribute: false }) public hass?: HomeAssistant;
+  @property({ attribute: false }) public pwaContext?: PwaContext | null;
   @property({ type: Boolean }) public narrow = false;
 
   @state() private _state: MaDjState | null = null;
+  @state() private _guestModalOpen = false;
+  @state() private _guestModalTab: 'session' | 'permissions' | 'inbox' | 'pwa' = 'session';
+  @state() private _guestDeckBToast: string | null = null;
   @state() private _wsError: string | null = null;
   @state() private _nowMs = Date.now();
   @state() private _manualDeckBId: string | null = null;
@@ -87,6 +93,8 @@ export class MaDjPanel extends LitElement {
   private _subscribing = false;
   private _signingImages = new Set<string>();
   private _previewSignSeq = 0;
+  private _seenGuestDeckBNoticeId: string | null = null;
+  private _guestToastTimer: number | null = null;
 
   private get _lang(): DjLanguage {
     const navLang = typeof navigator !== 'undefined' ? navigator.language : undefined;
@@ -120,6 +128,10 @@ export class MaDjPanel extends LitElement {
     if (this._feedbackTimer !== null) {
       window.clearTimeout(this._feedbackTimer);
       this._feedbackTimer = null;
+    }
+    if (this._guestToastTimer !== null) {
+      window.clearTimeout(this._guestToastTimer);
+      this._guestToastTimer = null;
     }
     if (this._unsubState) {
       this._unsubState();
@@ -196,6 +208,25 @@ export class MaDjPanel extends LitElement {
             this._manualDeckBId = null;
             this._cuePosition = null;
           }
+          // Notify host when a guest loads a track into Deck B
+          const notice = snapshot.guest?.guest_deck_b_notice;
+          if (notice && notice.id && notice.id !== this._seenGuestDeckBNoticeId) {
+            this._seenGuestDeckBNoticeId = notice.id;
+            if (notice.queue_item_id && !snapshot.guest?.deck_b_locked) {
+              this._manualDeckBId = notice.queue_item_id;
+              this._cuePosition = null;
+            }
+            this._guestDeckBToast = getStrings(this._lang).guestHost.guestLoadedDeckBToast(
+              notice.title || 'Track',
+            );
+            if (this._guestToastTimer !== null) {
+              window.clearTimeout(this._guestToastTimer);
+            }
+            this._guestToastTimer = window.setTimeout(() => {
+              this._guestDeckBToast = null;
+              this._guestToastTimer = null;
+            }, 6000);
+          }
         },
         { type: 'ma_dj/subscribe_state' },
       );
@@ -206,12 +237,23 @@ export class MaDjPanel extends LitElement {
     }
   }
 
+  private _prefixProxyUrl(url: string): string {
+    if (
+      url.startsWith('/api/ma_dj/') &&
+      this.pwaContext?.mode === 'hosted' &&
+      this.pwaContext.haBaseUrl
+    ) {
+      return `${this.pwaContext.haBaseUrl.replace(/\/+$/, '')}${url}`;
+    }
+    return url;
+  }
+
   private async _signPath(
     path: string,
     expiresSec: number = SIGNED_URL_EXPIRES_SECONDS,
   ): Promise<string | null> {
     if (!path.startsWith('/api/ma_dj/')) return path;
-    if (isSafeMediaUrl(path)) return path;
+    if (isSafeMediaUrl(path)) return this._prefixProxyUrl(path);
     if (!this.hass?.callWS) return null;
     try {
       const res = await this.hass.callWS<{ path?: string }>({
@@ -220,7 +262,7 @@ export class MaDjPanel extends LitElement {
         expires: expiresSec,
       });
       if (res && isSafeMediaUrl(res.path)) {
-        return res.path;
+        return this._prefixProxyUrl(res.path);
       }
     } catch {
       // Never fall back to an unsigned /api/ma_dj/ path (would cause 401 -> IP ban).
@@ -230,10 +272,10 @@ export class MaDjPanel extends LitElement {
 
   private _resolveSafeImageUrl(rawUrl: string | null | undefined): string | null {
     if (!rawUrl) return null;
-    if (isSafeMediaUrl(rawUrl)) return rawUrl;
+    if (isSafeMediaUrl(rawUrl)) return this._prefixProxyUrl(rawUrl);
     const cached = this._signedImages[rawUrl];
     if (cached && Date.now() < cached.expiresAt && isSafeMediaUrl(cached.url)) {
-      return cached.url;
+      return this._prefixProxyUrl(cached.url);
     }
     return null;
   }
@@ -584,6 +626,58 @@ export class MaDjPanel extends LitElement {
     this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true }));
   }
 
+  private _openGuestModal(tab: 'session' | 'permissions' | 'inbox' | 'pwa' = 'session'): void {
+    this._guestModalTab = tab;
+    this._guestModalOpen = true;
+  }
+
+  private async _onGuestConfigChange(ev: CustomEvent<Record<string, unknown>>): Promise<void> {
+    if (!this.hass?.callWS) return;
+    try {
+      await this.hass.callWS({ type: 'ma_dj/guest_config_set', values: ev.detail });
+    } catch (err) {
+      this._wsError = getStrings(this._lang).errors.configSaveFailed(String(err));
+    }
+  }
+
+  private async _onGuestRotateToken(): Promise<void> {
+    if (!this.hass?.callWS) return;
+    await this.hass.callWS({ type: 'ma_dj/guest_rotate_token' });
+  }
+
+  private async _onGuestInboxAction(
+    ev: CustomEvent<{ inbox_id: string; decision: 'approve' | 'reject'; action?: string }>,
+  ): Promise<void> {
+    if (!this.hass?.callWS) return;
+    const msg: Record<string, unknown> = {
+      type: 'ma_dj/guest_inbox_action',
+      inbox_id: ev.detail.inbox_id,
+      decision: ev.detail.decision,
+    };
+    if (ev.detail.action) msg.action = ev.detail.action;
+    await this.hass.callWS(msg);
+  }
+
+  private async _onToggleDeckBLock(): Promise<void> {
+    const locked = Boolean(this._state?.guest?.deck_b_locked);
+    if (!this.hass?.callWS) return;
+    await this.hass.callWS({
+      type: 'ma_dj/guest_config_set',
+      values: { deck_b_locked: !locked },
+    });
+  }
+
+  private async _onQueuePinToggle(
+    ev: CustomEvent<{ queue_item_id: string; pinned: boolean }>,
+  ): Promise<void> {
+    if (!this.hass?.callWS) return;
+    await this.hass.callWS({
+      type: 'ma_dj/queue_pin_item',
+      queue_item_id: ev.detail.queue_item_id,
+      pinned: ev.detail.pinned,
+    });
+  }
+
   render() {
     const lang = this._lang;
     const t = getStrings(lang);
@@ -605,9 +699,15 @@ export class MaDjPanel extends LitElement {
     const signedImageMap: Record<string, string> = {};
     for (const [raw, entry] of Object.entries(this._signedImages)) {
       if (Date.now() < entry.expiresAt && isSafeMediaUrl(entry.url)) {
-        signedImageMap[raw] = entry.url;
+        signedImageMap[raw] = this._prefixProxyUrl(entry.url);
       }
     }
+    const guest = st?.guest ?? null;
+    const guestInboxCount = guest?.inbox?.length ?? 0;
+    const isStandalonePwa = this.hasAttribute('standalone-pwa');
+    const haOrigin =
+      this.pwaContext?.haBaseUrl ||
+      (typeof window !== 'undefined' ? window.location.origin : '');
     const disconnected = st !== null && !st.connected;
     const deckBAlreadyBuffered = Boolean(
       st?.index_in_buffer !== null &&
@@ -622,7 +722,7 @@ export class MaDjPanel extends LitElement {
       <div class="panel-shell">
         <header class="top-bar">
           <div class="brand-group">
-            ${this.narrow
+            ${this.narrow && !isStandalonePwa
               ? html`<button class="menu-btn" @click=${this._toggleHaMenu} aria-label=${t.topBar.menuAriaLabel}>☰</button>`
               : nothing}
             <span class="brand-title">🎧 DJ Desk</span>
@@ -684,8 +784,62 @@ export class MaDjPanel extends LitElement {
               />
               <span class="cf-val">${cfg.crossfade_duration}s</span>
             </div>
+
+            ${guest
+              ? html`
+                  <button
+                    class="limiter-btn ${guest.enabled ? 'active' : ''}"
+                    style=${guest.enabled ? 'border-color:var(--dj-green);color:var(--dj-green);' : ''}
+                    @click=${() => this._openGuestModal('session')}
+                  >
+                    <span>📱</span>
+                    <span>${t.guestHost.topBtnLabel}</span>
+                    <span style="font-family:var(--dj-mono);font-size:10px;opacity:0.9;">
+                      ${guest.enabled ? t.guestHost.statusActive(guest.active_guest_count) : t.guestHost.statusOff}
+                    </span>
+                    ${guestInboxCount > 0
+                      ? html`<span
+                          style="background:var(--dj-deck-b);color:#111;border-radius:999px;padding:0 6px;font-size:10px;font-weight:900;"
+                        >${guestInboxCount}</span>`
+                      : nothing}
+                  </button>
+                `
+              : nothing}
+            <button
+              class="limiter-btn"
+              @click=${() => this._openGuestModal('pwa')}
+              title=${t.guestHost.pwaTitle}
+            >
+              <span>⬇️</span>
+              <span>${t.guestHost.pwaTopBtn}</span>
+            </button>
           </div>
         </header>
+
+        ${this._guestDeckBToast
+          ? html`
+              <div
+                class="reconnect-banner"
+                style="background:var(--dj-deck-b-dim);border-color:var(--dj-deck-b);color:var(--dj-text);"
+                role="status"
+              >
+                <span>🎵 ${this._guestDeckBToast}</span>
+                <button
+                  type="button"
+                  style="background:none;border:none;color:inherit;cursor:pointer;font-weight:800;"
+                  @click=${() => {
+                    this._guestDeckBToast = null;
+                    void this.hass?.callWS?.({
+                      type: 'ma_dj/guest_config_set',
+                      values: { dismiss_deck_b_notice: true },
+                    });
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            `
+          : nothing}
 
         ${disconnected || this._wsError
           ? html`
@@ -749,6 +903,9 @@ export class MaDjPanel extends LitElement {
             .waveform=${this._waveformForUri === deckB?.uri ? this._waveform : null}
             .cuePosition=${this._cuePosition}
             .alreadyBuffered=${deckBAlreadyBuffered}
+            .guestModeEnabled=${Boolean(guest?.enabled)}
+            .deckBLocked=${Boolean(guest?.deck_b_locked)}
+            @toggle-deck-b-lock=${this._onToggleDeckBLock}
             @request-preview=${this._onRequestPreview}
             @cue-change=${(ev: CustomEvent<number | null>) => {
               this._cuePosition = ev.detail;
@@ -765,6 +922,8 @@ export class MaDjPanel extends LitElement {
           .playlists=${this._playlists}
           .loadingSearch=${this._loadingSearch}
           .signedImages=${signedImageMap}
+          .guestModeEnabled=${Boolean(guest?.enabled)}
+          @queue-pin-toggle=${this._onQueuePinToggle}
           @load-deck-b=${this._onLoadDeckB}
           @queue-play-next=${this._onQueuePlayNext}
           @queue-move=${this._onQueueMove}
@@ -775,6 +934,23 @@ export class MaDjPanel extends LitElement {
           @search-load-deck-b=${this._onSearchLoadDeckB}
           @search-add-queue=${this._onSearchAddQueue}
         ></ma-dj-queue-browser>
+
+        ${this._guestModalOpen && guest
+          ? html`
+              <ma-dj-guest-modal
+                .lang=${lang}
+                .guest=${guest}
+                .haOrigin=${haOrigin}
+                .pwaContext=${this.pwaContext ?? null}
+                .initialTab=${this._guestModalTab}
+                @click=${() => (this._guestModalOpen = false)}
+                @close=${() => (this._guestModalOpen = false)}
+                @guest-config-change=${this._onGuestConfigChange}
+                @guest-rotate-token=${this._onGuestRotateToken}
+                @guest-inbox-action=${this._onGuestInboxAction}
+              ></ma-dj-guest-modal>
+            `
+          : nothing}
       </div>
     `;
   }

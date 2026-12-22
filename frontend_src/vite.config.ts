@@ -8,7 +8,7 @@ export default defineConfig({
       fileName: () => 'ma-dj-panel.js',
     },
     outDir: '../custom_components/ma_dj/frontend',
-    emptyOutDir: true,
+    emptyOutDir: false,
     target: 'es2021',
     minify: 'esbuild',
     sourcemap: false,

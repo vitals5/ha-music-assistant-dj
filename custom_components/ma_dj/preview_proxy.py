@@ -27,6 +27,11 @@ from .const import (
     PREVIEW_CHUNK_SIZE,
     PREVIEW_PROXY_URL,
 )
+from .pwa import apply_cors_headers, resolve_allowed_cors_origin, wrap_view_handler
+
+_PREVIEW_EXPOSE_HEADERS = (
+    "X-Preview-Start, X-Preview-Duration, Content-Length, Content-Range, Accept-Ranges"
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -179,6 +184,7 @@ class MaDjPreviewProxyView(HomeAssistantView):
         content_type: str,
         preview_start: int,
         preview_duration: int,
+        cors_origin: str = "",
     ) -> web.Response:
         """Serve full or byte-ranged response directly from cached preview bytes."""
         total_len = len(data)
@@ -190,13 +196,18 @@ class MaDjPreviewProxyView(HomeAssistantView):
             "X-Preview-Duration": str(preview_duration),
             "Cache-Control": "no-store",
         }
+        apply_cors_headers(
+            base_headers,
+            cors_origin,
+            expose_headers=_PREVIEW_EXPOSE_HEADERS,
+        )
         if range_header:
             try:
                 start, end = _parse_byte_range(range_header, total_len)
             except ValueError as err:
-                raise web.HTTPRequestRangeNotSatisfiable(
-                    headers={"Content-Range": f"bytes */{total_len}"}
-                ) from err
+                err_headers = {"Content-Range": f"bytes */{total_len}"}
+                apply_cors_headers(err_headers, cors_origin, expose_headers=_PREVIEW_EXPOSE_HEADERS)
+                raise web.HTTPRequestRangeNotSatisfiable(headers=err_headers) from err
             sliced = data[start : end + 1]
             return web.Response(
                 body=sliced,
@@ -216,8 +227,38 @@ class MaDjPreviewProxyView(HomeAssistantView):
             },
         )
 
+    async def options(self, request: web.Request) -> web.Response:
+        """Handle CORS preflight for the hosted standalone Host PWA."""
+        origin = resolve_allowed_cors_origin(request)
+        if origin is None:
+            return web.Response(status=403, text="Origin not allowed")
+        headers: dict[str, str] = {}
+        apply_cors_headers(
+            headers,
+            origin,
+            allow_methods="GET, OPTIONS",
+            allow_headers="Range, Authorization, Content-Type",
+            expose_headers=_PREVIEW_EXPOSE_HEADERS,
+            max_age="86400",
+        )
+        return web.Response(status=204, headers=headers)
+
+    def register(self, hass: HomeAssistant, app: Any, router: Any) -> list[Any]:
+        """Register GET and OPTIONS routes with custom strict CORS handling."""
+        routes: list[Any] = []
+        for method in ("get", "options"):
+            handler = getattr(self, method, None)
+            if not handler:
+                continue
+            wrapped = wrap_view_handler(hass, self, handler)
+            routes.append(router.add_route(method, self.url, wrapped))
+        return routes
+
     async def get(self, request: web.Request) -> web.StreamResponse:
         """Proxy preview audio stream from Music Assistant to the browser."""
+        cors_origin = resolve_allowed_cors_origin(request)
+        if cors_origin is None:
+            raise web.HTTPForbidden(text="Origin not allowed")
         b64_payload = request.query.get("b64", "").strip()
         if b64_payload:
             try:
@@ -276,7 +317,9 @@ class MaDjPreviewProxyView(HomeAssistantView):
         cache_key: _PreviewCacheKey = (uri, provider, item_id, start_int, duration_int)
         cached = self._get_cached_clip(cache_key)
         if cached is not None:
-            return self._serve_from_cache(request, cached[0], cached[1], cached[2], cached[3])
+            return self._serve_from_cache(
+                request, cached[0], cached[1], cached[2], cached[3], cors_origin=cors_origin
+            )
 
         # Close any prior in-flight upstream preview so 1-slot providers are freed immediately.
         await self.async_close_active_previews()
@@ -344,6 +387,11 @@ class MaDjPreviewProxyView(HomeAssistantView):
                 val = upstream_resp.headers.get(passthrough)
                 if val is not None:
                     out_headers[passthrough] = val
+            apply_cors_headers(
+                out_headers,
+                cors_origin,
+                expose_headers=_PREVIEW_EXPOSE_HEADERS,
+            )
 
             should_cache = (
                 upstream_resp.status == 200
@@ -374,7 +422,12 @@ class MaDjPreviewProxyView(HomeAssistantView):
                     upstream_resp.close()
                     upstream_resp = None
                     return self._serve_from_cache(
-                        request, data, content_type, preview_start, preview_duration
+                        request,
+                        data,
+                        content_type,
+                        preview_start,
+                        preview_duration,
+                        cors_origin=cors_origin,
                     )
 
                 resp = web.StreamResponse(status=200, headers=out_headers)
@@ -429,8 +482,37 @@ class MaDjImageProxyView(HomeAssistantView):
         """Initialize the image proxy view."""
         self.hass = hass
 
+    async def options(self, request: web.Request) -> web.Response:
+        """Handle CORS preflight for cover art requests from hosted Host PWA."""
+        origin = resolve_allowed_cors_origin(request)
+        if origin is None:
+            return web.Response(status=403, text="Origin not allowed")
+        headers: dict[str, str] = {}
+        apply_cors_headers(
+            headers,
+            origin,
+            allow_methods="GET, OPTIONS",
+            allow_headers="Authorization, Content-Type",
+            max_age="86400",
+        )
+        return web.Response(status=204, headers=headers)
+
+    def register(self, hass: HomeAssistant, app: Any, router: Any) -> list[Any]:
+        """Register GET and OPTIONS routes with custom strict CORS handling."""
+        routes: list[Any] = []
+        for method in ("get", "options"):
+            handler = getattr(self, method, None)
+            if not handler:
+                continue
+            wrapped = wrap_view_handler(hass, self, handler)
+            routes.append(router.add_route(method, self.url, wrapped))
+        return routes
+
     async def get(self, request: web.Request) -> web.StreamResponse:
         """Fetch and return an image hosted by the configured Music Assistant server."""
+        cors_origin = resolve_allowed_cors_origin(request)
+        if cors_origin is None:
+            raise web.HTTPForbidden(text="Origin not allowed")
         b64_url = request.query.get("b64", "").strip()
         if b64_url:
             try:
@@ -468,13 +550,15 @@ class MaDjImageProxyView(HomeAssistantView):
 
             data = await upstream_resp.read()
             content_type = upstream_resp.headers.get("Content-Type", "image/jpeg")
+            out_headers = {
+                "Content-Type": content_type,
+                "Cache-Control": "public, max-age=3600",
+            }
+            apply_cors_headers(out_headers, cors_origin)
             return web.Response(
                 body=data,
                 status=200,
-                headers={
-                    "Content-Type": content_type,
-                    "Cache-Control": "public, max-age=3600",
-                },
+                headers=out_headers,
             )
         except web.HTTPException:
             raise

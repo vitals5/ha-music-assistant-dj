@@ -31,7 +31,9 @@ from .const import (
     VERSION,
 )
 from .coordinator import MaDjCoordinator
+from .guest_api import async_register_guest_views
 from .preview_proxy import MaDjImageProxyView, MaDjPreviewProxyView
+from .pwa import async_register_pwa_views
 from .websocket_api import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,8 +61,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await coordinator.async_start()
 
-    # Register HTTP proxy views, WS API commands, static frontend assets, and sidebar panel once
+    # Register HTTP proxy views, Guest API views, PWA routes, WS API commands, and sidebar panel
     _register_http_views(hass)
+    async_register_guest_views(hass)
+    async_register_pwa_views(hass)
     _register_websocket_api(hass)
     await _async_setup_frontend(hass)
 

@@ -25,6 +25,8 @@ from .const import (
     DJ_OUTRO_TRIM_MODES,
     DJ_TRANSITION_PRESETS,
     DOMAIN,
+    GUEST_INBOX_DECISIONS,
+    GUEST_REQUEST_ACTIONS,
     MAX_CROSSFADE_DURATION,
     MAX_INTRO_SKIP_MAX_SECONDS,
     MIN_CROSSFADE_DURATION,
@@ -32,7 +34,12 @@ from .const import (
     QUEUE_ACTIONS,
     TRANSPORT_COMMANDS,
     WS_GET_WAVEFORM,
+    WS_GUEST_CONFIG_GET,
+    WS_GUEST_CONFIG_SET,
+    WS_GUEST_INBOX_ACTION,
+    WS_GUEST_ROTATE_TOKEN,
     WS_QUEUE_ACTION,
+    WS_QUEUE_PIN_ITEM,
     WS_SEEK,
     WS_SELECT_PLAYER,
     WS_SET_CONFIG,
@@ -147,6 +154,13 @@ def _sign_payload_images(
             copied[list_key] = [
                 _sign_item_image(hass, connection, item) for item in items
             ]
+    guest = copied.get("guest")
+    if isinstance(guest, dict) and isinstance(guest.get("inbox"), list):
+        guest_copy = dict(guest)
+        guest_copy["inbox"] = [
+            _sign_item_image(hass, connection, item) for item in guest["inbox"]
+        ]
+        copied["guest"] = guest_copy
     return copied
 
 
@@ -172,6 +186,11 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_transport)
     websocket_api.async_register_command(hass, ws_seek)
     websocket_api.async_register_command(hass, ws_get_waveform)
+    websocket_api.async_register_command(hass, ws_guest_config_get)
+    websocket_api.async_register_command(hass, ws_guest_config_set)
+    websocket_api.async_register_command(hass, ws_guest_rotate_token)
+    websocket_api.async_register_command(hass, ws_guest_inbox_action)
+    websocket_api.async_register_command(hass, ws_queue_pin_item)
 
 
 @websocket_api.websocket_command(
@@ -484,3 +503,181 @@ async def ws_get_waveform(
         connection.send_error(msg["id"], "command_failed", str(err))
     else:
         connection.send_result(msg["id"], {"waveform": waveform})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_GUEST_CONFIG_GET,
+        vol.Optional("entry_id"): str,
+    }
+)
+@callback
+def ws_guest_config_get(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return current Guest Mode config, active party token, inbox, and status."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    guest_state = coordinator.guest_manager.build_admin_snapshot()
+    signed = _sign_payload_images(hass, connection, {"guest": guest_state})["guest"]
+    connection.send_result(msg["id"], {"guest": signed})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_GUEST_CONFIG_SET,
+        vol.Required("values"): vol.Schema(
+            {
+                vol.Optional("enabled"): bool,
+                vol.Optional("party_name"): str,
+                vol.Optional("auto_expire_hours"): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=72)
+                ),
+                vol.Optional("public_ha_url"): str,
+                vol.Optional("deck_b_locked"): bool,
+                vol.Optional("dismiss_deck_b_notice"): bool,
+                vol.Optional("guest_allow_queue_add"): bool,
+                vol.Optional("guest_require_approval"): bool,
+                vol.Optional("guest_allow_play_next"): bool,
+                vol.Optional("guest_allow_load_deck_b"): bool,
+                vol.Optional("guest_allow_skip"): bool,
+                vol.Optional("permissions"): vol.Schema(
+                    {
+                        vol.Optional("guest_allow_queue_add"): bool,
+                        vol.Optional("guest_require_approval"): bool,
+                        vol.Optional("guest_allow_play_next"): bool,
+                        vol.Optional("guest_allow_load_deck_b"): bool,
+                        vol.Optional("guest_allow_skip"): bool,
+                    }
+                ),
+                vol.Optional("cooldowns"): vol.Schema(
+                    {
+                        vol.Optional("request_cooldown_seconds"): vol.All(
+                            vol.Coerce(int), vol.Range(min=0, max=7200)
+                        ),
+                        vol.Optional("skip_track_min_elapsed_seconds"): vol.All(
+                            vol.Coerce(int), vol.Range(min=0, max=600)
+                        ),
+                        vol.Optional("skip_global_cooldown_seconds"): vol.All(
+                            vol.Coerce(int), vol.Range(min=0, max=3600)
+                        ),
+                        vol.Optional("skip_guest_cooldown_seconds"): vol.All(
+                            vol.Coerce(int), vol.Range(min=0, max=7200)
+                        ),
+                    }
+                ),
+            }
+        ),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_guest_config_set(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Update Guest Mode master switch, permissions, cooldowns, or party options."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    try:
+        updated = await coordinator.guest_manager.async_update_config(msg["values"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_input", str(err))
+    except Exception as err:
+        connection.send_error(msg["id"], "command_failed", str(err))
+    else:
+        signed = _sign_payload_images(hass, connection, {"guest": updated})["guest"]
+        connection.send_result(msg["id"], {"guest": signed})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_GUEST_ROTATE_TOKEN,
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_guest_rotate_token(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Rotate party token, disconnect all guests, and clear votes/pins/inbox."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    updated = await coordinator.guest_manager.async_rotate_token()
+    connection.send_result(msg["id"], {"guest": updated})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_GUEST_INBOX_ACTION,
+        vol.Required("inbox_id"): str,
+        vol.Required("decision"): vol.In(GUEST_INBOX_DECISIONS),
+        vol.Optional("action"): vol.In(GUEST_REQUEST_ACTIONS),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_guest_inbox_action(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Approve or reject a pending guest request in the host inbox."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    try:
+        res = await coordinator.guest_manager.async_inbox_action(
+            coordinator,
+            inbox_id=msg["inbox_id"],
+            decision=msg["decision"],
+            action=msg.get("action"),
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_input", str(err))
+    except Exception as err:
+        connection.send_error(msg["id"], "command_failed", str(err))
+    else:
+        connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_QUEUE_PIN_ITEM,
+        vol.Required("queue_item_id"): str,
+        vol.Required("pinned"): bool,
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_queue_pin_item(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Pin or unpin a queue item so guest votes do not reorder it."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    try:
+        updated = await coordinator.guest_manager.async_set_pin(
+            queue_item_id=msg["queue_item_id"],
+            pinned=msg["pinned"],
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_input", str(err))
+    else:
+        connection.send_result(msg["id"], {"guest": updated})

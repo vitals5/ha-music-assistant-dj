@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.1.7"
+VERSION: Final = "0.2.0"
 
 # Frontend / sidebar panel registration
+FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")
+PWA_DIR: Final = os.path.join(FRONTEND_DIR, "pwa")
 STATIC_URL_BASE: Final = "/ma_dj_static"
 PANEL_URL_PATH: Final = "ma-dj"
 PANEL_TITLE: Final = "DJ Desk"
@@ -15,9 +18,59 @@ PANEL_ICON: Final = "mdi:disc-player"
 PANEL_WEBCOMPONENT: Final = "ma-dj-panel"
 PANEL_JS_FILENAME: Final = "ma-dj-panel.js"
 
+# Standalone PWA hosting & OAuth2 CORS proxy
+PWA_URL_PATH: Final = "/ma-dj-app"
+PWA_OAUTH_TOKEN_PATH: Final = f"{PWA_URL_PATH}/oauth/token"
+OFFICIAL_PWA_BASE_URL: Final = "https://ma-dj.vs-net.uk"
+OFFICIAL_PWA_ORIGINS: Final[tuple[str, ...]] = (
+    "https://ma-dj.vs-net.uk",
+    "https://vitals5.github.io",
+)
+
 # HTTP proxy views (Zero-CORS, authenticated)
 PREVIEW_PROXY_URL: Final = "/api/ma_dj/preview"
 IMAGE_PROXY_URL: Final = "/api/ma_dj/image"
+
+# Guest Mode API paths (party-session authenticated, strictly isolated from HA auth)
+GUEST_API_BASE: Final = "/api/ma_dj/guest"
+GUEST_SESSION_URL: Final = f"{GUEST_API_BASE}/session"
+GUEST_STATE_URL: Final = f"{GUEST_API_BASE}/state"
+GUEST_EVENTS_URL: Final = f"{GUEST_API_BASE}/events"
+GUEST_SEARCH_URL: Final = f"{GUEST_API_BASE}/search"
+GUEST_REQUEST_URL: Final = f"{GUEST_API_BASE}/request"
+GUEST_VOTE_URL: Final = f"{GUEST_API_BASE}/vote"
+GUEST_SKIP_URL: Final = f"{GUEST_API_BASE}/skip"
+GUEST_IMAGE_URL: Final = f"{GUEST_API_BASE}/image"
+
+# Guest Mode storage, cookies & defaults
+GUEST_STORAGE_KEY: Final = "ma_dj_guest_state"
+GUEST_STORAGE_VERSION: Final = 1
+GUEST_COOKIE_NAME: Final = "ma_dj_guest_session"
+GUEST_DEFAULT_PARTY_NAME: Final = "DJ Desk Party"
+GUEST_ACTIVE_WINDOW_SECONDS: Final = 900.0
+GUEST_BRUTEFORCE_MAX_ATTEMPTS: Final = 10
+GUEST_BRUTEFORCE_WINDOW_SECONDS: Final = 60.0
+GUEST_SEARCH_LIMIT: Final = 20
+GUEST_SEARCH_MAX_PER_MIN: Final = 20
+GUEST_MAX_INBOX_ITEMS: Final = 100
+
+DEFAULT_GUEST_PERMISSIONS: Final[dict[str, bool]] = {
+    "guest_allow_queue_add": True,
+    "guest_require_approval": False,
+    "guest_allow_play_next": False,
+    "guest_allow_load_deck_b": False,
+    "guest_allow_skip": False,
+}
+
+DEFAULT_GUEST_COOLDOWNS: Final[dict[str, int]] = {
+    "request_cooldown_seconds": 300,
+    "skip_track_min_elapsed_seconds": 30,
+    "skip_global_cooldown_seconds": 60,
+    "skip_guest_cooldown_seconds": 900,
+}
+
+GUEST_REQUEST_ACTIONS: Final[tuple[str, ...]] = ("add", "play_next", "load_deck_b")
+GUEST_INBOX_DECISIONS: Final[tuple[str, ...]] = ("approve", "reject")
 
 # Config entry keys
 CONF_MA_URL: Final = "ma_url"
@@ -108,6 +161,11 @@ WS_SET_CROSSFADE: Final = "ma_dj/set_crossfade"
 WS_TRANSPORT: Final = "ma_dj/transport"
 WS_SEEK: Final = "ma_dj/seek"
 WS_GET_WAVEFORM: Final = "ma_dj/get_waveform"
+WS_GUEST_CONFIG_GET: Final = "ma_dj/guest_config_get"
+WS_GUEST_CONFIG_SET: Final = "ma_dj/guest_config_set"
+WS_GUEST_ROTATE_TOKEN: Final = "ma_dj/guest_rotate_token"
+WS_GUEST_INBOX_ACTION: Final = "ma_dj/guest_inbox_action"
+WS_QUEUE_PIN_ITEM: Final = "ma_dj/queue_pin_item"
 
 QUEUE_ACTIONS: Final[tuple[str, ...]] = (
     "move",
@@ -123,6 +181,8 @@ TRANSPORT_COMMANDS: Final[tuple[str, ...]] = ("play", "pause", "play_pause")
 # HA data keys
 DATA_WS_REGISTERED: Final = f"{DOMAIN}_ws_registered"
 DATA_VIEWS_REGISTERED: Final = f"{DOMAIN}_views_registered"
+DATA_PWA_VIEWS_REGISTERED: Final = f"{DOMAIN}_pwa_views_registered"
+DATA_GUEST_VIEWS_REGISTERED: Final = f"{DOMAIN}_guest_views_registered"
 DATA_PANEL_REGISTERED: Final = f"{DOMAIN}_panel_registered"
 DATA_STATIC_REGISTERED: Final = f"{DOMAIN}_static_registered"
 DATA_PREVIEW_VIEW: Final = f"{DOMAIN}_preview_view"

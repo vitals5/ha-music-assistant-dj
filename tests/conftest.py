@@ -171,6 +171,42 @@ def _install_ha_stubs() -> None:
     ha_ep.AddEntitiesCallback = Any
     sys.modules["homeassistant.helpers.entity_platform"] = ha_ep
 
+    ha_storage = types.ModuleType("homeassistant.helpers.storage")
+
+    class Store:
+        def __init__(self, hass: Any, version: int, key: str) -> None:
+            self.hass = hass
+            self.version = version
+            self.key = key
+            self.saved_count = 0
+
+        def _bucket(self) -> dict[str, Any]:
+            return self.hass.data.setdefault("_test_storage", {})
+
+        async def async_load(self) -> Any:
+            import copy
+
+            return copy.deepcopy(self._bucket().get(self.key))
+
+        async def async_save(self, data: Any) -> None:
+            import copy
+
+            self._bucket()[self.key] = copy.deepcopy(data)
+            self.saved_count += 1
+
+        def async_delay_save(self, data_func: Any, delay: float = 0.0) -> None:
+            import copy
+
+            self._bucket()[self.key] = copy.deepcopy(data_func())
+            self.saved_count += 1
+
+    ha_storage.Store = Store
+    sys.modules["homeassistant.helpers.storage"] = ha_storage
+
+    ha_network = types.ModuleType("homeassistant.helpers.network")
+    ha_network.get_url = lambda hass, **kwargs: ""
+    sys.modules["homeassistant.helpers.network"] = ha_network
+
     ha_uc = types.ModuleType("homeassistant.helpers.update_coordinator")
 
     class DataUpdateCoordinator:
@@ -467,6 +503,43 @@ class FakeMaClient:
             return self.queues
         if command == "player_queues/items":
             return self.queue_items.get(kwargs["queue_id"], [])
+        if command == "player_queues/move_item":
+            qid = kwargs["queue_id"]
+            target_id = str(kwargs["queue_item_id"])
+            shift = int(kwargs["pos_shift"])
+            items = self.queue_items.get(qid, [])
+            cur_idx = next(
+                (i for i, it in enumerate(items) if str(it.get("queue_item_id")) == target_id),
+                None,
+            )
+            if cur_idx is not None:
+                item = items.pop(cur_idx)
+                dest = 0 if shift == 0 else max(0, min(len(items), cur_idx + shift))
+                items.insert(dest, item)
+            return None
+        if command == "player_queues/play_media":
+            qid = kwargs["queue_id"]
+            uri = str(kwargs["media"])
+            opt = str(kwargs.get("option", "add"))
+            items = self.queue_items.setdefault(qid, [])
+            new_item = {
+                "queue_item_id": f"gen_{len(items) + 1}",
+                "uri": uri,
+                "name": f"Added {uri}",
+                "duration": 180,
+                "media_item": {
+                    "uri": uri,
+                    "name": f"Added {uri}",
+                    "artists": [{"name": "Guest Artist"}],
+                },
+            }
+            if opt == "next":
+                q = next((x for x in self.queues if x.get("queue_id") == qid), None)
+                cur = q.get("current_index", 0) if isinstance(q, dict) else 0
+                items.insert(min(len(items), (cur if isinstance(cur, int) else 0) + 1), new_item)
+            else:
+                items.append(new_item)
+            return None
         if command == "config/core/get":
             return self.core_config
         if command == "config/core/save":

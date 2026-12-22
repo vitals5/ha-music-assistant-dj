@@ -1,0 +1,91 @@
+name: Build and Deploy PWA to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Python test tools & run checks
+        run: |
+          python3 -m pip install --quiet pytest pytest-asyncio aiohttp voluptuous ruff
+          pytest -v
+          ruff check custom_components tests
+
+      - name: Build and verify frontend bundles
+        working-directory: frontend_src
+        run: |
+          npm ci
+          npm run check
+
+      - name: Assemble PWA for GitHub Pages
+        run: |
+          rm -rf dist-pages
+          mkdir -p dist-pages/guest
+          cp -r custom_components/ma_dj/frontend/pwa/* dist-pages/
+          cp custom_components/ma_dj/frontend/ma-dj-panel.js dist-pages/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          out = Path("dist-pages")
+          # Custom domain CNAME (keeps ma-dj.vs-net.uk bound on deploy)
+          (out / "CNAME").write_text("ma-dj.vs-net.uk\n", encoding="utf-8")
+
+          # Rewrite manifest paths for root origin (https://ma-dj.vs-net.uk/)
+          manifest_path = out / "manifest.webmanifest"
+          data = json.loads(manifest_path.read_text(encoding="utf-8"))
+          data["id"] = "/"
+          data["start_url"] = "/"
+          data["scope"] = "/"
+          manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+          # Use root-relative asset paths in index.html, guest.html, guest/index.html, and 404.html
+          index_html = (out / "index.html").read_text(encoding="utf-8")
+          root_html = index_html.replace('href="./', 'href="/').replace('src="./', 'src="/')
+          (out / "index.html").write_text(root_html, encoding="utf-8")
+          (out / "guest.html").write_text(root_html, encoding="utf-8")
+          (out / "guest" / "index.html").write_text(root_html, encoding="utf-8")
+          (out / "404.html").write_text(root_html, encoding="utf-8")
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist-pages
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

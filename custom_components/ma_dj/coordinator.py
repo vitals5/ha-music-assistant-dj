@@ -51,6 +51,7 @@ from .const import (
     RECONNECT_MAX_DELAY,
     WAVEFORM_DEFAULT_BINS,
 )
+from .guest_manager import GuestManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -410,6 +411,19 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # HA WebSocket subscribers
         self._ws_listeners: list[Callable[[dict[str, Any]], None]] = []
 
+        # Guest Mode manager (party token, votes, pins, inbox, cooldowns)
+        self._guest_notifying = False
+        self.guest_manager = GuestManager(hass, on_change=self._on_guest_state_changed)
+
+    def _on_guest_state_changed(self) -> None:
+        if self._guest_notifying:
+            return
+        self._guest_notifying = True
+        try:
+            self._emit_state()
+        finally:
+            self._guest_notifying = False
+
     def _create_client(self) -> Any:
         """Instantiate the MusicAssistantClient."""
         if self._client_factory is not None:
@@ -438,6 +452,10 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 listener(snapshot)
             except Exception:
                 _LOGGER.debug("Error in MA DJ WS listener", exc_info=True)
+        if not self._guest_notifying:
+            for guest_cb in list(self.guest_manager._change_listeners):
+                with contextlib.suppress(Exception):
+                    guest_cb()
         return snapshot
 
     def _spawn_task(self, coro: Any) -> None:
@@ -449,6 +467,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_start(self) -> None:
         """Connect to Music Assistant and begin listening with reconnect backoff."""
         self._stopping = False
+        await self.guest_manager.async_load()
         self.data = self.build_state_snapshot()
         try:
             await self._connect_and_sync()
@@ -603,6 +622,14 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     window.append(extra)
             window.extend(items[start : start + 20])
             self._schedule_metadata_fetches(window)
+            cur_item = _get_field(queue, "current_item")
+            cur_item_id = str(_get_field(cur_item, "queue_item_id") or "") or None
+            upcoming_ids = {
+                str(_get_field(it, "queue_item_id") or "")
+                for it in items[start:]
+                if _get_field(it, "queue_item_id")
+            }
+            self.guest_manager.cleanup_removed_items(upcoming_ids, cur_item_id)
         except Exception as err:
             _LOGGER.debug("Failed to fetch queue items for %s: %s", queue_id, err)
 
@@ -915,7 +942,11 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             start_idx = current_index + 1 if isinstance(current_index, int) else 0
             for idx in range(max(0, start_idx), len(raw_items)):
-                upcoming_items.append(self._serialize_track_item(raw_items[idx], index=idx))
+                serialized = self._serialize_track_item(raw_items[idx], index=idx)
+                qid = serialized["queue_item_id"]
+                serialized["vote_count"] = self.guest_manager.get_vote_count(qid)
+                serialized["pinned"] = self.guest_manager.is_pinned(qid)
+                upcoming_items.append(serialized)
 
             next_item = _get_field(queue, "next_item")
             if next_item is not None:
@@ -943,7 +974,57 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "deck_a": deck_a,
             "deck_b_default": deck_b_default,
             "queue_items": upcoming_items,
+            "guest": self.guest_manager.build_admin_snapshot(),
         }
+
+    def get_deck_a_live_elapsed(self) -> float | None:
+        """Return live elapsed seconds for Deck A, or None if unavailable."""
+        queue = self._queues.get(self._selected_queue_id) if self._selected_queue_id else None
+        if queue is None:
+            return None
+        elapsed = _float_or_none(_get_field(queue, "elapsed_time"))
+        if elapsed is None:
+            return None
+        state = _enum_str(_get_field(queue, "state"), "idle").lower()
+        if state != "playing":
+            return max(0.0, elapsed)
+        updated = _float_or_none(_get_field(queue, "elapsed_time_last_updated")) or time.time()
+        speed = _float_or_none(_get_field(queue, "playback_speed")) or 1.0
+        return max(0.0, elapsed + max(0.0, time.time() - updated) * speed)
+
+    def get_queue_sort_context(self) -> tuple[str | None, list[str], int | None, int | None]:
+        """Return `(queue_id, raw_item_ids, current_index, last_locked_index)` for vote sorting."""
+        qid = self._selected_queue_id
+        if not qid:
+            return None, [], None, None
+        raw_items = self._queue_items.get(qid, [])
+        queue = self._queues.get(qid)
+        item_ids = [str(_get_field(it, "queue_item_id") or "") for it in raw_items]
+        cur_idx = _get_field(queue, "current_index")
+        locked_idx = _get_field(queue, "last_locked_index")
+        return (
+            qid,
+            item_ids,
+            cur_idx if isinstance(cur_idx, int) else None,
+            locked_idx if isinstance(locked_idx, int) else None,
+        )
+
+    async def async_move_items_sequence(
+        self, queue_id: str, moves: list[tuple[str, int]]
+    ) -> None:
+        """Execute a sequence of `player_queues/move_item` shifts and refresh queue items."""
+        client = self._require_client()
+        for queue_item_id, pos_shift in moves:
+            if pos_shift == 0:
+                continue
+            await client.send_command(
+                "player_queues/move_item",
+                queue_id=queue_id,
+                queue_item_id=str(queue_item_id),
+                pos_shift=int(pos_shift),
+            )
+        await self._refresh_queue_items(queue_id)
+        self._emit_state()
 
     # --- Actions called by WebSocket API and HA entities ---
 

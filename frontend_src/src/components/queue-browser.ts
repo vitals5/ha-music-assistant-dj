@@ -372,6 +372,7 @@ export class MaDjQueueBrowser extends LitElement {
   @property({ type: Array }) playlists: MaDjPlaylist[] = [];
   @property({ type: Boolean }) loadingSearch = false;
   @property({ type: Object }) signedImages: Record<string, string> = {};
+  @property({ type: Boolean }) guestModeEnabled = false;
 
   @state() private _activeTab: 'queue' | 'search' = 'queue';
   @state() private _query = '';
@@ -575,11 +576,35 @@ export class MaDjQueueBrowser extends LitElement {
                   <div class="row-artist" title=${item.artist}>${item.artist || t.unknownArtist}</div>
                 </div>
                 <div class="row-meta">
+                  ${item.vote_count && item.vote_count > 0
+                    ? html`<span class="pill active-green" style="padding:2px 6px;font-size:10px;">
+                        👍 ${item.vote_count}
+                      </span>`
+                    : nothing}
                   ${item.bpm ? html`<span class="row-bpm">${formatBpm(item.bpm)}</span>` : nothing}
                   <span>${formatMediaTime(item.duration)}</span>
                 </div>
               </div>
               <div class="row-actions">
+                ${this.guestModeEnabled || item.pinned
+                  ? html`
+                      <button
+                        class="row-btn ${item.pinned ? 'deck-b' : ''}"
+                        title=${item.pinned ? t.unpinTitle : t.pinTitle}
+                        aria-label=${item.pinned ? t.unpinTitle : t.pinTitle}
+                        @click=${() =>
+                          this.dispatchEvent(
+                            new CustomEvent('queue-pin-toggle', {
+                              detail: { queue_item_id: item.queue_item_id, pinned: !item.pinned },
+                              bubbles: true,
+                              composed: true,
+                            }),
+                          )}
+                      >
+                        ${item.pinned ? '📌' : '📍'}
+                      </button>
+                    `
+                  : nothing}
                 <button
                   class="row-btn deck-b"
                   title=${t.loadDeckBTitle}

@@ -135,6 +135,109 @@ export interface DjStrings {
     searchLoadDeckB: string;
     searchAddQueueTitle: string;
     searchAddQueue: string;
+    pinTitle: string;
+    unpinTitle: string;
+  };
+  guestHost: {
+    topBtnLabel: string;
+    statusOff: string;
+    statusActive: (count: number) => string;
+    modalTitle: string;
+    close: string;
+    tabSession: string;
+    tabPermissions: string;
+    tabInbox: string;
+    tabPwa: string;
+    masterLabel: string;
+    masterOn: string;
+    masterOff: string;
+    partyNameLabel: string;
+    autoExpireLabel: string;
+    expireOff: string;
+    expireHours: (h: number) => string;
+    expiresAt: (iso: string) => string;
+    publicHaUrlLabel: string;
+    publicHaUrlHint: string;
+    publicHaUrlPlaceholder: string;
+    qrHint: string;
+    copyLink: string;
+    copied: string;
+    fullscreenQr: string;
+    exitFullscreen: string;
+    localFallbackLabel: string;
+    rotateToken: string;
+    rotateConfirm: string;
+    permQueueAdd: string;
+    permQueueAddDesc: string;
+    permRequireApproval: string;
+    permRequireApprovalDesc: string;
+    permPlayNext: string;
+    permPlayNextDesc: string;
+    permLoadDeckB: string;
+    permLoadDeckBDesc: string;
+    permSkip: string;
+    permSkipDesc: string;
+    cooldownReqLabel: string;
+    cooldownSkipMinLabel: string;
+    cooldownSkipGlobalLabel: string;
+    cooldownSkipGuestLabel: string;
+    secondsSuffix: string;
+    inboxEmpty: string;
+    inboxApproveAdd: string;
+    inboxApproveNext: string;
+    inboxApproveDeckB: string;
+    inboxReject: string;
+    deckBLock: string;
+    deckBLocked: string;
+    deckBLockTitle: string;
+    guestLoadedDeckBToast: (title: string) => string;
+    pwaTitle: string;
+    pwaDesc: string;
+    pwaOpenHosted: string;
+    pwaInstallBtn: string;
+    pwaIosHint: string;
+    pwaLocalLink: string;
+    pwaLogout: string;
+    pwaTopBtn: string;
+  };
+  guestApp: {
+    loading: string;
+    connecting: string;
+    endedTitle: string;
+    endedDesc: string;
+    retry: string;
+    nowPlaying: string;
+    upNext: string;
+    deckBLockedHint: string;
+    emptyQueue: string;
+    emptyDeckA: string;
+    skipBtn: string;
+    skipping: string;
+    skipCooldown: (label: string) => string;
+    tabSearch: string;
+    tabQueue: string;
+    searchPlaceholder: string;
+    searchBtn: string;
+    searching: string;
+    searchHint: string;
+    noResults: string;
+    addQueue: string;
+    suggest: string;
+    playNext: string;
+    loadDeckB: string;
+    reqCooldown: (label: string) => string;
+    addedMsg: string;
+    pendingMsg: string;
+    playNextMsg: string;
+    loadedDeckBMsg: string;
+    upvotedExistingMsg: string;
+    alreadyInInboxMsg: string;
+    deckBLockedMsg: string;
+    pinnedBadge: string;
+    deckBBadge: string;
+    vote: string;
+    voted: string;
+    offlineBanner: string;
   };
 }
 
@@ -291,6 +394,111 @@ const DE_STRINGS: DjStrings = {
     searchLoadDeckB: 'In Deck B (Next)',
     searchAddQueueTitle: 'Hinten an die Warteschlange anhängen',
     searchAddQueue: '+ Warteschlange',
+    pinTitle: 'Position fixieren (Voting sortiert diesen Track nicht um)',
+    unpinTitle: 'Fixierung aufheben',
+  },
+  guestHost: {
+    topBtnLabel: 'Gäste',
+    statusOff: 'AUS',
+    statusActive: (count) => `AKTIV · ${count} ${count === 1 ? 'Gast' : 'Gäste'}`,
+    modalTitle: 'Gästemodus & App',
+    close: 'Schließen',
+    tabSession: 'Session & QR',
+    tabPermissions: 'Rechte & Limits',
+    tabInbox: 'Inbox',
+    tabPwa: 'PWA App',
+    masterLabel: 'Gästemodus (QR-Code)',
+    masterOn: 'AKTIV',
+    masterOff: 'AUS',
+    partyNameLabel: 'Party-Titel',
+    autoExpireLabel: 'Automatisches Ablaufdatum',
+    expireOff: 'Kein Ablauf',
+    expireHours: (h) => `Nach ${h} Std.`,
+    expiresAt: (iso) => `Läuft ab: ${iso}`,
+    publicHaUrlLabel: 'Öffentliche Home-Assistant-URL (HTTPS)',
+    publicHaUrlHint:
+      'Optional, falls Home Assistant nicht automatisch erkannt wird. Wird als Ziel-API an den QR-Code angehängt.',
+    publicHaUrlPlaceholder: 'https://ha.beispiel.de',
+    qrHint: 'Mit der Smartphone-Kamera scannen – kein Home-Assistant-Login erforderlich.',
+    copyLink: 'Link kopieren',
+    copied: 'Kopiert!',
+    fullscreenQr: 'Vollbild-QR',
+    exitFullscreen: 'Schließen',
+    localFallbackLabel: 'Lokaler WLAN-Link:',
+    rotateToken: 'Token rotieren / Alle trennen',
+    rotateConfirm: 'Neues Token erzeugen, alle Gäste trennen sowie Votes und Inbox leeren?',
+    permQueueAdd: 'Warteschlange erweitern',
+    permQueueAddDesc: 'Gäste dürfen Songs suchen, anhängen oder bestehende hochvoten.',
+    permRequireApproval: 'Inbox-Modus (Freigabe nötig)',
+    permRequireApprovalDesc: 'Wünsche landen zuerst in der Host-Inbox statt direkt in der Queue.',
+    permPlayNext: 'Als Nächstes einreihen (Play Next)',
+    permPlayNextDesc: 'Gäste dürfen Tracks direkt hinter Deck A einreihen.',
+    permLoadDeckB: 'In Deck B laden',
+    permLoadDeckBDesc: 'Gäste dürfen Tracks direkt als nächstes Übergangsziel vorbereiten.',
+    permSkip: 'Skip / Transition Now',
+    permSkipDesc: 'Gäste dürfen sanft per Crossfade (Flow-Skip) zum nächsten Track springen.',
+    cooldownReqLabel: 'Wunsch-Cooldown pro Gast',
+    cooldownSkipMinLabel: 'Mindestlaufzeit vor Skip',
+    cooldownSkipGlobalLabel: 'Globaler Skip-Cooldown',
+    cooldownSkipGuestLabel: 'Persönlicher Skip-Cooldown',
+    secondsSuffix: 's',
+    inboxEmpty: 'Keine offenen Songwünsche in der Inbox.',
+    inboxApproveAdd: '+ Queue',
+    inboxApproveNext: 'Als Nächstes',
+    inboxApproveDeckB: 'In Deck B',
+    inboxReject: 'Ablehnen',
+    deckBLock: 'Deck B Sperre',
+    deckBLocked: 'Deck B Gesperrt',
+    deckBLockTitle: 'Verhindert, dass Gäste Deck B während des Vorhörens überschreiben',
+    guestLoadedDeckBToast: (title) => `Gast hat „${title}“ in Deck B geladen`,
+    pwaTitle: 'Eigenständige PWA (ma-dj.vs-net.uk)',
+    pwaDesc:
+      'Öffne das DJ Desk auf ma-dj.vs-net.uk, um es als eigene App neben der Home-Assistant-App auf iPhone, iPad, Android und Desktop zu installieren – ohne manuelles CORS-Setup oder Token.',
+    pwaOpenHosted: 'In PWA öffnen (ma-dj.vs-net.uk)',
+    pwaInstallBtn: 'App installieren',
+    pwaIosHint: 'Auf iPhone / iPad in Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.',
+    pwaLocalLink: 'Alternativ lokal auf Home Assistant (/ma-dj-app/)',
+    pwaLogout: 'Abmelden',
+    pwaTopBtn: 'PWA',
+  },
+  guestApp: {
+    loading: 'Party-Session wird verbunden…',
+    connecting: 'Verbinde…',
+    endedTitle: 'Party-Session beendet',
+    endedDesc: 'Die Party-Session ist beendet oder der QR-Code ist abgelaufen.',
+    retry: 'Erneut versuchen',
+    nowPlaying: 'Läuft gerade',
+    upNext: 'Als Nächstes bereit',
+    deckBLockedHint: 'Host hört Deck B gerade vor',
+    emptyQueue: 'Keine kommenden Tracks in der Warteschlange.',
+    emptyDeckA: 'Aktuell läuft kein Track.',
+    skipBtn: 'SKIP / NÄCHSTER SONG',
+    skipping: 'Übergang läuft…',
+    skipCooldown: (label) => `Skip verfügbar in ${label}`,
+    tabSearch: 'Wünschen',
+    tabQueue: 'Queue & Votes',
+    searchPlaceholder: 'Song oder Interpret suchen…',
+    searchBtn: 'Suchen',
+    searching: 'Suche…',
+    searchHint: 'Suche nach einem Song und reihe ihn in die Party-Queue ein.',
+    noResults: 'Keine passenden Tracks gefunden.',
+    addQueue: '+ Warteschlange',
+    suggest: 'Vorschlagen',
+    playNext: 'Als Nächstes',
+    loadDeckB: 'In Deck B',
+    reqCooldown: (label) => `Nächster Wunsch in ${label}`,
+    addedMsg: 'Zur Warteschlange hinzugefügt!',
+    pendingMsg: 'Vorschlag an den Host gesendet!',
+    playNextMsg: 'Als nächster Track eingereiht!',
+    loadedDeckBMsg: 'In Deck B vorbereitet!',
+    upvotedExistingMsg: 'Schon in der Queue – automatisch hochgevotet!',
+    alreadyInInboxMsg: 'Liegt bereits in der Host-Inbox.',
+    deckBLockedMsg: 'Deck B ist gerade vom Host gesperrt.',
+    pinnedBadge: 'FIXIERT',
+    deckBBadge: 'DECK B',
+    vote: 'Vote',
+    voted: 'Gevotet',
+    offlineBanner: 'Verbindung wird wiederhergestellt…',
   },
 };
 
@@ -447,6 +655,111 @@ const EN_STRINGS: DjStrings = {
     searchLoadDeckB: 'Load Deck B (Next)',
     searchAddQueueTitle: 'Append to end of queue',
     searchAddQueue: '+ Add to Queue',
+    pinTitle: 'Pin position (guest votes will not reorder this track)',
+    unpinTitle: 'Unpin position',
+  },
+  guestHost: {
+    topBtnLabel: 'Guests',
+    statusOff: 'OFF',
+    statusActive: (count) => `ACTIVE · ${count} ${count === 1 ? 'guest' : 'guests'}`,
+    modalTitle: 'Guest Mode & App',
+    close: 'Close',
+    tabSession: 'Session & QR',
+    tabPermissions: 'Permissions',
+    tabInbox: 'Inbox',
+    tabPwa: 'PWA App',
+    masterLabel: 'Guest Mode (QR Code)',
+    masterOn: 'ACTIVE',
+    masterOff: 'OFF',
+    partyNameLabel: 'Party title',
+    autoExpireLabel: 'Auto-expire',
+    expireOff: 'No expiration',
+    expireHours: (h) => `After ${h}h`,
+    expiresAt: (iso) => `Expires: ${iso}`,
+    publicHaUrlLabel: 'Public Home Assistant URL (HTTPS)',
+    publicHaUrlHint:
+      'Optional if Home Assistant external URL is not auto-detected. Appended to the QR code so guests can reach the API.',
+    publicHaUrlPlaceholder: 'https://ha.example.com',
+    qrHint: 'Scan with any smartphone camera – no Home Assistant login required.',
+    copyLink: 'Copy link',
+    copied: 'Copied!',
+    fullscreenQr: 'Fullscreen QR',
+    exitFullscreen: 'Close',
+    localFallbackLabel: 'Local Wi-Fi link:',
+    rotateToken: 'Rotate token / Disconnect all',
+    rotateConfirm: 'Generate a new party token, disconnect all guests, and clear votes & inbox?',
+    permQueueAdd: 'Add to queue',
+    permQueueAddDesc: 'Guests can search tracks and append them (or upvote existing ones).',
+    permRequireApproval: 'Inbox approval mode',
+    permRequireApprovalDesc: 'Requests land in your host inbox for approval instead of joining directly.',
+    permPlayNext: 'Play Next',
+    permPlayNextDesc: 'Guests can insert a song directly after Deck A.',
+    permLoadDeckB: 'Load into Deck B',
+    permLoadDeckBDesc: 'Guests can prepare a song directly as the next Deck B transition target.',
+    permSkip: 'Skip / Transition Now',
+    permSkipDesc: 'Guests can trigger a smooth crossfade flow skip onto Deck B.',
+    cooldownReqLabel: 'Request cooldown per guest',
+    cooldownSkipMinLabel: 'Min track time before skip',
+    cooldownSkipGlobalLabel: 'Global skip cooldown',
+    cooldownSkipGuestLabel: 'Per-guest skip cooldown',
+    secondsSuffix: 's',
+    inboxEmpty: 'No pending song requests in the inbox.',
+    inboxApproveAdd: '+ Queue',
+    inboxApproveNext: 'Play Next',
+    inboxApproveDeckB: 'Deck B',
+    inboxReject: 'Reject',
+    deckBLock: 'Deck B Lock',
+    deckBLocked: 'Deck B Locked',
+    deckBLockTitle: 'Prevent guests from overwriting Deck B while cueing',
+    guestLoadedDeckBToast: (title) => `Guest loaded “${title}” into Deck B`,
+    pwaTitle: 'Standalone PWA (ma-dj.vs-net.uk)',
+    pwaDesc:
+      'Open DJ Desk on ma-dj.vs-net.uk to install it alongside the Home Assistant app on iPhone, iPad, Android, and desktop – zero manual CORS or tokens.',
+    pwaOpenHosted: 'Open in PWA (ma-dj.vs-net.uk)',
+    pwaInstallBtn: 'Install app',
+    pwaIosHint: 'On iPhone / iPad, tap Share in Safari and choose “Add to Home Screen”.',
+    pwaLocalLink: 'Or open locally on Home Assistant (/ma-dj-app/)',
+    pwaLogout: 'Sign out',
+    pwaTopBtn: 'PWA',
+  },
+  guestApp: {
+    loading: 'Connecting to party session…',
+    connecting: 'Connecting…',
+    endedTitle: 'Party session ended',
+    endedDesc: 'The party session has ended or this QR code has expired.',
+    retry: 'Try again',
+    nowPlaying: 'Now Playing',
+    upNext: 'Ready Up Next',
+    deckBLockedHint: 'Host is cueing Deck B',
+    emptyQueue: 'No upcoming tracks in queue.',
+    emptyDeckA: 'Nothing playing right now.',
+    skipBtn: 'SKIP / NEXT TRACK',
+    skipping: 'Transitioning…',
+    skipCooldown: (label) => `Skip available in ${label}`,
+    tabSearch: 'Request',
+    tabQueue: 'Queue & Votes',
+    searchPlaceholder: 'Search tracks or artists…',
+    searchBtn: 'Search',
+    searching: 'Searching…',
+    searchHint: 'Search for a track and add it to the party queue.',
+    noResults: 'No matching tracks found.',
+    addQueue: '+ Add to Queue',
+    suggest: 'Suggest',
+    playNext: 'Play Next',
+    loadDeckB: 'Load Deck B',
+    reqCooldown: (label) => `Next request in ${label}`,
+    addedMsg: 'Added to queue!',
+    pendingMsg: 'Request sent to the host!',
+    playNextMsg: 'Queued to play next!',
+    loadedDeckBMsg: 'Prepared on Deck B!',
+    upvotedExistingMsg: 'Already in queue – automatically upvoted!',
+    alreadyInInboxMsg: 'Already waiting in host inbox.',
+    deckBLockedMsg: 'Deck B is currently locked by the host.',
+    pinnedBadge: 'PINNED',
+    deckBBadge: 'DECK B',
+    vote: 'Vote',
+    voted: 'Voted',
+    offlineBanner: 'Reconnecting…',
   },
 };
 

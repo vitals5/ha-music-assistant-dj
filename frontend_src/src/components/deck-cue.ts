@@ -498,6 +498,8 @@ export class MaDjDeckCue extends LitElement {
   @property({ type: Array }) waveform: number[] | null = null;
   @property({ type: Number }) cuePosition: number | null = null;
   @property({ type: Boolean }) alreadyBuffered = false;
+  @property({ type: Boolean }) guestModeEnabled = false;
+  @property({ type: Boolean }) deckBLocked = false;
 
   @state() private _previewPlaying = false;
   @state() private _previewLoading = false;
@@ -1094,6 +1096,22 @@ export class MaDjDeckCue extends LitElement {
         <div class="deck-top">
           <span class="deck-label">DECK B · CUE / PREVIEW</span>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${this.guestModeEnabled || this.deckBLocked
+              ? html`<button
+                  type="button"
+                  class="pill ${this.deckBLocked ? 'active-amber' : ''}"
+                  style="cursor:pointer;"
+                  title=${getStrings(this.lang).guestHost.deckBLockTitle}
+                  @click=${() =>
+                    this.dispatchEvent(
+                      new CustomEvent('toggle-deck-b-lock', { bubbles: true, composed: true }),
+                    )}
+                >
+                  ${this.deckBLocked
+                    ? `🔒 ${getStrings(this.lang).guestHost.deckBLocked}`
+                    : `🔓 ${getStrings(this.lang).guestHost.deckBLock}`}
+                </button>`
+              : nothing}
             ${this.alreadyBuffered
               ? html`<span class="pill active-green">${t.buffered}</span>`
               : nothing}

@@ -364,10 +364,72 @@ export function formatBpm(bpm: number | null | undefined): string {
  */
 export function isSafeMediaUrl(url: string | null | undefined): url is string {
   if (!url || typeof url !== 'string') return false;
-  if (url.startsWith('/api/ma_dj/')) {
+  if (url.includes('/api/ma_dj/guest/image')) {
+    return true;
+  }
+  if (url.includes('/api/ma_dj/')) {
     return url.includes('authSig=');
   }
   return true;
+}
+
+export const OFFICIAL_PWA_ORIGIN = 'https://ma-dj.vs-net.uk';
+
+export function resolveGuestQrUrl(
+  partyToken: string,
+  publicHaUrl?: string | null,
+  baseUrl = `${OFFICIAL_PWA_ORIGIN}/guest`,
+): string {
+  const cleanToken = String(partyToken || '').trim();
+  const base = baseUrl.replace(/\/+$/, '');
+  const params = new URLSearchParams();
+  if (cleanToken) params.set('token', cleanToken);
+  const rawHa = typeof publicHaUrl === 'string' ? publicHaUrl.trim().replace(/\/+$/, '') : '';
+  if (rawHa && /^https:\/\//i.test(rawHa)) {
+    try {
+      const haOrigin = new URL(rawHa).origin;
+      const baseOrigin = new URL(base).origin;
+      if (haOrigin !== baseOrigin) {
+        params.set('ha', haOrigin);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function resolveLocalGuestUrl(partyToken: string, haOrigin: string): string {
+  const cleanHa = String(haOrigin || '').trim().replace(/\/+$/, '');
+  const params = new URLSearchParams();
+  if (partyToken) params.set('token', partyToken.trim());
+  const qs = params.toString();
+  return `${cleanHa}/ma-dj-app/guest${qs ? `?${qs}` : ''}`;
+}
+
+export function resolvePwaLaunchUrl(
+  haOrigin?: string | null,
+  hostedBaseUrl = `${OFFICIAL_PWA_ORIGIN}/`,
+): string {
+  const base = hostedBaseUrl.endsWith('/') ? hostedBaseUrl : `${hostedBaseUrl}/`;
+  const cleanHa = typeof haOrigin === 'string' ? haOrigin.trim().replace(/\/+$/, '') : '';
+  if (cleanHa && /^https:\/\//i.test(cleanHa)) {
+    try {
+      return `${base}?ha=${encodeURIComponent(new URL(cleanHa).origin)}`;
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return base;
+}
+
+export function formatCooldownLabel(seconds: number): string {
+  const safe = Math.max(0, Math.ceil(seconds));
+  if (safe < 60) return `${safe}s`;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
 }
 
 /**
