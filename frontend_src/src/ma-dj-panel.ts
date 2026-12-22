@@ -2,6 +2,7 @@ import { LitElement, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import type {
   ActiveTransitionState,
+  DjLanguage,
   HomeAssistant,
   MaDjConfig,
   MaDjPlaylist,
@@ -20,6 +21,7 @@ import {
   isSafeMediaUrl,
   resolveDeckBTrack,
 } from './utils/dj-helpers';
+import { getStrings, resolveDjLanguage } from './utils/i18n';
 import { traktorThemeStyles } from './styles/traktor-theme';
 import './components/deck-live';
 import './components/deck-cue';
@@ -85,6 +87,11 @@ export class MaDjPanel extends LitElement {
   private _subscribing = false;
   private _signingImages = new Set<string>();
   private _previewSignSeq = 0;
+
+  private get _lang(): DjLanguage {
+    const navLang = typeof navigator !== 'undefined' ? navigator.language : undefined;
+    return resolveDjLanguage(this.hass?.language ?? this.hass?.locale?.language, navLang);
+  }
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -193,7 +200,7 @@ export class MaDjPanel extends LitElement {
         { type: 'ma_dj/subscribe_state' },
       );
     } catch (err) {
-      this._wsError = `HA-WebSocket-Fehler: ${String(err)}`;
+      this._wsError = getStrings(this._lang).errors.wsFailed(String(err));
     } finally {
       this._subscribing = false;
     }
@@ -328,7 +335,7 @@ export class MaDjPanel extends LitElement {
     this._previewForUri = track.uri;
     await this._presignPreviewForTrack(track, start, duration);
     if (!this._previewSignedUrl) {
-      this._wsError = 'Preview-URL konnte nicht signiert werden.';
+      this._wsError = getStrings(this._lang).errors.previewSignFailed;
     }
   }
 
@@ -342,7 +349,7 @@ export class MaDjPanel extends LitElement {
         position: Math.max(0, Math.round(ev.detail)),
       });
     } catch (err) {
-      this._wsError = `Sprung im Track fehlgeschlagen: ${String(err)}`;
+      this._wsError = getStrings(this._lang).errors.seekFailed(String(err));
     }
   }
 
@@ -351,7 +358,7 @@ export class MaDjPanel extends LitElement {
     try {
       await this.hass.callWS({ type: 'ma_dj/set_config', values });
     } catch (err) {
-      this._wsError = `Konfiguration konnte nicht gespeichert werden: ${String(err)}`;
+      this._wsError = getStrings(this._lang).errors.configSaveFailed(String(err));
     }
   }
 
@@ -372,7 +379,7 @@ export class MaDjPanel extends LitElement {
     try {
       await this.hass.callWS({ type: 'ma_dj/set_crossfade', queue_id: queueId, enabled: true });
     } catch (err) {
-      this._wsError = `Queue-Crossfade konnte nicht aktiviert werden: ${String(err)}`;
+      this._wsError = getStrings(this._lang).errors.enableCrossfadeFailed(String(err));
     }
   }
 
@@ -427,13 +434,13 @@ export class MaDjPanel extends LitElement {
       } else {
         // Declined: NEVER display as started, NEVER fall back to play_index.
         // For already_buffered, leave any existing _activeTransition alone.
-        this._showTransitionFeedback(describeFlowTransitionStatus(res?.status));
+        this._showTransitionFeedback(describeFlowTransitionStatus(res?.status, this._lang));
       }
     } catch {
       this._showTransitionFeedback({
         status: 'error',
         kind: 'error',
-        message: 'Übergang konnte nicht gestartet werden (Befehl fehlgeschlagen – kein Hard-Skip-Fallback).',
+        message: getStrings(this._lang).errors.transitionCommandFailed,
       });
     } finally {
       this._transitionPending = false;
@@ -578,6 +585,8 @@ export class MaDjPanel extends LitElement {
   }
 
   render() {
+    const lang = this._lang;
+    const t = getStrings(lang);
     const st = this._state;
     const cfg = st?.config ?? DEFAULT_CONFIG;
     const players = st?.players ?? [];
@@ -614,7 +623,7 @@ export class MaDjPanel extends LitElement {
         <header class="top-bar">
           <div class="brand-group">
             ${this.narrow
-              ? html`<button class="menu-btn" @click=${this._toggleHaMenu} aria-label="Menü">☰</button>`
+              ? html`<button class="menu-btn" @click=${this._toggleHaMenu} aria-label=${t.topBar.menuAriaLabel}>☰</button>`
               : nothing}
             <span class="brand-title">🎧 DJ Desk</span>
           </div>
@@ -623,10 +632,10 @@ export class MaDjPanel extends LitElement {
             <select
               .value=${st?.selected_queue_id ?? ''}
               @change=${this._onSelectPlayer}
-              aria-label="Ziel-Player wählen"
+              aria-label=${t.topBar.selectPlayerAriaLabel}
             >
               ${players.length === 0
-                ? html`<option value="">Keine Flow-Player verfügbar</option>`
+                ? html`<option value="">${t.topBar.noPlayers}</option>`
                 : players.map(
                     (p) => html`
                       <option value=${p.queue_id} ?selected=${p.queue_id === st?.selected_queue_id}>
@@ -645,13 +654,13 @@ export class MaDjPanel extends LitElement {
               class="master-toggle ${cfg.dj_mode_enabled ? 'active' : ''}"
               @click=${() => this._onConfigChange({ dj_mode_enabled: !cfg.dj_mode_enabled })}
             >
-              DJ-Modus: ${cfg.dj_mode_enabled ? 'AN' : 'AUS'}
+              ${t.topBar.djMode}: ${cfg.dj_mode_enabled ? t.topBar.on : t.topBar.off}
             </button>
 
             <button
               class="limiter-btn ${cfg.flow_master_limiter ? 'active' : ''}"
               @click=${() => this._onConfigChange({ flow_master_limiter: !cfg.flow_master_limiter })}
-              title="Flow Master Limiter"
+              title=${t.topBar.limiterTitle}
             >
               <span class="led-dot"></span>
               Limiter
@@ -671,7 +680,7 @@ export class MaDjPanel extends LitElement {
                       Number((ev.target as HTMLInputElement).value),
                     ),
                   })}
-                aria-label="Crossfade-Dauer in Sekunden"
+                aria-label=${t.topBar.crossfadeAriaLabel}
               />
               <span class="cf-val">${cfg.crossfade_duration}s</span>
             </div>
@@ -682,10 +691,10 @@ export class MaDjPanel extends LitElement {
           ? html`
               <div class="reconnect-banner" role="alert">
                 <span>
-                  <strong>Verbindung unterbrochen:</strong>
+                  <strong>${t.banner.disconnectedTitle}</strong>
                   ${this._wsError
                     ? this._wsError
-                    : `Music-Assistant-Server nicht erreichbar (Versuch ${st?.reconnect_attempt ?? 1}). Reconnect läuft…`}
+                    : t.banner.reconnecting(st?.reconnect_attempt ?? 1)}
                   ${st?.last_error ? ` – ${st.last_error}` : ''}
                 </span>
               </div>
@@ -694,6 +703,7 @@ export class MaDjPanel extends LitElement {
 
         <main class="decks-grid">
           <ma-dj-deck-live
+            .lang=${lang}
             .deck=${deckA}
             .imageUrl=${deckAImg}
             .crossfadeDuration=${cfg.crossfade_duration}
@@ -703,6 +713,7 @@ export class MaDjPanel extends LitElement {
           ></ma-dj-deck-live>
 
           <ma-dj-mixer-center
+            .lang=${lang}
             .config=${cfg}
             .player=${activePlayer}
             .canTransition=${Boolean(
@@ -713,7 +724,7 @@ export class MaDjPanel extends LitElement {
                 deckA.queue_item_id !== deckB.queue_item_id,
             )}
             .cuePosition=${this._cuePosition}
-            .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm)}
+            .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm, lang)}
             .activeTransition=${this._activeTransition}
             .nowMs=${this._nowMs}
             .deckA=${deckA}
@@ -728,6 +739,7 @@ export class MaDjPanel extends LitElement {
           ></ma-dj-mixer-center>
 
           <ma-dj-deck-cue
+            .lang=${lang}
             .track=${deckB}
             .deckABpm=${deckA?.bpm ?? null}
             .imageUrl=${deckBImg}
@@ -746,6 +758,7 @@ export class MaDjPanel extends LitElement {
         </main>
 
         <ma-dj-queue-browser
+          .lang=${lang}
           .queueItems=${st?.queue_items ?? []}
           .loadedDeckBId=${deckB?.queue_item_id ?? null}
           .searchResults=${this._searchResults}

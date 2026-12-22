@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import type { MaDjQueueItem, PreviewRequestDetail } from '../types';
+import type { DjLanguage, MaDjQueueItem, PreviewRequestDetail } from '../types';
 import {
   DEFAULT_PREVIEW_WINDOW_SECONDS,
   adjustCuePosition,
@@ -14,9 +14,8 @@ import {
   isTrackSeekable,
   isWithinPreviewWindow,
 } from '../utils/dj-helpers';
+import { getStrings } from '../utils/i18n';
 import { traktorThemeStyles } from '../styles/traktor-theme';
-
-const LIVE_STREAM_TOOLTIP = 'Kein Cue-Point für Live-Streams';
 
 @customElement('ma-dj-deck-cue')
 export class MaDjDeckCue extends LitElement {
@@ -489,6 +488,7 @@ export class MaDjDeckCue extends LitElement {
     `,
   ];
 
+  @property({ type: String }) lang: DjLanguage = 'de';
   @property({ type: Object }) track: MaDjQueueItem | null = null;
   @property({ type: Number }) deckABpm: number | null = null;
   @property({ type: String }) imageUrl: string | null = null;
@@ -765,7 +765,7 @@ export class MaDjDeckCue extends LitElement {
           this._fetchAbort = null;
           this._previewLoading = false;
           this._previewPlaying = false;
-          this._previewError = 'Diese Quelle unterstützt kein Vorhören ab einer späteren Position.';
+          this._previewError = getStrings(this.lang).deckCue.errSeekUnsupported;
           return;
         }
         throw new Error(`HTTP ${resp.status}`);
@@ -835,14 +835,15 @@ export class MaDjDeckCue extends LitElement {
   }
 
   private _formatPlayError(err: unknown): string {
+    const t = getStrings(this.lang).deckCue;
     const raw = String(err);
     if (raw.includes('NotSupportedError')) {
-      return 'Preview-Quelle wird von diesem Browser oder Provider nicht unterstützt.';
+      return t.errNotSupported;
     }
     if (raw.includes('NotAllowedError')) {
-      return 'Wiedergabe blockiert – bitte erneut auf CUE LISTEN tippen.';
+      return t.errNotAllowed;
     }
-    return `Preview konnte nicht gestartet werden: ${raw}`;
+    return t.errGeneric(raw);
   }
 
   private _getSeekableMax(): number | null {
@@ -962,7 +963,7 @@ export class MaDjDeckCue extends LitElement {
 
   private _onAudioError(): void {
     this._previewPlaying = false;
-    this._previewError = 'Audio-Preview konnte nicht geladen werden (Provider oder Netzwerk).';
+    this._previewError = getStrings(this.lang).deckCue.errAudioLoad;
   }
 
   private _seekFromPointer(clientX: number, allowWindowReload: boolean): void {
@@ -1042,6 +1043,8 @@ export class MaDjDeckCue extends LitElement {
   }
 
   render() {
+    const t = getStrings(this.lang).deckCue;
+    const autoIntroSkipLabel = getStrings(this.lang).mixer.autoIntroSkip;
     const track = this.track;
     if (!track) {
       return html`
@@ -1050,7 +1053,7 @@ export class MaDjDeckCue extends LitElement {
             <span class="deck-label">DECK B · CUE / PREVIEW</span>
             <span class="pill">EMPTY</span>
           </div>
-          <div class="empty-state">Kein nächster Track in der Warteschlange</div>
+          <div class="empty-state">${t.empty}</div>
           <audio style="display:none"></audio>
         </section>
       `;
@@ -1058,7 +1061,7 @@ export class MaDjDeckCue extends LitElement {
 
     const seekable = isTrackSeekable(track);
     const duration = track.duration && track.duration > 0 ? track.duration : null;
-    const compat = computeBpmCompatibility(this.deckABpm, track.bpm);
+    const compat = computeBpmCompatibility(this.deckABpm, track.bpm, this.lang);
     const progressPct = duration !== null ? Math.min(100, (this._previewTime / duration) * 100) : 0;
     const cuePct =
       duration !== null && this.cuePosition !== null
@@ -1092,14 +1095,14 @@ export class MaDjDeckCue extends LitElement {
           <span class="deck-label">DECK B · CUE / PREVIEW</span>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${this.alreadyBuffered
-              ? html`<span class="pill active-green">IM PUFFER</span>`
+              ? html`<span class="pill active-green">${t.buffered}</span>`
               : nothing}
             <span class="pill ${this._previewPlaying ? 'active-amber' : ''}">
               ${this._previewLoading
-                ? '⏳ LÄDT…'
+                ? t.loading
                 : this._previewPlaying
-                  ? '🎧 PREVIEWING'
-                  : 'READY'}
+                  ? t.previewing
+                  : t.ready}
             </span>
           </div>
         </div>
@@ -1111,13 +1114,13 @@ export class MaDjDeckCue extends LitElement {
           <div class="track-meta">
             <div class="track-title" title=${track.title}>${track.title}</div>
             <div class="track-artist" title=${track.artist}>
-              ${track.artist || 'Unbekannter Interpret'}
+              ${track.artist || t.unknownArtist}
             </div>
             <div class="badges-row">
               <span class="bpm-badge">${formatBpm(track.bpm)}</span>
               <span
                 class="bpm-diff ${compat.tier}"
-                title=${compat.recommendedPreset ? `Empfohlen: ${compat.label}` : 'BPM-Analyse ausstehend'}
+                title=${compat.recommendedPreset ? t.recommended(compat.label) : t.bpmAnalysisPending}
               >
                 ${compat.formattedDelta} · ${compat.label}
               </span>
@@ -1129,13 +1132,13 @@ export class MaDjDeckCue extends LitElement {
           <button
             class="cue-listen-btn ${this._previewPlaying ? 'playing' : ''}"
             @click=${this._togglePreview}
-            title="Nur lokal im Browser vorhören"
+            title=${t.cueListenTitle}
           >
             ${this._previewLoading
-              ? '⏳ LÄDT…'
+              ? t.loading
               : this._previewPlaying
-                ? '🎧 STOP CUE'
-                : '🎧 CUE LISTEN'}
+                ? t.stopCue
+                : t.cueListen}
           </button>
           <div class="preview-vol">
             <span>VOL</span>
@@ -1146,7 +1149,7 @@ export class MaDjDeckCue extends LitElement {
               step="0.05"
               .value=${String(this._previewVolume)}
               @input=${this._onPreviewVolChange}
-              aria-label="Preview-Lautstärke"
+              aria-label=${t.previewVolumeAriaLabel}
             />
           </div>
           <span class="preview-time">
@@ -1157,7 +1160,7 @@ export class MaDjDeckCue extends LitElement {
         <div class="waveform-wrap">
           <div
             class="waveform ${seekable ? '' : 'disabled'}"
-            title=${seekable ? 'Klicken oder ziehen zum Vorhören' : LIVE_STREAM_TOOLTIP}
+            title=${seekable ? t.scrubTooltip : t.liveStreamTooltip}
             @pointerdown=${this._onPointerDown}
             @pointermove=${this._onPointerMove}
             @pointerup=${this._onPointerUp}
@@ -1200,7 +1203,10 @@ export class MaDjDeckCue extends LitElement {
                         })}
                       </div>
                       <span class="wf-rail-label">
-                        Fenster ${formatMediaTime(this._windowStartSec)}–${formatMediaTime(this._windowStartSec + this._audioDuration)} · überall vorspulbar
+                        ${t.windowLabel(
+                          formatMediaTime(this._windowStartSec),
+                          formatMediaTime(this._windowStartSec + this._audioDuration),
+                        )}
                       </span>
                     </div>
                   `
@@ -1210,7 +1216,7 @@ export class MaDjDeckCue extends LitElement {
                       <div class="wf-rail-track">
                         <div class="wf-rail-fill" style="width: ${progressPct.toFixed(2)}%"></div>
                       </div>
-                      <span class="wf-rail-label">Überall tippen/ziehen · CUE LISTEN hört ab Cursor vor</span>
+                      <span class="wf-rail-label">${t.emptyRailHint}</span>
                     </div>
                   `}
             ${cuePct !== null
@@ -1223,9 +1229,9 @@ export class MaDjDeckCue extends LitElement {
 
         <div class="cue-box">
           <div class="cue-header">
-            <span>Start ab Drop (Cue-Point)</span>
+            <span>${t.cueSectionTitle}</span>
             <span class="cue-readout ${this.cuePosition === null ? 'none' : ''}">
-              ${this.cuePosition !== null ? formatCuePoint(this.cuePosition) : 'Auto Intro-Skip'}
+              ${this.cuePosition !== null ? formatCuePoint(this.cuePosition) : autoIntroSkipLabel}
             </span>
           </div>
 
@@ -1233,7 +1239,7 @@ export class MaDjDeckCue extends LitElement {
             <button
               class="btn-cue primary"
               ?disabled=${!seekable}
-              title=${seekable ? 'Aktuelle Preview-Position als Cue speichern' : LIVE_STREAM_TOOLTIP}
+              title=${seekable ? t.setCueTooltip : t.liveStreamTooltip}
               @click=${this._onSetCue}
             >
               SET CUE
@@ -1241,7 +1247,7 @@ export class MaDjDeckCue extends LitElement {
             <button
               class="btn-cue"
               ?disabled=${!seekable || this.cuePosition === null}
-              title=${seekable ? 'Im Preview zum gesetzten Cue springen' : LIVE_STREAM_TOOLTIP}
+              title=${seekable ? t.jumpCueTooltip : t.liveStreamTooltip}
               @click=${this._onJumpCue}
             >
               JUMP CUE
@@ -1249,7 +1255,7 @@ export class MaDjDeckCue extends LitElement {
             <button
               class="btn-cue danger"
               ?disabled=${!seekable || this.cuePosition === null}
-              title=${seekable ? 'Cue löschen (Auto Intro-Skip aktiv)' : LIVE_STREAM_TOOLTIP}
+              title=${seekable ? t.clearCueTooltip : t.liveStreamTooltip}
               @click=${this._onClearCue}
             >
               CLEAR CUE
@@ -1257,18 +1263,19 @@ export class MaDjDeckCue extends LitElement {
           </div>
 
           <div class="cue-actions">
-            ${[-1, -0.2, 0.2, 1].map(
-              (delta) => html`
+            ${[-1, -0.2, 0.2, 1].map((delta) => {
+              const signed = delta > 0 ? `+${delta}` : String(delta);
+              return html`
                 <button
                   class="btn-cue"
                   ?disabled=${!seekable}
-                  title=${seekable ? `Cue um ${delta > 0 ? `+${delta}` : delta}s anpassen` : LIVE_STREAM_TOOLTIP}
+                  title=${seekable ? t.nudgeCueTooltip(signed) : t.liveStreamTooltip}
                   @click=${() => this._onNudgeCue(delta)}
                 >
-                  ${delta > 0 ? `+${delta}` : delta}s
+                  ${signed}s
                 </button>
-              `,
-            )}
+              `;
+            })}
           </div>
         </div>
 

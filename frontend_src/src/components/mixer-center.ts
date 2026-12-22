@@ -1,9 +1,10 @@
 import { LitElement, css, html } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import type {
   ActiveTransitionState,
   BpmCompatibility,
   DjIntroSkipMode,
+  DjLanguage,
   DjOutroTrimMode,
   DjTransitionPreset,
   MaDjConfig,
@@ -12,10 +13,12 @@ import type {
   TransitionFeedback,
 } from '../types';
 import {
+  clampVolumeLevel,
   computeLiveElapsed,
   computeTransitionCountdown,
   formatCuePoint,
 } from '../utils/dj-helpers';
+import { getStrings } from '../utils/i18n';
 import { traktorThemeStyles } from '../styles/traktor-theme';
 
 const PRESET_PADS: Array<{ id: DjTransitionPreset; label: string; hint: string }> = [
@@ -25,19 +28,15 @@ const PRESET_PADS: Array<{ id: DjTransitionPreset; label: string; hint: string }
   { id: 'echo_out', label: 'Echo-Out', hint: 'Delay Tail' },
 ];
 
-const INTRO_OPTIONS: Array<{ id: DjIntroSkipMode; label: string }> = [
-  { id: 'off', label: 'Aus' },
-  { id: 'silence', label: 'Stille' },
-  { id: 'quiet_intro', label: 'Leise' },
-  { id: 'aggressive', label: 'Aggressiv' },
-  { id: 'drum_beat', label: 'Drum Beat' },
+const INTRO_MODE_IDS: DjIntroSkipMode[] = [
+  'off',
+  'silence',
+  'quiet_intro',
+  'aggressive',
+  'drum_beat',
 ];
 
-const OUTRO_OPTIONS: Array<{ id: DjOutroTrimMode; label: string }> = [
-  { id: 'off', label: 'Aus' },
-  { id: 'silence', label: 'Stille' },
-  { id: 'energy_drop', label: 'Energy Drop' },
-];
+const OUTRO_MODE_IDS: DjOutroTrimMode[] = ['off', 'silence', 'energy_drop'];
 
 @customElement('ma-dj-mixer-center')
 export class MaDjMixerCenter extends LitElement {
@@ -393,10 +392,52 @@ export class MaDjMixerCenter extends LitElement {
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        flex: 1;
+        flex: 1.4;
+        min-width: 0;
+      }
+
+      .vol-stepper {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+      }
+
+      .vol-step-btn {
+        min-width: 36px;
+        height: 34px;
+        border-radius: 7px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface);
+        color: var(--dj-text);
+        font-family: var(--dj-mono);
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+      }
+
+      .vol-step-btn:hover:not(:disabled) {
+        border-color: var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+        color: var(--dj-deck-a);
+      }
+
+      .vol-step-btn:active:not(:disabled) {
+        transform: scale(0.95);
+      }
+
+      .vol-step-btn:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
       }
 
       .vol-value {
+        min-width: 54px;
+        text-align: center;
         font-family: var(--dj-mono);
         font-size: 20px;
         font-weight: 900;
@@ -423,6 +464,7 @@ export class MaDjMixerCenter extends LitElement {
     `,
   ];
 
+  @property({ type: String }) lang: DjLanguage = 'de';
   @property({ type: Object }) config!: MaDjConfig;
   @property({ type: Object }) player: MaDjPlayer | null = null;
   @property({ type: Boolean }) canTransition = false;
@@ -435,6 +477,60 @@ export class MaDjMixerCenter extends LitElement {
   @property({ type: Boolean }) transitionPending = false;
   @property({ type: Boolean }) transitionAcceptedLock = false;
   @property({ type: Object }) transitionFeedback: TransitionFeedback | null = null;
+
+  @state() private _optimisticVolume: number | null = null;
+
+  private _optimisticVolTimer: number | null = null;
+  private _lastPlayerId: string | null = null;
+
+  disconnectedCallback(): void {
+    this._clearOptimisticVolume();
+    super.disconnectedCallback();
+  }
+
+  updated(changed: Map<string, unknown>): void {
+    if (changed.has('player')) {
+      const nextPlayerId = this.player?.queue_id ?? null;
+      if (nextPlayerId !== this._lastPlayerId) {
+        this._lastPlayerId = nextPlayerId;
+        this._clearOptimisticVolume();
+      } else if (
+        this._optimisticVolume !== null &&
+        this.player?.volume_level !== null &&
+        this.player?.volume_level !== undefined &&
+        clampVolumeLevel(this.player.volume_level) === this._optimisticVolume
+      ) {
+        this._clearOptimisticVolume();
+      }
+    }
+  }
+
+  private _clearOptimisticVolume(): void {
+    if (this._optimisticVolTimer !== null) {
+      window.clearTimeout(this._optimisticVolTimer);
+      this._optimisticVolTimer = null;
+    }
+    this._optimisticVolume = null;
+  }
+
+  private _setVolumeLevel(target: number): void {
+    const next = clampVolumeLevel(target);
+    this._optimisticVolume = next;
+    if (this._optimisticVolTimer !== null) {
+      window.clearTimeout(this._optimisticVolTimer);
+    }
+    this._optimisticVolTimer = window.setTimeout(() => {
+      this._optimisticVolume = null;
+      this._optimisticVolTimer = null;
+    }, 1500);
+    this.dispatchEvent(
+      new CustomEvent('volume-change', {
+        detail: { volume_level: next },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
 
   private _emitConfig(values: Partial<MaDjConfig>): void {
     this.dispatchEvent(
@@ -449,15 +545,23 @@ export class MaDjMixerCenter extends LitElement {
     );
   }
 
+  private _onVolumeInput(ev: Event): void {
+    const next = clampVolumeLevel(Number((ev.target as HTMLInputElement).value));
+    this._optimisticVolume = next;
+    if (this._optimisticVolTimer !== null) {
+      window.clearTimeout(this._optimisticVolTimer);
+      this._optimisticVolTimer = null;
+    }
+  }
+
   private _onVolumeChange(ev: Event): void {
-    const level = Number((ev.target as HTMLInputElement).value);
-    this.dispatchEvent(
-      new CustomEvent('volume-change', {
-        detail: { volume_level: level },
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    this._setVolumeLevel(Number((ev.target as HTMLInputElement).value));
+  }
+
+  private _onVolumeStep(delta: number): void {
+    if (!this.player) return;
+    const currentVol = this._optimisticVolume ?? this.player.volume_level ?? 0;
+    this._setVolumeLevel(currentVol + delta);
   }
 
   private _onMuteToggle(): void {
@@ -472,8 +576,9 @@ export class MaDjMixerCenter extends LitElement {
   }
 
   render() {
+    const t = getStrings(this.lang).mixer;
     const cfg = this.config;
-    const vol = this.player?.volume_level ?? 0;
+    const displayVol = clampVolumeLevel(this._optimisticVolume ?? this.player?.volume_level ?? 0);
     const muted = this.player?.volume_muted ?? false;
     const adaptive = cfg.dj_adaptive_transitions;
     const autoPreset = adaptive ? this.bpmCompat?.recommendedPreset ?? null : null;
@@ -513,18 +618,18 @@ export class MaDjMixerCenter extends LitElement {
             @click=${this._onTransitionClick}
           >
             ${this.transitionPending
-              ? 'Prüfe Übergang…'
+              ? t.checkingTransition
               : this.transitionAcceptedLock
-                ? 'Übergang gestartet…'
-                : 'TRANSITION NOW'}
+                ? t.transitionStarted
+                : t.transitionNow}
             <span class="transition-sub">
               ${this.transitionPending
-                ? 'Warte auf Server…'
+                ? t.waitingForServer
                 : this.transitionAcceptedLock
-                  ? 'Doppelklick-Schutz (1,5s)'
+                  ? t.doubleTapGuard
                   : this.cuePosition !== null
-                    ? `Start ab ${formatCuePoint(this.cuePosition)}`
-                    : 'Auto Intro-Skip'}
+                    ? t.startAt(formatCuePoint(this.cuePosition))
+                    : t.autoIntroSkip}
             </span>
           </button>
 
@@ -547,7 +652,7 @@ export class MaDjMixerCenter extends LitElement {
             ? html`
                 <div class="transition-status active" role="status">
                   <div class="ts-top">
-                    <span>⚡ ÜBERGANG GESTARTET</span>
+                    <span>${t.bannerStarted}</span>
                     <span class="ts-countdown">~${Math.ceil(manualCd.remainingSec)}s</span>
                   </div>
                   <div class="ts-target" title=${this.activeTransition.targetTitle}>
@@ -562,8 +667,8 @@ export class MaDjMixerCenter extends LitElement {
               ? html`
                   <div class="transition-status crossfading" role="status">
                     <div class="ts-top">
-                      <span>🌊 CROSSFADE LÄUFT</span>
-                      <span class="ts-countdown">NOCH ${Math.ceil(deckARemaining)}s</span>
+                      <span>${t.bannerCrossfading}</span>
+                      <span class="ts-countdown">${t.remainingShort(Math.ceil(deckARemaining))}</span>
                     </div>
                     <div class="ts-bar">
                       <div
@@ -580,7 +685,7 @@ export class MaDjMixerCenter extends LitElement {
                 ? html`
                     <div class="transition-status armed" role="status">
                       <div class="ts-top">
-                        <span>⏱ AUTO-CROSSFADE IN</span>
+                        <span>${t.bannerAutoCrossfadeIn}</span>
                         <span class="ts-countdown">${Math.ceil(deckARemaining - cfg.crossfade_duration)}s</span>
                       </div>
                     </div>
@@ -596,7 +701,7 @@ export class MaDjMixerCenter extends LitElement {
                           class="diag-chip"
                           @click=${() => this._emitConfig({ crossfade_on_skip: true })}
                         >
-                          ⚠ Skip-Crossfade: AUS – aktivieren
+                          ${t.warnSkipCrossfade}
                         </button>
                       `
                     : ''}
@@ -612,14 +717,14 @@ export class MaDjMixerCenter extends LitElement {
                               }),
                             )}
                         >
-                          ⚠ Queue-Crossfade: AUS – aktivieren
+                          ${t.warnQueueCrossfade}
                         </button>
                       `
                     : ''}
                   ${showBufferedHint
                     ? html`
                         <div class="diag-chip info">
-                          ✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits)
+                          ${t.infoDeckBBuffered}
                         </div>
                       `
                     : ''}
@@ -628,14 +733,14 @@ export class MaDjMixerCenter extends LitElement {
             : ''}
 
           <div class="section-header">
-            <span class="section-label">Transition Preset</span>
-            ${adaptive ? html`<span class="adaptive-badge">ADAPTIV AKTIV</span>` : ''}
+            <span class="section-label">${t.transitionPreset}</span>
+            ${adaptive ? html`<span class="adaptive-badge">${t.adaptiveActive}</span>` : ''}
           </div>
           ${adaptive
             ? html`<div class="adaptive-hint">
                 ${autoPreset && this.bpmCompat
-                  ? `Auto gewählt: ${this.bpmCompat.label} (${this.bpmCompat.formattedDelta})`
-                  : `BPM fehlt – Fallback: ${fallbackPresetLabel}`}
+                  ? t.autoSelected(this.bpmCompat.label, this.bpmCompat.formattedDelta)
+                  : t.bpmMissingFallback(fallbackPresetLabel)}
               </div>`
             : ''}
           <div class="presets-grid">
@@ -646,9 +751,7 @@ export class MaDjMixerCenter extends LitElement {
                 <button
                   class="preset-pad ${isManualActive ? 'active' : ''} ${isAutoActive ? 'auto-active' : ''}"
                   ?disabled=${adaptive}
-                  title=${adaptive
-                    ? 'Deaktiviert solange Adaptive Crossfade aktiv ist (MA wählt automatisch nach BPM)'
-                    : `${pad.label} – ${pad.hint}`}
+                  title=${adaptive ? t.presetDisabledTooltip : `${pad.label} – ${pad.hint}`}
                   @click=${() => this._emitConfig({ dj_transition_preset: pad.id })}
                 >
                   <span class="preset-name">${pad.label}</span>
@@ -661,7 +764,7 @@ export class MaDjMixerCenter extends LitElement {
           <div class="smart-toggles">
             <button
               class="toggle-chip ${cfg.dj_adaptive_transitions ? 'active' : ''}"
-              title="Wählt Preset automatisch nach BPM-Differenz: ≤12% Bass-Swap, ≤20% Echo-Out, >20% Quick-Cut"
+              title=${t.adaptiveCrossfadeTooltip}
               @click=${() =>
                 this._emitConfig({ dj_adaptive_transitions: !cfg.dj_adaptive_transitions })}
             >
@@ -669,19 +772,17 @@ export class MaDjMixerCenter extends LitElement {
             </button>
             <button
               class="toggle-chip ${cfg.dj_bpm_sync ? 'active' : ''}"
-              title="Passt Tempo von Deck B beim Bass-Swap leicht an Deck A an (max. ±6%)"
+              title=${t.bpmSyncTooltip}
               @click=${() => this._emitConfig({ dj_bpm_sync: !cfg.dj_bpm_sync })}
             >
               BPM Sync
             </button>
           </div>
-          <div class="adaptive-hint">
-            Adaptive Crossfade: ≤12% Bass-Swap · ≤20% Echo-Out · &gt;20% Quick-Cut · BPM Sync: ±6%
-          </div>
+          <div class="adaptive-hint">${t.smartTogglesHint}</div>
 
           <div class="selects-row">
             <div class="mini-field">
-              <label for="intro-select">Intro-Skip</label>
+              <label for="intro-select">${t.introSkipLabel}</label>
               <select
                 id="intro-select"
                 .value=${cfg.dj_intro_skip_mode}
@@ -690,14 +791,15 @@ export class MaDjMixerCenter extends LitElement {
                     dj_intro_skip_mode: (ev.target as HTMLSelectElement).value as DjIntroSkipMode,
                   })}
               >
-                ${INTRO_OPTIONS.map(
-                  (opt) => html`<option value=${opt.id} ?selected=${cfg.dj_intro_skip_mode === opt.id}>${opt.label}</option>`,
+                ${INTRO_MODE_IDS.map(
+                  (id) =>
+                    html`<option value=${id} ?selected=${cfg.dj_intro_skip_mode === id}>${t.introOptions[id]}</option>`,
                 )}
               </select>
             </div>
 
             <div class="mini-field">
-              <label for="outro-select">Outro-Trim</label>
+              <label for="outro-select">${t.outroTrimLabel}</label>
               <select
                 id="outro-select"
                 .value=${cfg.dj_outro_trim_mode}
@@ -706,8 +808,9 @@ export class MaDjMixerCenter extends LitElement {
                     dj_outro_trim_mode: (ev.target as HTMLSelectElement).value as DjOutroTrimMode,
                   })}
               >
-                ${OUTRO_OPTIONS.map(
-                  (opt) => html`<option value=${opt.id} ?selected=${cfg.dj_outro_trim_mode === opt.id}>${opt.label}</option>`,
+                ${OUTRO_MODE_IDS.map(
+                  (id) =>
+                    html`<option value=${id} ?selected=${cfg.dj_outro_trim_mode === id}>${t.outroOptions[id]}</option>`,
                 )}
               </select>
             </div>
@@ -715,22 +818,45 @@ export class MaDjMixerCenter extends LitElement {
 
           <div class="volume-section">
             <div class="fader-wrap">
-              <span class="section-label">MASTER</span>
+              <span class="section-label">${t.masterLabel}</span>
               <input
                 class="fader-vertical"
                 type="range"
                 min="0"
                 max="100"
                 step="1"
-                .value=${String(vol)}
+                .value=${String(displayVol)}
+                @input=${this._onVolumeInput}
                 @change=${this._onVolumeChange}
-                aria-label="Master Volume"
+                aria-label=${t.masterVolumeAriaLabel}
               />
             </div>
             <div class="vol-controls">
-              <span class="vol-value">${vol}%</span>
-              <button class="mute-btn ${muted ? 'muted' : ''}" @click=${this._onMuteToggle}>
-                ${muted ? '🔇 MUTED' : '🔊 MUTE'}
+              <div class="vol-stepper">
+                <button
+                  type="button"
+                  class="vol-step-btn"
+                  ?disabled=${!this.player || displayVol <= 0}
+                  title=${t.volumeDownLabel}
+                  aria-label=${t.volumeDownLabel}
+                  @click=${() => this._onVolumeStep(-1)}
+                >−</button>
+                <span class="vol-value">${displayVol}%</span>
+                <button
+                  type="button"
+                  class="vol-step-btn"
+                  ?disabled=${!this.player || displayVol >= 100}
+                  title=${t.volumeUpLabel}
+                  aria-label=${t.volumeUpLabel}
+                  @click=${() => this._onVolumeStep(1)}
+                >+</button>
+              </div>
+              <button
+                class="mute-btn ${muted ? 'muted' : ''}"
+                title=${muted ? t.unmuteTitle : t.muteTitle}
+                @click=${this._onMuteToggle}
+              >
+                ${muted ? t.mutedBtn : t.muteBtn}
               </button>
             </div>
           </div>

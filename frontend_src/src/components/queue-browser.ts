@@ -1,7 +1,8 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import type { MaDjPlaylist, MaDjQueueItem, MaDjSearchTrack } from '../types';
+import type { DjLanguage, MaDjPlaylist, MaDjQueueItem, MaDjSearchTrack } from '../types';
 import { formatBpm, formatMediaTime, isSafeMediaUrl } from '../utils/dj-helpers';
+import { getStrings } from '../utils/i18n';
 import { traktorThemeStyles } from '../styles/traktor-theme';
 
 const AUTOSCROLL_EDGE_PX = 68;
@@ -364,6 +365,7 @@ export class MaDjQueueBrowser extends LitElement {
     `,
   ];
 
+  @property({ type: String }) lang: DjLanguage = 'de';
   @property({ type: Array }) queueItems: MaDjQueueItem[] = [];
   @property({ type: String }) loadedDeckBId: string | null = null;
   @property({ type: Array }) searchResults: MaDjSearchTrack[] = [];
@@ -533,14 +535,15 @@ export class MaDjQueueBrowser extends LitElement {
   }
 
   private _renderQueueTab() {
+    const t = getStrings(this.lang).queue;
     if (this.queueItems.length === 0) {
-      return html`<div class="empty-hint">Keine kommenden Tracks in der Warteschlange.</div>`;
+      return html`<div class="empty-hint">${t.emptyQueue}</div>`;
     }
     const dragging = this._dragSourceId !== null;
     return html`
       ${dragging && this._dropTargetIdx !== null
         ? html`<div class="drag-banner">
-            Verschieben → Position #${this._dropTargetIdx + 1} (oben/unten am Rand halten zum schnellen Scrollen)
+            ${t.dragBanner(this._dropTargetIdx + 1)}
           </div>`
         : nothing}
       <div class="track-list">
@@ -561,7 +564,7 @@ export class MaDjQueueBrowser extends LitElement {
               <div class="row-main">
                 <span
                   class="drag-handle"
-                  title="Ziehen zum Umsortieren (am Rand schnell scrollen)"
+                  title=${t.dragHandleTitle}
                   @pointerdown=${(e: PointerEvent) => this._onHandlePointerDown(item, idx, e)}
                 >⋮⋮</span>
                 <div class="row-cover">
@@ -569,7 +572,7 @@ export class MaDjQueueBrowser extends LitElement {
                 </div>
                 <div class="row-info">
                   <div class="row-title" title=${item.title}>${item.title}</div>
-                  <div class="row-artist" title=${item.artist}>${item.artist || 'Unbekannt'}</div>
+                  <div class="row-artist" title=${item.artist}>${item.artist || t.unknownArtist}</div>
                 </div>
                 <div class="row-meta">
                   ${item.bpm ? html`<span class="row-bpm">${formatBpm(item.bpm)}</span>` : nothing}
@@ -579,7 +582,7 @@ export class MaDjQueueBrowser extends LitElement {
               <div class="row-actions">
                 <button
                   class="row-btn deck-b"
-                  title="In Deck B zum Vorhören & Cue setzen laden (ändert Queue nicht)"
+                  title=${t.loadDeckBTitle}
                   @click=${() =>
                     this.dispatchEvent(
                       new CustomEvent('load-deck-b', {
@@ -589,11 +592,11 @@ export class MaDjQueueBrowser extends LitElement {
                       }),
                     )}
                 >
-                  In Deck B
+                  ${t.loadDeckB}
                 </button>
                 <button
                   class="row-btn"
-                  title="Direkt nach dem aktuellen Song einreihen"
+                  title=${t.playNextTitle}
                   @click=${() =>
                     this.dispatchEvent(
                       new CustomEvent('queue-play-next', {
@@ -603,12 +606,12 @@ export class MaDjQueueBrowser extends LitElement {
                       }),
                     )}
                 >
-                  ↑ Als Nächstes
+                  ${t.playNext}
                 </button>
                 <button
                   class="row-btn danger"
-                  title="Aus Warteschlange entfernen"
-                  aria-label="Entfernen"
+                  title=${t.removeTitle}
+                  aria-label=${t.removeAriaLabel}
                   @click=${() =>
                     this.dispatchEvent(
                       new CustomEvent('queue-remove', {
@@ -629,18 +632,19 @@ export class MaDjQueueBrowser extends LitElement {
   }
 
   private _renderSearchTab() {
+    const t = getStrings(this.lang).queue;
     return html`
       <form class="search-bar" @submit=${this._onSearchSubmit}>
         <input
           type="search"
-          placeholder="Track oder Interpret über alle MA-Provider suchen…"
+          placeholder=${t.searchPlaceholder}
           .value=${this._query}
           @input=${(ev: Event) => {
             this._query = (ev.target as HTMLInputElement).value;
           }}
         />
         <button class="search-btn" type="submit">
-          ${this.loadingSearch ? 'Suche…' : 'Suchen'}
+          ${this.loadingSearch ? t.searching : t.search}
         </button>
       </form>
 
@@ -663,9 +667,7 @@ export class MaDjQueueBrowser extends LitElement {
 
       ${this.searchResults.length === 0
         ? html`<div class="empty-hint">
-            ${this.loadingSearch
-              ? 'Ergebnisse werden geladen…'
-              : 'Suche starten oder eine Playlist oben auswählen.'}
+            ${this.loadingSearch ? t.loadingResults : t.emptySearchHint}
           </div>`
         : html`
             <div class="track-list">
@@ -679,7 +681,7 @@ export class MaDjQueueBrowser extends LitElement {
                       </div>
                       <div class="row-info">
                         <div class="row-title" title=${track.title}>${track.title}</div>
-                        <div class="row-artist" title=${track.artist}>${track.artist || 'Unbekannt'}</div>
+                        <div class="row-artist" title=${track.artist}>${track.artist || t.unknownArtist}</div>
                       </div>
                       <div class="row-meta">
                         ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
@@ -689,7 +691,7 @@ export class MaDjQueueBrowser extends LitElement {
                     <div class="row-actions">
                       <button
                         class="row-btn deck-b"
-                        title="Direkt nach dem aktuellen Song einreihen und in Deck B laden"
+                        title=${t.searchLoadDeckBTitle}
                         @click=${() =>
                           this.dispatchEvent(
                             new CustomEvent('search-load-deck-b', {
@@ -699,11 +701,11 @@ export class MaDjQueueBrowser extends LitElement {
                             }),
                           )}
                       >
-                        In Deck B (Next)
+                        ${t.searchLoadDeckB}
                       </button>
                       <button
                         class="row-btn"
-                        title="Hinten an die Warteschlange anhängen"
+                        title=${t.searchAddQueueTitle}
                         @click=${() =>
                           this.dispatchEvent(
                             new CustomEvent('search-add-queue', {
@@ -713,7 +715,7 @@ export class MaDjQueueBrowser extends LitElement {
                             }),
                           )}
                       >
-                        + Warteschlange
+                        ${t.searchAddQueue}
                       </button>
                     </div>
                   </div>
@@ -725,6 +727,7 @@ export class MaDjQueueBrowser extends LitElement {
   }
 
   render() {
+    const t = getStrings(this.lang).queue;
     return html`
       <section class="browser-card">
         <div class="tabs-bar">
@@ -732,14 +735,14 @@ export class MaDjQueueBrowser extends LitElement {
             class="tab-btn ${this._activeTab === 'queue' ? 'active' : ''}"
             @click=${() => this._switchTab('queue')}
           >
-            Warteschlange
+            ${t.tabQueue}
             <span class="tab-count">${this.queueItems.length}</span>
           </button>
           <button
             class="tab-btn ${this._activeTab === 'search' ? 'active' : ''}"
             @click=${() => this._switchTab('search')}
           >
-            Suche &amp; Playlists
+            ${t.tabSearch}
           </button>
         </div>
         <div class="tab-body">

@@ -1,11 +1,13 @@
 import type {
   ActiveTransitionState,
   BpmCompatibility,
+  DjLanguage,
   MaDjDeckA,
   MaDjQueueItem,
   MaDjState,
   TransitionFeedback,
 } from '../types';
+import { getStrings } from './i18n';
 
 export const MIN_CROSSFADE_SECONDS = 3;
 export const MAX_CROSSFADE_SECONDS = 15;
@@ -15,6 +17,11 @@ export const DEFAULT_PREVIEW_WINDOW_SECONDS = 30;
 export function clampCrossfadeDuration(value: number): number {
   if (!Number.isFinite(value)) return 8;
   return Math.max(MIN_CROSSFADE_SECONDS, Math.min(MAX_CROSSFADE_SECONDS, Math.round(value)));
+}
+
+export function clampVolumeLevel(level: number): number {
+  if (!Number.isFinite(level)) return 0;
+  return Math.max(0, Math.min(100, Math.round(level)));
 }
 
 export function formatMediaTime(seconds: number | null | undefined): string {
@@ -106,7 +113,9 @@ export function areSameAlbum(
 
 export function describeFlowTransitionStatus(
   status: string | null | undefined,
+  lang: DjLanguage = 'de',
 ): TransitionFeedback | null {
+  const s = getStrings(lang).flowStatus;
   switch (status) {
     case 'accepted':
       return null;
@@ -114,51 +123,49 @@ export function describeFlowTransitionStatus(
       return {
         status: 'already_buffered',
         kind: 'info',
-        message:
-          'Übergang für diesen Track läuft bereits im Flow-Puffer – bestehender Übergang bleibt unverändert.',
+        message: s.already_buffered,
       };
     case 'source_changed':
       return {
         status: 'source_changed',
         kind: 'warn',
-        message: 'Deck A hat gewechselt – Wiedergabestatus wurde aktualisiert.',
+        message: s.source_changed,
       };
     case 'busy':
       return {
         status: 'busy',
         kind: 'warn',
-        message: 'Es läuft bereits ein anderer Übergang – Status aktualisiert, bitte kurz warten.',
+        message: s.busy,
       };
     case 'not_ready':
       return {
         status: 'not_ready',
         kind: 'warn',
-        message:
-          'Flow-Übergang momentan nicht bereit (Wiedergabe, DJ-Modus oder Skip-Crossfade prüfen) – Status aktualisiert.',
+        message: s.not_ready,
       };
     case 'unavailable':
       return {
         status: 'unavailable',
         kind: 'error',
-        message: 'Ziel-Track ist nicht verfügbar – bitte einen anderen Track für Deck B wählen.',
+        message: s.unavailable,
       };
     case 'invalid_cue':
       return {
         status: 'invalid_cue',
         kind: 'error',
-        message: 'Ungültiger Cue-Point für diesen Track – bitte Cue anpassen oder löschen.',
+        message: s.invalid_cue,
       };
     case 'not_mixable':
       return {
         status: 'not_mixable',
         kind: 'error',
-        message: 'Dieser Track kann nicht gemixt werden – bitte Auswahl prüfen.',
+        message: s.not_mixable,
       };
     default:
       return {
         status: 'error',
         kind: 'error',
-        message: 'Übergang wurde vom Server abgelehnt (kein Hard-Skip-Fallback).',
+        message: s.fallback,
       };
   }
 }
@@ -219,6 +226,7 @@ export function computeTransitionCountdown(
 export function computeBpmCompatibility(
   bpmA: number | null | undefined,
   bpmB: number | null | undefined,
+  lang: DjLanguage = 'de',
 ): BpmCompatibility {
   if (
     bpmA === null ||
@@ -235,7 +243,7 @@ export function computeBpmCompatibility(
       deltaPct: null,
       formattedDelta: 'N/A',
       recommendedPreset: null,
-      label: 'BPM fehlt',
+      label: getStrings(lang).bpm.missing,
       syncCapable: false,
       normalizedBpmB: null,
     };

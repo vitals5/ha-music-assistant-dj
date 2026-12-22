@@ -10,9 +10,10 @@ Eigenständige, Home-Assistant-Marketplace-kompatible Integration für den DJ-Mo
 
 - **2-Deck-Workflow (`DJ Desk` Side-Panel)**
   - **Deck A (ON AIR / LIVE):** Cover, BPM/Camelot-Key, große Restzeitanzeige (`-01:24`, blinkt in den letzten 15 s rot), Outro-/Crossfade-Zone und Status-Pills (`INTRO SKIPPED`, `OUTRO ARMED`, `FLOW ACTIVE`).
-  - **Zentraler Mixer:** `TRANSITION NOW` (schließt zuerst alle aktiven Preview-Streams im Browser & Proxy, ruft ausschließlich `player_queues/flow_transition` mit `source_item_id`, `queue_item_id` und optionaler `seek_position` auf, zeigt den Übergang **nur** bei `status == "accepted"` und führt niemals einen `play_index`-Fallback durch; inklusive Live-Übergangs-/Crossfade-Countdown), 4 Preset-Pads (`standard`, `club_bass_swap`, `quick_cut`, `echo_out`), Smart-Toggles (`Adaptive Crossfade`, `BPM Sync`), Intro-Skip (`off`, `silence`, `quiet_intro`, `aggressive`, `drum_beat`), Outro-Trim (`off`, `silence`, `energy_drop`), Master-Volume-Fader & Mute.
+  - **Zentraler Mixer:** `TRANSITION NOW` (schließt zuerst alle aktiven Preview-Streams im Browser & Proxy, ruft ausschließlich `player_queues/flow_transition` mit `source_item_id`, `queue_item_id` und optionaler `seek_position` auf, zeigt den Übergang **nur** bei `status == "accepted"` und führt niemals einen `play_index`-Fallback durch; inklusive Live-Übergangs-/Crossfade-Countdown), 4 Preset-Pads (`standard`, `club_bass_swap`, `quick_cut`, `echo_out`), Smart-Toggles (`Adaptive Crossfade`, `BPM Sync`), Intro-Skip (`off`, `silence`, `quiet_intro`, `aggressive`, `drum_beat`), Outro-Trim (`off`, `silence`, `energy_drop`), Master-Volume-Fader mit präzisen `−` / `+` Buttons (`±1%`) & Mute.
   - **Deck B (CUE / PREVIEW):** Automatisch nächstes Queue-Item oder manuell geladen; BPM-Differenz mit Half-/Double-Time-Normalisierung (Grün = Bass-Swap, Gelb = Echo-Out, Rot = Quick-Cut); lokales Browser-Vorhören über die **volle Tracklänge** via `music/tracks/cue_preview` (30s-Fenster ab beliebiger Position, nahtloser Fensterwechsel, Web Audio API + `/api/ma_dj/preview` mit `<audio>`-Fallback, lokale RMS-Waveform falls keine MA-Analyse vorliegt, sofortiges Schließen vor `player_queues/flow_transition`); interaktive Waveform-Scrub-Leiste und Cue-Point-Feintuning (`SET CUE`, `-1s`, `-0.2s`, `+0.2s`, `+1s`, `JUMP CUE`, `CLEAR CUE`).
   - **Queue & Track-Browser:** Warteschlange mit Drag-&-Drop-Sortierung, „In Deck B laden“, „Als Nächstes“ und Entfernen sowie Suche & Playlists über alle Music-Assistant-Provider.
+- **Mehrsprachige UI (DE / EN):** Das gesamte Panel (sowie die Home-Assistant-Entitäten) passt sich automatisch an die eingestellte Home-Assistant-Sprache an (Deutsch / Englisch).
 - **Zero-CORS & volle Sicherheit:** Authentifizierte Proxies `/api/ma_dj/preview` und `/api/ma_dj/image` (SSRF-gesichert auf den konfigurierten MA-Server), URL-Signierung via `auth/sign_path`, keine MA-Credentials im Browser.
 - **Home-Assistant-Entitäten (z. B. für WLED / Licht-Sync):**
   - `switch.music_assistant_dj_desk_dj_mode` (`dj_mode_enabled`)
@@ -23,6 +24,23 @@ Eigenständige, Home-Assistant-Marketplace-kompatible Integration für den DJ-Mo
   - `sensor.music_assistant_dj_desk_active_bpm`
   - `sensor.music_assistant_dj_desk_active_preset`
   - `sensor.music_assistant_dj_desk_queue_status`
+
+## Screenshots
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/deck-a.jpg" alt="Top-Bar &amp; Deck A" width="240" /><br /><strong>Top-Bar &amp; Deck A</strong></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/mixer.jpg" alt="Zentraler Mixer" width="240" /><br /><strong>Zentraler Mixer</strong></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/deck-b.jpg" alt="Deck B (Cue / Preview)" width="240" /><br /><strong>Deck B (Cue / Preview)</strong></td>
+  </tr>
+</table>
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/queue.jpg" alt="Warteschlange" width="240" /><br /><strong>Warteschlange</strong></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/search-playlists.jpg" alt="Suche &amp; Playlists" width="240" /><br /><strong>Suche &amp; Playlists</strong></td>
+  </tr>
+</table>
 
 ## Installation über den Home Assistant Marketplace
 

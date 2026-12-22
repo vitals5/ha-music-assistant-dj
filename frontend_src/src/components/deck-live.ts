@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import type { MaDjDeckA } from '../types';
+import type { DjLanguage, MaDjDeckA } from '../types';
 import {
   computeLiveElapsed,
   formatBpm,
@@ -9,6 +9,7 @@ import {
   isSafeMediaUrl,
   isWarningRemaining,
 } from '../utils/dj-helpers';
+import { getStrings } from '../utils/i18n';
 import { traktorThemeStyles } from '../styles/traktor-theme';
 
 @customElement('ma-dj-deck-live')
@@ -289,6 +290,7 @@ export class MaDjDeckLive extends LitElement {
     `,
   ];
 
+  @property({ type: String }) lang: DjLanguage = 'de';
   @property({ type: Object }) deck: MaDjDeckA | null = null;
   @property({ type: String }) imageUrl: string | null = null;
   @property({ type: Number }) crossfadeDuration = 8;
@@ -342,6 +344,7 @@ export class MaDjDeckLive extends LitElement {
   }
 
   render() {
+    const t = getStrings(this.lang).deckLive;
     const deck = this.deck;
     if (!deck) {
       return html`
@@ -350,7 +353,7 @@ export class MaDjDeckLive extends LitElement {
             <span class="deck-label">DECK A · LIVE</span>
             <span class="pill">IDLE</span>
           </div>
-          <div class="empty-state">Kein aktiver Track auf Deck A</div>
+          <div class="empty-state">${t.empty}</div>
         </section>
       `;
     }
@@ -380,7 +383,7 @@ export class MaDjDeckLive extends LitElement {
             <span class="pill ${isPlaying ? 'on-air' : ''}">
               ${isPlaying ? '● ON AIR' : deck.state.toUpperCase()}
             </span>
-            <button class="transport-btn" @click=${this._onPlayPause} title="Play / Pause">
+            <button class="transport-btn" @click=${this._onPlayPause} title=${t.playPauseTitle}>
               ${isPlaying ? '❚❚' : '▶'}
             </button>
           </div>
@@ -392,7 +395,7 @@ export class MaDjDeckLive extends LitElement {
           </div>
           <div class="track-meta">
             <div class="track-title" title=${deck.title}>${deck.title}</div>
-            <div class="track-artist" title=${deck.artist}>${deck.artist || 'Unbekannter Interpret'}</div>
+            <div class="track-artist" title=${deck.artist}>${deck.artist || t.unknownArtist}</div>
             <div class="badges-row">
               <span class="bpm-badge">${formatBpm(deck.bpm)}</span>
               ${deck.camelot_key ? html`<span class="key-badge">${deck.camelot_key}</span>` : nothing}
@@ -403,13 +406,13 @@ export class MaDjDeckLive extends LitElement {
 
         <div class="time-display">
           <div>
-            <div class="elapsed-label">Restzeit</div>
+            <div class="elapsed-label">${t.remaining}</div>
             <div class="remaining ${warning ? 'warning' : ''}">
               ${formatRemainingTime(remaining)}
             </div>
           </div>
           <div class="elapsed-block">
-            <span class="elapsed-label">Medienzeit</span>
+            <span class="elapsed-label">${t.elapsed}</span>
             <span class="elapsed-val">
               ${formatMediaTime(liveElapsed)} / ${formatMediaTime(duration)}
             </span>
@@ -422,8 +425,8 @@ export class MaDjDeckLive extends LitElement {
         <div class="phase-bar-wrap">
           <div
             class="phase-bar ${deck.is_seekable ? 'seekable' : ''}"
-            aria-label="Fortschritt und Outro-Zone"
-            title=${deck.is_seekable ? 'Klicken oder ziehen zum Springen im Track' : 'Live-Stream (nicht seekbar)'}
+            aria-label=${t.phaseBarAriaLabel}
+            title=${deck.is_seekable ? t.seekTooltip : t.liveNotSeekableTooltip}
             @pointerdown=${this._onSeekPointerDown}
             @pointermove=${this._onSeekPointerMove}
             @pointerup=${this._onSeekPointerUp}
@@ -437,7 +440,7 @@ export class MaDjDeckLive extends LitElement {
               ? html`<div
                   class="outro-zone"
                   style="width: ${outroZonePct.toFixed(2)}%"
-                  title="Crossfade / Outro-Zone (${this.crossfadeDuration}s)"
+                  title=${t.outroZoneTitle(this.crossfadeDuration)}
                 ></div>`
               : nothing}
             <div class="playhead" style="left: ${progressPct.toFixed(2)}%"></div>
@@ -449,8 +452,8 @@ export class MaDjDeckLive extends LitElement {
               : nothing}
           </div>
           <div class="phase-legend">
-            <span>${deck.is_seekable ? 'TIPPEN / ZIEHEN ZUM SPRINGEN' : 'LIVE'}</span>
-            <span>${outroZonePct > 0 ? `OUTRO-ZONE (${this.crossfadeDuration}s)` : 'LIVE'}</span>
+            <span>${deck.is_seekable ? t.tapDragToSeek : 'LIVE'}</span>
+            <span>${outroZonePct > 0 ? t.outroZoneLegend(this.crossfadeDuration) : 'LIVE'}</span>
           </div>
         </div>
 

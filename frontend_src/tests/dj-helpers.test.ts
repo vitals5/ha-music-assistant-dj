@@ -3,6 +3,7 @@ import {
   adjustCuePosition,
   areSameAlbum,
   clampCrossfadeDuration,
+  clampVolumeLevel,
   computeBpmCompatibility,
   computeLiveElapsed,
   computePreviewWindowStart,
@@ -20,6 +21,7 @@ import {
   isWithinPreviewWindow,
   resolveDeckBTrack,
 } from '../src/utils/dj-helpers';
+import { getStrings, resolveDjLanguage } from '../src/utils/i18n';
 import type { MaDjDeckA, MaDjQueueItem, MaDjState } from '../src/types';
 
 function makeTrack(overrides: Partial<MaDjQueueItem> = {}): MaDjQueueItem {
@@ -140,6 +142,71 @@ describe('time and cue formatting', () => {
     expect(clampCrossfadeDuration(8.4)).toBe(8);
     expect(clampCrossfadeDuration(25)).toBe(15);
   });
+
+  it('clamps master volume level between 0 and 100', () => {
+    expect(clampVolumeLevel(-5)).toBe(0);
+    expect(clampVolumeLevel(0)).toBe(0);
+    expect(clampVolumeLevel(65.4)).toBe(65);
+    expect(clampVolumeLevel(105)).toBe(100);
+    expect(clampVolumeLevel(Number.NaN)).toBe(0);
+  });
+});
+
+describe('i18n localization (DE / EN)', () => {
+  it('resolves language from Home Assistant or navigator with EN default', () => {
+    expect(resolveDjLanguage('de', 'en-US')).toBe('de');
+    expect(resolveDjLanguage('de-DE', 'en-US')).toBe('de');
+    expect(resolveDjLanguage('de-AT', 'fr-FR')).toBe('de');
+    expect(resolveDjLanguage('en', 'de-DE')).toBe('en');
+    expect(resolveDjLanguage('en-US', 'de-DE')).toBe('en');
+    expect(resolveDjLanguage('fr', 'de-DE')).toBe('en');
+    expect(resolveDjLanguage(undefined, 'de-CH')).toBe('de');
+    expect(resolveDjLanguage('', 'en-GB')).toBe('en');
+    expect(resolveDjLanguage(null, null)).toBe('en');
+  });
+
+  it('provides localized dictionaries with all intro and outro options', () => {
+    const de = getStrings('de');
+    const en = getStrings('en');
+    const introKeys = ['off', 'silence', 'quiet_intro', 'aggressive', 'drum_beat'] as const;
+    const outroKeys = ['off', 'silence', 'energy_drop'] as const;
+
+    for (const key of introKeys) {
+      expect(de.mixer.introOptions[key]).toBeTruthy();
+      expect(en.mixer.introOptions[key]).toBeTruthy();
+    }
+    for (const key of outroKeys) {
+      expect(de.mixer.outroOptions[key]).toBeTruthy();
+      expect(en.mixer.outroOptions[key]).toBeTruthy();
+    }
+    expect(de.mixer.introOptions.off).toBe('Aus');
+    expect(en.mixer.introOptions.off).toBe('Off');
+    expect(de.queue.tabQueue).toBe('Warteschlange');
+    expect(en.queue.tabQueue).toBe('Up Next');
+  });
+
+  it('localizes flow_transition status messages in DE and EN', () => {
+    const statuses = [
+      'already_buffered',
+      'source_changed',
+      'busy',
+      'not_ready',
+      'unavailable',
+      'invalid_cue',
+      'not_mixable',
+      'unexpected',
+    ] as const;
+
+    for (const status of statuses) {
+      const de = describeFlowTransitionStatus(status, 'de');
+      const en = describeFlowTransitionStatus(status, 'en');
+      expect(de?.message).toBeTruthy();
+      expect(en?.message).toBeTruthy();
+      expect(de?.message).not.toBe(en?.message);
+    }
+    expect(describeFlowTransitionStatus('accepted', 'de')).toBeNull();
+    expect(describeFlowTransitionStatus('accepted', 'en')).toBeNull();
+  });
 });
 
 describe('BPM compatibility logic (matching vitals5/server dj.py)', () => {
@@ -185,8 +252,12 @@ describe('BPM compatibility logic (matching vitals5/server dj.py)', () => {
   });
 
   it('returns neutral when BPM is missing', () => {
-    expect(computeBpmCompatibility(128, null).tier).toBe('neutral');
-    expect(computeBpmCompatibility(null, 128).tier).toBe('neutral');
+    const de = computeBpmCompatibility(128, null, 'de');
+    const en = computeBpmCompatibility(null, 128, 'en');
+    expect(de.tier).toBe('neutral');
+    expect(de.label).toBe('BPM fehlt');
+    expect(en.tier).toBe('neutral');
+    expect(en.label).toBe('BPM missing');
   });
 });
 

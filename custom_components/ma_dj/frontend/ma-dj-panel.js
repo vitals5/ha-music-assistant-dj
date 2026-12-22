@@ -3,119 +3,119 @@
  * Copyright 2019 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const se = globalThis, pe = se.ShadowRoot && (se.ShadyCSS === void 0 || se.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, he = Symbol(), be = /* @__PURE__ */ new WeakMap();
-let De = class {
-  constructor(e, i, r) {
-    if (this._$cssResult$ = !0, r !== he) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
-    this.cssText = e, this.t = i;
+const oe = globalThis, fe = oe.ShadowRoot && (oe.ShadyCSS === void 0 || oe.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, me = Symbol(), xe = /* @__PURE__ */ new WeakMap();
+let Le = class {
+  constructor(t, i, r) {
+    if (this._$cssResult$ = !0, r !== me) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
+    this.cssText = t, this.t = i;
   }
   get styleSheet() {
-    let e = this.o;
+    let t = this.o;
     const i = this.t;
-    if (pe && e === void 0) {
+    if (fe && t === void 0) {
       const r = i !== void 0 && i.length === 1;
-      r && (e = be.get(i)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), r && be.set(i, e));
+      r && (t = xe.get(i)), t === void 0 && ((this.o = t = new CSSStyleSheet()).replaceSync(this.cssText), r && xe.set(i, t));
     }
-    return e;
+    return t;
   }
   toString() {
     return this.cssText;
   }
 };
-const We = (t) => new De(typeof t == "string" ? t : t + "", void 0, he), G = (t, ...e) => {
-  const i = t.length === 1 ? t[0] : e.reduce((r, s, a) => r + ((n) => {
-    if (n._$cssResult$ === !0) return n.cssText;
-    if (typeof n == "number") return n;
-    throw Error("Value passed to 'css' function must be a 'css' function result: " + n + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
-  })(s) + t[a + 1], t[0]);
-  return new De(i, t, he);
-}, ze = (t, e) => {
-  if (pe) t.adoptedStyleSheets = e.map((i) => i instanceof CSSStyleSheet ? i : i.styleSheet);
-  else for (const i of e) {
-    const r = document.createElement("style"), s = se.litNonce;
-    s !== void 0 && r.setAttribute("nonce", s), r.textContent = i.cssText, t.appendChild(r);
+const ze = (e) => new Le(typeof e == "string" ? e : e + "", void 0, me), Y = (e, ...t) => {
+  const i = e.length === 1 ? e[0] : t.reduce((r, s, a) => r + ((o) => {
+    if (o._$cssResult$ === !0) return o.cssText;
+    if (typeof o == "number") return o;
+    throw Error("Value passed to 'css' function must be a 'css' function result: " + o + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
+  })(s) + e[a + 1], e[0]);
+  return new Le(i, e, me);
+}, Ve = (e, t) => {
+  if (fe) e.adoptedStyleSheets = t.map((i) => i instanceof CSSStyleSheet ? i : i.styleSheet);
+  else for (const i of t) {
+    const r = document.createElement("style"), s = oe.litNonce;
+    s !== void 0 && r.setAttribute("nonce", s), r.textContent = i.cssText, e.appendChild(r);
   }
-}, we = pe ? (t) => t : (t) => t instanceof CSSStyleSheet ? ((e) => {
+}, ke = fe ? (e) => e : (e) => e instanceof CSSStyleSheet ? ((t) => {
   let i = "";
-  for (const r of e.cssRules) i += r.cssText;
-  return We(i);
-})(t) : t;
+  for (const r of t.cssRules) i += r.cssText;
+  return ze(i);
+})(e) : e;
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const { is: Le, defineProperty: He, getOwnPropertyDescriptor: Ve, getOwnPropertyNames: Qe, getOwnPropertySymbols: Ke, getPrototypeOf: Ye } = Object, de = globalThis, xe = de.trustedTypes, Ge = xe ? xe.emptyScript : "", Ze = de.reactiveElementPolyfillSupport, V = (t, e) => t, ae = { toAttribute(t, e) {
-  switch (e) {
+const { is: He, defineProperty: Qe, getOwnPropertyDescriptor: Ge, getOwnPropertyNames: Ze, getOwnPropertySymbols: Ke, getPrototypeOf: Ye } = Object, ce = globalThis, ye = ce.trustedTypes, Je = ye ? ye.emptyScript : "", Xe = ce.reactiveElementPolyfillSupport, Q = (e, t) => e, ne = { toAttribute(e, t) {
+  switch (t) {
     case Boolean:
-      t = t ? Ge : null;
+      e = e ? Je : null;
       break;
     case Object:
     case Array:
-      t = t == null ? t : JSON.stringify(t);
+      e = e == null ? e : JSON.stringify(e);
   }
-  return t;
-}, fromAttribute(t, e) {
-  let i = t;
-  switch (e) {
+  return e;
+}, fromAttribute(e, t) {
+  let i = e;
+  switch (t) {
     case Boolean:
-      i = t !== null;
+      i = e !== null;
       break;
     case Number:
-      i = t === null ? null : Number(t);
+      i = e === null ? null : Number(e);
       break;
     case Object:
     case Array:
       try {
-        i = JSON.parse(t);
+        i = JSON.parse(e);
       } catch {
         i = null;
       }
   }
   return i;
-} }, fe = (t, e) => !Le(t, e), ye = { attribute: !0, type: String, converter: ae, reflect: !1, useDefault: !1, hasChanged: fe };
-Symbol.metadata ??= Symbol("metadata"), de.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
-let N = class extends HTMLElement {
-  static addInitializer(e) {
-    this._$Ei(), (this.l ??= []).push(e);
+} }, ge = (e, t) => !He(e, t), $e = { attribute: !0, type: String, converter: ne, reflect: !1, useDefault: !1, hasChanged: ge };
+Symbol.metadata ??= Symbol("metadata"), ce.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
+let O = class extends HTMLElement {
+  static addInitializer(t) {
+    this._$Ei(), (this.l ??= []).push(t);
   }
   static get observedAttributes() {
     return this.finalize(), this._$Eh && [...this._$Eh.keys()];
   }
-  static createProperty(e, i = ye) {
-    if (i.state && (i.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(e) && ((i = Object.create(i)).wrapped = !0), this.elementProperties.set(e, i), !i.noAccessor) {
-      const r = Symbol(), s = this.getPropertyDescriptor(e, r, i);
-      s !== void 0 && He(this.prototype, e, s);
+  static createProperty(t, i = $e) {
+    if (i.state && (i.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(t) && ((i = Object.create(i)).wrapped = !0), this.elementProperties.set(t, i), !i.noAccessor) {
+      const r = Symbol(), s = this.getPropertyDescriptor(t, r, i);
+      s !== void 0 && Qe(this.prototype, t, s);
     }
   }
-  static getPropertyDescriptor(e, i, r) {
-    const { get: s, set: a } = Ve(this.prototype, e) ?? { get() {
+  static getPropertyDescriptor(t, i, r) {
+    const { get: s, set: a } = Ge(this.prototype, t) ?? { get() {
       return this[i];
-    }, set(n) {
-      this[i] = n;
+    }, set(o) {
+      this[i] = o;
     } };
-    return { get: s, set(n) {
-      const o = s?.call(this);
-      a?.call(this, n), this.requestUpdate(e, o, r);
+    return { get: s, set(o) {
+      const l = s?.call(this);
+      a?.call(this, o), this.requestUpdate(t, l, r);
     }, configurable: !0, enumerable: !0 };
   }
-  static getPropertyOptions(e) {
-    return this.elementProperties.get(e) ?? ye;
+  static getPropertyOptions(t) {
+    return this.elementProperties.get(t) ?? $e;
   }
   static _$Ei() {
-    if (this.hasOwnProperty(V("elementProperties"))) return;
-    const e = Ye(this);
-    e.finalize(), e.l !== void 0 && (this.l = [...e.l]), this.elementProperties = new Map(e.elementProperties);
+    if (this.hasOwnProperty(Q("elementProperties"))) return;
+    const t = Ye(this);
+    t.finalize(), t.l !== void 0 && (this.l = [...t.l]), this.elementProperties = new Map(t.elementProperties);
   }
   static finalize() {
-    if (this.hasOwnProperty(V("finalized"))) return;
-    if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(V("properties"))) {
-      const i = this.properties, r = [...Qe(i), ...Ke(i)];
+    if (this.hasOwnProperty(Q("finalized"))) return;
+    if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(Q("properties"))) {
+      const i = this.properties, r = [...Ze(i), ...Ke(i)];
       for (const s of r) this.createProperty(s, i[s]);
     }
-    const e = this[Symbol.metadata];
-    if (e !== null) {
-      const i = litPropertyMetadata.get(e);
+    const t = this[Symbol.metadata];
+    if (t !== null) {
+      const i = litPropertyMetadata.get(t);
       if (i !== void 0) for (const [r, s] of i) this.elementProperties.set(r, s);
     }
     this._$Eh = /* @__PURE__ */ new Map();
@@ -125,76 +125,76 @@ let N = class extends HTMLElement {
     }
     this.elementStyles = this.finalizeStyles(this.styles);
   }
-  static finalizeStyles(e) {
+  static finalizeStyles(t) {
     const i = [];
-    if (Array.isArray(e)) {
-      const r = new Set(e.flat(1 / 0).reverse());
-      for (const s of r) i.unshift(we(s));
-    } else e !== void 0 && i.push(we(e));
+    if (Array.isArray(t)) {
+      const r = new Set(t.flat(1 / 0).reverse());
+      for (const s of r) i.unshift(ke(s));
+    } else t !== void 0 && i.push(ke(t));
     return i;
   }
-  static _$Eu(e, i) {
+  static _$Eu(t, i) {
     const r = i.attribute;
-    return r === !1 ? void 0 : typeof r == "string" ? r : typeof e == "string" ? e.toLowerCase() : void 0;
+    return r === !1 ? void 0 : typeof r == "string" ? r : typeof t == "string" ? t.toLowerCase() : void 0;
   }
   constructor() {
     super(), this._$Ep = void 0, this.isUpdatePending = !1, this.hasUpdated = !1, this._$Em = null, this._$Ev();
   }
   _$Ev() {
-    this._$ES = new Promise((e) => this.enableUpdating = e), this._$AL = /* @__PURE__ */ new Map(), this._$E_(), this.requestUpdate(), this.constructor.l?.forEach((e) => e(this));
+    this._$ES = new Promise((t) => this.enableUpdating = t), this._$AL = /* @__PURE__ */ new Map(), this._$E_(), this.requestUpdate(), this.constructor.l?.forEach((t) => t(this));
   }
-  addController(e) {
-    (this._$EO ??= /* @__PURE__ */ new Set()).add(e), this.renderRoot !== void 0 && this.isConnected && e.hostConnected?.();
+  addController(t) {
+    (this._$EO ??= /* @__PURE__ */ new Set()).add(t), this.renderRoot !== void 0 && this.isConnected && t.hostConnected?.();
   }
-  removeController(e) {
-    this._$EO?.delete(e);
+  removeController(t) {
+    this._$EO?.delete(t);
   }
   _$E_() {
-    const e = /* @__PURE__ */ new Map(), i = this.constructor.elementProperties;
-    for (const r of i.keys()) this.hasOwnProperty(r) && (e.set(r, this[r]), delete this[r]);
-    e.size > 0 && (this._$Ep = e);
+    const t = /* @__PURE__ */ new Map(), i = this.constructor.elementProperties;
+    for (const r of i.keys()) this.hasOwnProperty(r) && (t.set(r, this[r]), delete this[r]);
+    t.size > 0 && (this._$Ep = t);
   }
   createRenderRoot() {
-    const e = this.shadowRoot ?? this.attachShadow(this.constructor.shadowRootOptions);
-    return ze(e, this.constructor.elementStyles), e;
+    const t = this.shadowRoot ?? this.attachShadow(this.constructor.shadowRootOptions);
+    return Ve(t, this.constructor.elementStyles), t;
   }
   connectedCallback() {
-    this.renderRoot ??= this.createRenderRoot(), this.enableUpdating(!0), this._$EO?.forEach((e) => e.hostConnected?.());
+    this.renderRoot ??= this.createRenderRoot(), this.enableUpdating(!0), this._$EO?.forEach((t) => t.hostConnected?.());
   }
-  enableUpdating(e) {
+  enableUpdating(t) {
   }
   disconnectedCallback() {
-    this._$EO?.forEach((e) => e.hostDisconnected?.());
+    this._$EO?.forEach((t) => t.hostDisconnected?.());
   }
-  attributeChangedCallback(e, i, r) {
-    this._$AK(e, r);
+  attributeChangedCallback(t, i, r) {
+    this._$AK(t, r);
   }
-  _$ET(e, i) {
-    const r = this.constructor.elementProperties.get(e), s = this.constructor._$Eu(e, r);
+  _$ET(t, i) {
+    const r = this.constructor.elementProperties.get(t), s = this.constructor._$Eu(t, r);
     if (s !== void 0 && r.reflect === !0) {
-      const a = (r.converter?.toAttribute !== void 0 ? r.converter : ae).toAttribute(i, r.type);
-      this._$Em = e, a == null ? this.removeAttribute(s) : this.setAttribute(s, a), this._$Em = null;
+      const a = (r.converter?.toAttribute !== void 0 ? r.converter : ne).toAttribute(i, r.type);
+      this._$Em = t, a == null ? this.removeAttribute(s) : this.setAttribute(s, a), this._$Em = null;
     }
   }
-  _$AK(e, i) {
-    const r = this.constructor, s = r._$Eh.get(e);
+  _$AK(t, i) {
+    const r = this.constructor, s = r._$Eh.get(t);
     if (s !== void 0 && this._$Em !== s) {
-      const a = r.getPropertyOptions(s), n = typeof a.converter == "function" ? { fromAttribute: a.converter } : a.converter?.fromAttribute !== void 0 ? a.converter : ae;
+      const a = r.getPropertyOptions(s), o = typeof a.converter == "function" ? { fromAttribute: a.converter } : a.converter?.fromAttribute !== void 0 ? a.converter : ne;
       this._$Em = s;
-      const o = n.fromAttribute(i, a.type);
-      this[s] = o ?? this._$Ej?.get(s) ?? o, this._$Em = null;
+      const l = o.fromAttribute(i, a.type);
+      this[s] = l ?? this._$Ej?.get(s) ?? l, this._$Em = null;
     }
   }
-  requestUpdate(e, i, r, s = !1, a) {
-    if (e !== void 0) {
-      const n = this.constructor;
-      if (s === !1 && (a = this[e]), r ??= n.getPropertyOptions(e), !((r.hasChanged ?? fe)(a, i) || r.useDefault && r.reflect && a === this._$Ej?.get(e) && !this.hasAttribute(n._$Eu(e, r)))) return;
-      this.C(e, i, r);
+  requestUpdate(t, i, r, s = !1, a) {
+    if (t !== void 0) {
+      const o = this.constructor;
+      if (s === !1 && (a = this[t]), r ??= o.getPropertyOptions(t), !((r.hasChanged ?? ge)(a, i) || r.useDefault && r.reflect && a === this._$Ej?.get(t) && !this.hasAttribute(o._$Eu(t, r)))) return;
+      this.C(t, i, r);
     }
     this.isUpdatePending === !1 && (this._$ES = this._$EP());
   }
-  C(e, i, { useDefault: r, reflect: s, wrapped: a }, n) {
-    r && !(this._$Ej ??= /* @__PURE__ */ new Map()).has(e) && (this._$Ej.set(e, n ?? i ?? this[e]), a !== !0 || n !== void 0) || (this._$AL.has(e) || (this.hasUpdated || r || (i = void 0), this._$AL.set(e, i)), s === !0 && this._$Em !== e && (this._$Eq ??= /* @__PURE__ */ new Set()).add(e));
+  C(t, i, { useDefault: r, reflect: s, wrapped: a }, o) {
+    r && !(this._$Ej ??= /* @__PURE__ */ new Map()).has(t) && (this._$Ej.set(t, o ?? i ?? this[t]), a !== !0 || o !== void 0) || (this._$AL.has(t) || (this.hasUpdated || r || (i = void 0), this._$AL.set(t, i)), s === !0 && this._$Em !== t && (this._$Eq ??= /* @__PURE__ */ new Set()).add(t));
   }
   async _$EP() {
     this.isUpdatePending = !0;
@@ -203,8 +203,8 @@ let N = class extends HTMLElement {
     } catch (i) {
       Promise.reject(i);
     }
-    const e = this.scheduleUpdate();
-    return e != null && await e, !this.isUpdatePending;
+    const t = this.scheduleUpdate();
+    return t != null && await t, !this.isUpdatePending;
   }
   scheduleUpdate() {
     return this.performUpdate();
@@ -218,23 +218,23 @@ let N = class extends HTMLElement {
       }
       const r = this.constructor.elementProperties;
       if (r.size > 0) for (const [s, a] of r) {
-        const { wrapped: n } = a, o = this[s];
-        n !== !0 || this._$AL.has(s) || o === void 0 || this.C(s, void 0, a, o);
+        const { wrapped: o } = a, l = this[s];
+        o !== !0 || this._$AL.has(s) || l === void 0 || this.C(s, void 0, a, l);
       }
     }
-    let e = !1;
+    let t = !1;
     const i = this._$AL;
     try {
-      e = this.shouldUpdate(i), e ? (this.willUpdate(i), this._$EO?.forEach((r) => r.hostUpdate?.()), this.update(i)) : this._$EM();
+      t = this.shouldUpdate(i), t ? (this.willUpdate(i), this._$EO?.forEach((r) => r.hostUpdate?.()), this.update(i)) : this._$EM();
     } catch (r) {
-      throw e = !1, this._$EM(), r;
+      throw t = !1, this._$EM(), r;
     }
-    e && this._$AE(i);
+    t && this._$AE(i);
   }
-  willUpdate(e) {
+  willUpdate(t) {
   }
-  _$AE(e) {
-    this._$EO?.forEach((i) => i.hostUpdated?.()), this.hasUpdated || (this.hasUpdated = !0, this.firstUpdated(e)), this.updated(e);
+  _$AE(t) {
+    this._$EO?.forEach((i) => i.hostUpdated?.()), this.hasUpdated || (this.hasUpdated = !0, this.firstUpdated(t)), this.updated(t);
   }
   _$EM() {
     this._$AL = /* @__PURE__ */ new Map(), this.isUpdatePending = !1;
@@ -245,88 +245,88 @@ let N = class extends HTMLElement {
   getUpdateComplete() {
     return this._$ES;
   }
-  shouldUpdate(e) {
+  shouldUpdate(t) {
     return !0;
   }
-  update(e) {
+  update(t) {
     this._$Eq &&= this._$Eq.forEach((i) => this._$ET(i, this[i])), this._$EM();
   }
-  updated(e) {
+  updated(t) {
   }
-  firstUpdated(e) {
+  firstUpdated(t) {
   }
 };
-N.elementStyles = [], N.shadowRootOptions = { mode: "open" }, N[V("elementProperties")] = /* @__PURE__ */ new Map(), N[V("finalized")] = /* @__PURE__ */ new Map(), Ze?.({ ReactiveElement: N }), (de.reactiveElementVersions ??= []).push("2.1.2");
+O.elementStyles = [], O.shadowRootOptions = { mode: "open" }, O[Q("elementProperties")] = /* @__PURE__ */ new Map(), O[Q("finalized")] = /* @__PURE__ */ new Map(), Xe?.({ ReactiveElement: O }), (ce.reactiveElementVersions ??= []).push("2.1.2");
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const _e = globalThis, ke = (t) => t, ne = _e.trustedTypes, $e = ne ? ne.createPolicy("lit-html", { createHTML: (t) => t }) : void 0, qe = "$lit$", C = `lit$${Math.random().toFixed(9).slice(2)}$`, Be = "?" + C, Xe = `<${Be}>`, B = document, Q = () => B.createComment(""), K = (t) => t === null || typeof t != "object" && typeof t != "function", me = Array.isArray, Je = (t) => me(t) || typeof t?.[Symbol.iterator] == "function", ce = `[ 	
-\f\r]`, W = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Se = /-->/g, je = />/g, D = RegExp(`>|${ce}(?:([^\\s"'>=/]+)(${ce}*=${ce}*(?:[^ 	
-\f\r"'\`<>=]|("|')|))|$)`, "g"), Pe = /'/g, Ae = /"/g, Ue = /^(?:script|style|textarea|title)$/i, et = (t) => (e, ...i) => ({ _$litType$: t, strings: e, values: i }), l = et(1), O = Symbol.for("lit-noChange"), m = Symbol.for("lit-nothing"), Ee = /* @__PURE__ */ new WeakMap(), q = B.createTreeWalker(B, 129);
-function Fe(t, e) {
-  if (!me(t) || !t.hasOwnProperty("raw")) throw Error("invalid template strings array");
-  return $e !== void 0 ? $e.createHTML(e) : e;
+const _e = globalThis, Se = (e) => e, le = _e.trustedTypes, je = le ? le.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, Ne = "$lit$", I = `lit$${Math.random().toFixed(9).slice(2)}$`, Fe = "?" + I, et = `<${Fe}>`, F = document, G = () => F.createComment(""), Z = (e) => e === null || typeof e != "object" && typeof e != "function", ve = Array.isArray, tt = (e) => ve(e) || typeof e?.[Symbol.iterator] == "function", pe = `[ 	
+\f\r]`, z = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Te = /-->/g, Ae = />/g, L = RegExp(`>|${pe}(?:([^\\s"'>=/]+)(${pe}*=${pe}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`, "g"), Pe = /'/g, Ce = /"/g, qe = /^(?:script|style|textarea|title)$/i, it = (e) => (t, ...i) => ({ _$litType$: e, strings: t, values: i }), d = it(1), R = Symbol.for("lit-noChange"), m = Symbol.for("lit-nothing"), Ee = /* @__PURE__ */ new WeakMap(), N = F.createTreeWalker(F, 129);
+function Ue(e, t) {
+  if (!ve(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
+  return je !== void 0 ? je.createHTML(t) : t;
 }
-const tt = (t, e) => {
-  const i = t.length - 1, r = [];
-  let s, a = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", n = W;
-  for (let o = 0; o < i; o++) {
-    const d = t[o];
-    let u, _, c = -1, h = 0;
-    for (; h < d.length && (n.lastIndex = h, _ = n.exec(d), _ !== null); ) h = n.lastIndex, n === W ? _[1] === "!--" ? n = Se : _[1] !== void 0 ? n = je : _[2] !== void 0 ? (Ue.test(_[2]) && (s = RegExp("</" + _[2], "g")), n = D) : _[3] !== void 0 && (n = D) : n === D ? _[0] === ">" ? (n = s ?? W, c = -1) : _[1] === void 0 ? c = -2 : (c = n.lastIndex - _[2].length, u = _[1], n = _[3] === void 0 ? D : _[3] === '"' ? Ae : Pe) : n === Ae || n === Pe ? n = D : n === Se || n === je ? n = W : (n = D, s = void 0);
-    const x = n === D && t[o + 1].startsWith("/>") ? " " : "";
-    a += n === W ? d + Xe : c >= 0 ? (r.push(u), d.slice(0, c) + qe + d.slice(c) + C + x) : d + C + (c === -2 ? o : x);
+const rt = (e, t) => {
+  const i = e.length - 1, r = [];
+  let s, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = z;
+  for (let l = 0; l < i; l++) {
+    const n = e[l];
+    let f, u, c = -1, w = 0;
+    for (; w < n.length && (o.lastIndex = w, u = o.exec(n), u !== null); ) w = o.lastIndex, o === z ? u[1] === "!--" ? o = Te : u[1] !== void 0 ? o = Ae : u[2] !== void 0 ? (qe.test(u[2]) && (s = RegExp("</" + u[2], "g")), o = L) : u[3] !== void 0 && (o = L) : o === L ? u[0] === ">" ? (o = s ?? z, c = -1) : u[1] === void 0 ? c = -2 : (c = o.lastIndex - u[2].length, f = u[1], o = u[3] === void 0 ? L : u[3] === '"' ? Ce : Pe) : o === Ce || o === Pe ? o = L : o === Te || o === Ae ? o = z : (o = L, s = void 0);
+    const v = o === L && e[l + 1].startsWith("/>") ? " " : "";
+    a += o === z ? n + et : c >= 0 ? (r.push(f), n.slice(0, c) + Ne + n.slice(c) + I + v) : n + I + (c === -2 ? l : v);
   }
-  return [Fe(t, a + (t[i] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), r];
+  return [Ue(e, a + (e[i] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
 };
-class Y {
-  constructor({ strings: e, _$litType$: i }, r) {
+class K {
+  constructor({ strings: t, _$litType$: i }, r) {
     let s;
     this.parts = [];
-    let a = 0, n = 0;
-    const o = e.length - 1, d = this.parts, [u, _] = tt(e, i);
-    if (this.el = Y.createElement(u, r), q.currentNode = this.el.content, i === 2 || i === 3) {
+    let a = 0, o = 0;
+    const l = t.length - 1, n = this.parts, [f, u] = rt(t, i);
+    if (this.el = K.createElement(f, r), N.currentNode = this.el.content, i === 2 || i === 3) {
       const c = this.el.content.firstChild;
       c.replaceWith(...c.childNodes);
     }
-    for (; (s = q.nextNode()) !== null && d.length < o; ) {
+    for (; (s = N.nextNode()) !== null && n.length < l; ) {
       if (s.nodeType === 1) {
-        if (s.hasAttributes()) for (const c of s.getAttributeNames()) if (c.endsWith(qe)) {
-          const h = _[n++], x = s.getAttribute(c).split(C), g = /([.?@])?(.*)/.exec(h);
-          d.push({ type: 1, index: a, name: g[2], strings: x, ctor: g[1] === "." ? rt : g[1] === "?" ? st : g[1] === "@" ? at : le }), s.removeAttribute(c);
-        } else c.startsWith(C) && (d.push({ type: 6, index: a }), s.removeAttribute(c));
-        if (Ue.test(s.tagName)) {
-          const c = s.textContent.split(C), h = c.length - 1;
-          if (h > 0) {
-            s.textContent = ne ? ne.emptyScript : "";
-            for (let x = 0; x < h; x++) s.append(c[x], Q()), q.nextNode(), d.push({ type: 2, index: ++a });
-            s.append(c[h], Q());
+        if (s.hasAttributes()) for (const c of s.getAttributeNames()) if (c.endsWith(Ne)) {
+          const w = u[o++], v = s.getAttribute(c).split(I), _ = /([.?@])?(.*)/.exec(w);
+          n.push({ type: 1, index: a, name: _[2], strings: v, ctor: _[1] === "." ? at : _[1] === "?" ? ot : _[1] === "@" ? nt : ue }), s.removeAttribute(c);
+        } else c.startsWith(I) && (n.push({ type: 6, index: a }), s.removeAttribute(c));
+        if (qe.test(s.tagName)) {
+          const c = s.textContent.split(I), w = c.length - 1;
+          if (w > 0) {
+            s.textContent = le ? le.emptyScript : "";
+            for (let v = 0; v < w; v++) s.append(c[v], G()), N.nextNode(), n.push({ type: 2, index: ++a });
+            s.append(c[w], G());
           }
         }
-      } else if (s.nodeType === 8) if (s.data === Be) d.push({ type: 2, index: a });
+      } else if (s.nodeType === 8) if (s.data === Fe) n.push({ type: 2, index: a });
       else {
         let c = -1;
-        for (; (c = s.data.indexOf(C, c + 1)) !== -1; ) d.push({ type: 7, index: a }), c += C.length - 1;
+        for (; (c = s.data.indexOf(I, c + 1)) !== -1; ) n.push({ type: 7, index: a }), c += I.length - 1;
       }
       a++;
     }
   }
-  static createElement(e, i) {
-    const r = B.createElement("template");
-    return r.innerHTML = e, r;
+  static createElement(t, i) {
+    const r = F.createElement("template");
+    return r.innerHTML = t, r;
   }
 }
-function R(t, e, i = t, r) {
-  if (e === O) return e;
+function W(e, t, i = e, r) {
+  if (t === R) return t;
   let s = r !== void 0 ? i._$Co?.[r] : i._$Cl;
-  const a = K(e) ? void 0 : e._$litDirective$;
-  return s?.constructor !== a && (s?._$AO?.(!1), a === void 0 ? s = void 0 : (s = new a(t), s._$AT(t, i, r)), r !== void 0 ? (i._$Co ??= [])[r] = s : i._$Cl = s), s !== void 0 && (e = R(t, s._$AS(t, e.values), s, r)), e;
+  const a = Z(t) ? void 0 : t._$litDirective$;
+  return s?.constructor !== a && (s?._$AO?.(!1), a === void 0 ? s = void 0 : (s = new a(e), s._$AT(e, i, r)), r !== void 0 ? (i._$Co ??= [])[r] = s : i._$Cl = s), s !== void 0 && (t = W(e, s._$AS(e, t.values), s, r)), t;
 }
-class it {
-  constructor(e, i) {
-    this._$AV = [], this._$AN = void 0, this._$AD = e, this._$AM = i;
+class st {
+  constructor(t, i) {
+    this._$AV = [], this._$AN = void 0, this._$AD = t, this._$AM = i;
   }
   get parentNode() {
     return this._$AM.parentNode;
@@ -334,35 +334,35 @@ class it {
   get _$AU() {
     return this._$AM._$AU;
   }
-  u(e) {
-    const { el: { content: i }, parts: r } = this._$AD, s = (e?.creationScope ?? B).importNode(i, !0);
-    q.currentNode = s;
-    let a = q.nextNode(), n = 0, o = 0, d = r[0];
-    for (; d !== void 0; ) {
-      if (n === d.index) {
-        let u;
-        d.type === 2 ? u = new Z(a, a.nextSibling, this, e) : d.type === 1 ? u = new d.ctor(a, d.name, d.strings, this, e) : d.type === 6 && (u = new nt(a, this, e)), this._$AV.push(u), d = r[++o];
+  u(t) {
+    const { el: { content: i }, parts: r } = this._$AD, s = (t?.creationScope ?? F).importNode(i, !0);
+    N.currentNode = s;
+    let a = N.nextNode(), o = 0, l = 0, n = r[0];
+    for (; n !== void 0; ) {
+      if (o === n.index) {
+        let f;
+        n.type === 2 ? f = new J(a, a.nextSibling, this, t) : n.type === 1 ? f = new n.ctor(a, n.name, n.strings, this, t) : n.type === 6 && (f = new lt(a, this, t)), this._$AV.push(f), n = r[++l];
       }
-      n !== d?.index && (a = q.nextNode(), n++);
+      o !== n?.index && (a = N.nextNode(), o++);
     }
-    return q.currentNode = B, s;
+    return N.currentNode = F, s;
   }
-  p(e) {
+  p(t) {
     let i = 0;
-    for (const r of this._$AV) r !== void 0 && (r.strings !== void 0 ? (r._$AI(e, r, i), i += r.strings.length - 2) : r._$AI(e[i])), i++;
+    for (const r of this._$AV) r !== void 0 && (r.strings !== void 0 ? (r._$AI(t, r, i), i += r.strings.length - 2) : r._$AI(t[i])), i++;
   }
 }
-class Z {
+class J {
   get _$AU() {
     return this._$AM?._$AU ?? this._$Cv;
   }
-  constructor(e, i, r, s) {
-    this.type = 2, this._$AH = m, this._$AN = void 0, this._$AA = e, this._$AB = i, this._$AM = r, this.options = s, this._$Cv = s?.isConnected ?? !0;
+  constructor(t, i, r, s) {
+    this.type = 2, this._$AH = m, this._$AN = void 0, this._$AA = t, this._$AB = i, this._$AM = r, this.options = s, this._$Cv = s?.isConnected ?? !0;
   }
   get parentNode() {
-    let e = this._$AA.parentNode;
+    let t = this._$AA.parentNode;
     const i = this._$AM;
-    return i !== void 0 && e?.nodeType === 11 && (e = i.parentNode), e;
+    return i !== void 0 && t?.nodeType === 11 && (t = i.parentNode), t;
   }
   get startNode() {
     return this._$AA;
@@ -370,140 +370,140 @@ class Z {
   get endNode() {
     return this._$AB;
   }
-  _$AI(e, i = this) {
-    e = R(this, e, i), K(e) ? e === m || e == null || e === "" ? (this._$AH !== m && this._$AR(), this._$AH = m) : e !== this._$AH && e !== O && this._(e) : e._$litType$ !== void 0 ? this.$(e) : e.nodeType !== void 0 ? this.T(e) : Je(e) ? this.k(e) : this._(e);
+  _$AI(t, i = this) {
+    t = W(this, t, i), Z(t) ? t === m || t == null || t === "" ? (this._$AH !== m && this._$AR(), this._$AH = m) : t !== this._$AH && t !== R && this._(t) : t._$litType$ !== void 0 ? this.$(t) : t.nodeType !== void 0 ? this.T(t) : tt(t) ? this.k(t) : this._(t);
   }
-  O(e) {
-    return this._$AA.parentNode.insertBefore(e, this._$AB);
+  O(t) {
+    return this._$AA.parentNode.insertBefore(t, this._$AB);
   }
-  T(e) {
-    this._$AH !== e && (this._$AR(), this._$AH = this.O(e));
+  T(t) {
+    this._$AH !== t && (this._$AR(), this._$AH = this.O(t));
   }
-  _(e) {
-    this._$AH !== m && K(this._$AH) ? this._$AA.nextSibling.data = e : this.T(B.createTextNode(e)), this._$AH = e;
+  _(t) {
+    this._$AH !== m && Z(this._$AH) ? this._$AA.nextSibling.data = t : this.T(F.createTextNode(t)), this._$AH = t;
   }
-  $(e) {
-    const { values: i, _$litType$: r } = e, s = typeof r == "number" ? this._$AC(e) : (r.el === void 0 && (r.el = Y.createElement(Fe(r.h, r.h[0]), this.options)), r);
+  $(t) {
+    const { values: i, _$litType$: r } = t, s = typeof r == "number" ? this._$AC(t) : (r.el === void 0 && (r.el = K.createElement(Ue(r.h, r.h[0]), this.options)), r);
     if (this._$AH?._$AD === s) this._$AH.p(i);
     else {
-      const a = new it(s, this), n = a.u(this.options);
-      a.p(i), this.T(n), this._$AH = a;
+      const a = new st(s, this), o = a.u(this.options);
+      a.p(i), this.T(o), this._$AH = a;
     }
   }
-  _$AC(e) {
-    let i = Ee.get(e.strings);
-    return i === void 0 && Ee.set(e.strings, i = new Y(e)), i;
+  _$AC(t) {
+    let i = Ee.get(t.strings);
+    return i === void 0 && Ee.set(t.strings, i = new K(t)), i;
   }
-  k(e) {
-    me(this._$AH) || (this._$AH = [], this._$AR());
+  k(t) {
+    ve(this._$AH) || (this._$AH = [], this._$AR());
     const i = this._$AH;
     let r, s = 0;
-    for (const a of e) s === i.length ? i.push(r = new Z(this.O(Q()), this.O(Q()), this, this.options)) : r = i[s], r._$AI(a), s++;
+    for (const a of t) s === i.length ? i.push(r = new J(this.O(G()), this.O(G()), this, this.options)) : r = i[s], r._$AI(a), s++;
     s < i.length && (this._$AR(r && r._$AB.nextSibling, s), i.length = s);
   }
-  _$AR(e = this._$AA.nextSibling, i) {
-    for (this._$AP?.(!1, !0, i); e !== this._$AB; ) {
-      const r = ke(e).nextSibling;
-      ke(e).remove(), e = r;
+  _$AR(t = this._$AA.nextSibling, i) {
+    for (this._$AP?.(!1, !0, i); t !== this._$AB; ) {
+      const r = Se(t).nextSibling;
+      Se(t).remove(), t = r;
     }
   }
-  setConnected(e) {
-    this._$AM === void 0 && (this._$Cv = e, this._$AP?.(e));
+  setConnected(t) {
+    this._$AM === void 0 && (this._$Cv = t, this._$AP?.(t));
   }
 }
-class le {
+class ue {
   get tagName() {
     return this.element.tagName;
   }
   get _$AU() {
     return this._$AM._$AU;
   }
-  constructor(e, i, r, s, a) {
-    this.type = 1, this._$AH = m, this._$AN = void 0, this.element = e, this.name = i, this._$AM = s, this.options = a, r.length > 2 || r[0] !== "" || r[1] !== "" ? (this._$AH = Array(r.length - 1).fill(new String()), this.strings = r) : this._$AH = m;
+  constructor(t, i, r, s, a) {
+    this.type = 1, this._$AH = m, this._$AN = void 0, this.element = t, this.name = i, this._$AM = s, this.options = a, r.length > 2 || r[0] !== "" || r[1] !== "" ? (this._$AH = Array(r.length - 1).fill(new String()), this.strings = r) : this._$AH = m;
   }
-  _$AI(e, i = this, r, s) {
+  _$AI(t, i = this, r, s) {
     const a = this.strings;
-    let n = !1;
-    if (a === void 0) e = R(this, e, i, 0), n = !K(e) || e !== this._$AH && e !== O, n && (this._$AH = e);
+    let o = !1;
+    if (a === void 0) t = W(this, t, i, 0), o = !Z(t) || t !== this._$AH && t !== R, o && (this._$AH = t);
     else {
-      const o = e;
-      let d, u;
-      for (e = a[0], d = 0; d < a.length - 1; d++) u = R(this, o[r + d], i, d), u === O && (u = this._$AH[d]), n ||= !K(u) || u !== this._$AH[d], u === m ? e = m : e !== m && (e += (u ?? "") + a[d + 1]), this._$AH[d] = u;
+      const l = t;
+      let n, f;
+      for (t = a[0], n = 0; n < a.length - 1; n++) f = W(this, l[r + n], i, n), f === R && (f = this._$AH[n]), o ||= !Z(f) || f !== this._$AH[n], f === m ? t = m : t !== m && (t += (f ?? "") + a[n + 1]), this._$AH[n] = f;
     }
-    n && !s && this.j(e);
+    o && !s && this.j(t);
   }
-  j(e) {
-    e === m ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
+  j(t) {
+    t === m ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, t ?? "");
   }
 }
-class rt extends le {
+class at extends ue {
   constructor() {
     super(...arguments), this.type = 3;
   }
-  j(e) {
-    this.element[this.name] = e === m ? void 0 : e;
+  j(t) {
+    this.element[this.name] = t === m ? void 0 : t;
   }
 }
-class st extends le {
+class ot extends ue {
   constructor() {
     super(...arguments), this.type = 4;
   }
-  j(e) {
-    this.element.toggleAttribute(this.name, !!e && e !== m);
+  j(t) {
+    this.element.toggleAttribute(this.name, !!t && t !== m);
   }
 }
-class at extends le {
-  constructor(e, i, r, s, a) {
-    super(e, i, r, s, a), this.type = 5;
+class nt extends ue {
+  constructor(t, i, r, s, a) {
+    super(t, i, r, s, a), this.type = 5;
   }
-  _$AI(e, i = this) {
-    if ((e = R(this, e, i, 0) ?? m) === O) return;
-    const r = this._$AH, s = e === m && r !== m || e.capture !== r.capture || e.once !== r.once || e.passive !== r.passive, a = e !== m && (r === m || s);
-    s && this.element.removeEventListener(this.name, this, r), a && this.element.addEventListener(this.name, this, e), this._$AH = e;
+  _$AI(t, i = this) {
+    if ((t = W(this, t, i, 0) ?? m) === R) return;
+    const r = this._$AH, s = t === m && r !== m || t.capture !== r.capture || t.once !== r.once || t.passive !== r.passive, a = t !== m && (r === m || s);
+    s && this.element.removeEventListener(this.name, this, r), a && this.element.addEventListener(this.name, this, t), this._$AH = t;
   }
-  handleEvent(e) {
-    typeof this._$AH == "function" ? this._$AH.call(this.options?.host ?? this.element, e) : this._$AH.handleEvent(e);
+  handleEvent(t) {
+    typeof this._$AH == "function" ? this._$AH.call(this.options?.host ?? this.element, t) : this._$AH.handleEvent(t);
   }
 }
-class nt {
-  constructor(e, i, r) {
-    this.element = e, this.type = 6, this._$AN = void 0, this._$AM = i, this.options = r;
+class lt {
+  constructor(t, i, r) {
+    this.element = t, this.type = 6, this._$AN = void 0, this._$AM = i, this.options = r;
   }
   get _$AU() {
     return this._$AM._$AU;
   }
-  _$AI(e) {
-    R(this, e);
+  _$AI(t) {
+    W(this, t);
   }
 }
-const ot = _e.litHtmlPolyfillSupport;
-ot?.(Y, Z), (_e.litHtmlVersions ??= []).push("3.3.3");
-const dt = (t, e, i) => {
-  const r = i?.renderBefore ?? e;
+const dt = _e.litHtmlPolyfillSupport;
+dt?.(K, J), (_e.litHtmlVersions ??= []).push("3.3.3");
+const ct = (e, t, i) => {
+  const r = i?.renderBefore ?? t;
   let s = r._$litPart$;
   if (s === void 0) {
     const a = i?.renderBefore ?? null;
-    r._$litPart$ = s = new Z(e.insertBefore(Q(), a), a, void 0, i ?? {});
+    r._$litPart$ = s = new J(t.insertBefore(G(), a), a, void 0, i ?? {});
   }
-  return s._$AI(t), s;
+  return s._$AI(e), s;
 };
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const ge = globalThis;
-class E extends N {
+const be = globalThis;
+class E extends O {
   constructor() {
     super(...arguments), this.renderOptions = { host: this }, this._$Do = void 0;
   }
   createRenderRoot() {
-    const e = super.createRenderRoot();
-    return this.renderOptions.renderBefore ??= e.firstChild, e;
+    const t = super.createRenderRoot();
+    return this.renderOptions.renderBefore ??= t.firstChild, t;
   }
-  update(e) {
+  update(t) {
     const i = this.render();
-    this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = dt(i, this.renderRoot, this.renderOptions);
+    this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(t), this._$Do = ct(i, this.renderRoot, this.renderOptions);
   }
   connectedCallback() {
     super.connectedCallback(), this._$Do?.setConnected(!0);
@@ -512,284 +512,588 @@ class E extends N {
     super.disconnectedCallback(), this._$Do?.setConnected(!1);
   }
   render() {
-    return O;
+    return R;
   }
 }
-E._$litElement$ = !0, E.finalized = !0, ge.litElementHydrateSupport?.({ LitElement: E });
-const lt = ge.litElementPolyfillSupport;
-lt?.({ LitElement: E });
-(ge.litElementVersions ??= []).push("4.2.2");
+E._$litElement$ = !0, E.finalized = !0, be.litElementHydrateSupport?.({ LitElement: E });
+const ut = be.litElementPolyfillSupport;
+ut?.({ LitElement: E });
+(be.litElementVersions ??= []).push("4.2.2");
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const X = (t) => (e, i) => {
+const X = (e) => (t, i) => {
   i !== void 0 ? i.addInitializer(() => {
-    customElements.define(t, e);
-  }) : customElements.define(t, e);
+    customElements.define(e, t);
+  }) : customElements.define(e, t);
 };
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const ct = { attribute: !0, type: String, converter: ae, reflect: !1, hasChanged: fe }, ut = (t = ct, e, i) => {
+const pt = { attribute: !0, type: String, converter: ne, reflect: !1, hasChanged: ge }, ht = (e = pt, t, i) => {
   const { kind: r, metadata: s } = i;
   let a = globalThis.litPropertyMetadata.get(s);
-  if (a === void 0 && globalThis.litPropertyMetadata.set(s, a = /* @__PURE__ */ new Map()), r === "setter" && ((t = Object.create(t)).wrapped = !0), a.set(i.name, t), r === "accessor") {
-    const { name: n } = i;
-    return { set(o) {
-      const d = e.get.call(this);
-      e.set.call(this, o), this.requestUpdate(n, d, t, !0, o);
-    }, init(o) {
-      return o !== void 0 && this.C(n, void 0, t, o), o;
+  if (a === void 0 && globalThis.litPropertyMetadata.set(s, a = /* @__PURE__ */ new Map()), r === "setter" && ((e = Object.create(e)).wrapped = !0), a.set(i.name, e), r === "accessor") {
+    const { name: o } = i;
+    return { set(l) {
+      const n = t.get.call(this);
+      t.set.call(this, l), this.requestUpdate(o, n, e, !0, l);
+    }, init(l) {
+      return l !== void 0 && this.C(o, void 0, e, l), l;
     } };
   }
   if (r === "setter") {
-    const { name: n } = i;
-    return function(o) {
-      const d = this[n];
-      e.call(this, o), this.requestUpdate(n, d, t, !0, o);
+    const { name: o } = i;
+    return function(l) {
+      const n = this[o];
+      t.call(this, l), this.requestUpdate(o, n, e, !0, l);
     };
   }
   throw Error("Unsupported decorator location: " + r);
 };
-function f(t) {
-  return (e, i) => typeof i == "object" ? ut(t, e, i) : ((r, s, a) => {
-    const n = s.hasOwnProperty(a);
-    return s.constructor.createProperty(a, r), n ? Object.getOwnPropertyDescriptor(s, a) : void 0;
-  })(t, e, i);
+function p(e) {
+  return (t, i) => typeof i == "object" ? ht(e, t, i) : ((r, s, a) => {
+    const o = s.hasOwnProperty(a);
+    return s.constructor.createProperty(a, r), o ? Object.getOwnPropertyDescriptor(s, a) : void 0;
+  })(e, t, i);
 }
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-function p(t) {
-  return f({ ...t, state: !0, attribute: !1 });
+function h(e) {
+  return p({ ...e, state: !0, attribute: !1 });
 }
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const pt = (t, e, i) => (i.configurable = !0, i.enumerable = !0, Reflect.decorate && typeof e != "object" && Object.defineProperty(t, e, i), i);
+const ft = (e, t, i) => (i.configurable = !0, i.enumerable = !0, Reflect.decorate && typeof t != "object" && Object.defineProperty(e, t, i), i);
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-function J(t, e) {
+function ee(e, t) {
   return (i, r, s) => {
-    const a = (n) => n.renderRoot?.querySelector(t) ?? null;
-    return pt(i, r, { get() {
+    const a = (o) => o.renderRoot?.querySelector(e) ?? null;
+    return ft(i, r, { get() {
       return a(this);
     } });
   };
 }
-const ht = 3, ft = 15, _t = 15, H = 30;
-function mt(t) {
-  return Number.isFinite(t) ? Math.max(ht, Math.min(ft, Math.round(t))) : 8;
+const mt = {
+  topBar: {
+    menuAriaLabel: "Menü",
+    selectPlayerAriaLabel: "Ziel-Player wählen",
+    noPlayers: "Keine Flow-Player verfügbar",
+    djMode: "DJ-Modus",
+    on: "AN",
+    off: "AUS",
+    limiterTitle: "Flow Master Limiter",
+    crossfadeAriaLabel: "Crossfade-Dauer in Sekunden"
+  },
+  banner: {
+    disconnectedTitle: "Verbindung unterbrochen:",
+    reconnecting: (e) => `Music-Assistant-Server nicht erreichbar (Versuch ${e}). Reconnect läuft…`
+  },
+  errors: {
+    wsFailed: (e) => `HA-WebSocket-Fehler: ${e}`,
+    previewSignFailed: "Preview-URL konnte nicht signiert werden.",
+    seekFailed: (e) => `Sprung im Track fehlgeschlagen: ${e}`,
+    configSaveFailed: (e) => `Konfiguration konnte nicht gespeichert werden: ${e}`,
+    enableCrossfadeFailed: (e) => `Queue-Crossfade konnte nicht aktiviert werden: ${e}`,
+    transitionCommandFailed: "Übergang konnte nicht gestartet werden (Befehl fehlgeschlagen – kein Hard-Skip-Fallback)."
+  },
+  flowStatus: {
+    already_buffered: "Übergang für diesen Track läuft bereits im Flow-Puffer – bestehender Übergang bleibt unverändert.",
+    source_changed: "Deck A hat gewechselt – Wiedergabestatus wurde aktualisiert.",
+    busy: "Es läuft bereits ein anderer Übergang – Status aktualisiert, bitte kurz warten.",
+    not_ready: "Flow-Übergang momentan nicht bereit (Wiedergabe, DJ-Modus oder Skip-Crossfade prüfen) – Status aktualisiert.",
+    unavailable: "Ziel-Track ist nicht verfügbar – bitte einen anderen Track für Deck B wählen.",
+    invalid_cue: "Ungültiger Cue-Point für diesen Track – bitte Cue anpassen oder löschen.",
+    not_mixable: "Dieser Track kann nicht gemixt werden – bitte Auswahl prüfen.",
+    fallback: "Übergang wurde vom Server abgelehnt (kein Hard-Skip-Fallback)."
+  },
+  bpm: {
+    missing: "BPM fehlt"
+  },
+  deckLive: {
+    empty: "Kein aktiver Track auf Deck A",
+    playPauseTitle: "Play / Pause",
+    unknownArtist: "Unbekannter Interpret",
+    remaining: "Restzeit",
+    elapsed: "Medienzeit",
+    phaseBarAriaLabel: "Fortschritt und Outro-Zone",
+    seekTooltip: "Klicken oder ziehen zum Springen im Track",
+    liveNotSeekableTooltip: "Live-Stream (nicht seekbar)",
+    outroZoneTitle: (e) => `Crossfade / Outro-Zone (${e}s)`,
+    tapDragToSeek: "TIPPEN / ZIEHEN ZUM SPRINGEN",
+    outroZoneLegend: (e) => `OUTRO-ZONE (${e}s)`
+  },
+  mixer: {
+    checkingTransition: "Prüfe Übergang…",
+    transitionStarted: "Übergang gestartet…",
+    transitionNow: "TRANSITION NOW",
+    waitingForServer: "Warte auf Server…",
+    doubleTapGuard: "Doppelklick-Schutz (1,5s)",
+    startAt: (e) => `Start ab ${e}`,
+    autoIntroSkip: "Auto Intro-Skip",
+    bannerStarted: "⚡ ÜBERGANG GESTARTET",
+    bannerCrossfading: "🌊 CROSSFADE LÄUFT",
+    remainingShort: (e) => `NOCH ${e}s`,
+    bannerAutoCrossfadeIn: "⏱ AUTO-CROSSFADE IN",
+    warnSkipCrossfade: "⚠ Skip-Crossfade: AUS – aktivieren",
+    warnQueueCrossfade: "⚠ Queue-Crossfade: AUS – aktivieren",
+    infoDeckBBuffered: "✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits)",
+    transitionPreset: "Transition Preset",
+    adaptiveActive: "ADAPTIV AKTIV",
+    autoSelected: (e, t) => `Auto gewählt: ${e} (${t})`,
+    bpmMissingFallback: (e) => `BPM fehlt – Fallback: ${e}`,
+    presetDisabledTooltip: "Deaktiviert solange Adaptive Crossfade aktiv ist (MA wählt automatisch nach BPM)",
+    adaptiveCrossfadeTooltip: "Wählt Preset automatisch nach BPM-Differenz: ≤12% Bass-Swap, ≤20% Echo-Out, >20% Quick-Cut",
+    bpmSyncTooltip: "Passt Tempo von Deck B beim Bass-Swap leicht an Deck A an (max. ±6%)",
+    smartTogglesHint: "Adaptive Crossfade: ≤12% Bass-Swap · ≤20% Echo-Out · >20% Quick-Cut · BPM Sync: ±6%",
+    introSkipLabel: "Intro-Skip",
+    outroTrimLabel: "Outro-Trim",
+    introOptions: {
+      off: "Aus",
+      silence: "Stille",
+      quiet_intro: "Leise",
+      aggressive: "Aggressiv",
+      drum_beat: "Drum Beat"
+    },
+    outroOptions: {
+      off: "Aus",
+      silence: "Stille",
+      energy_drop: "Energy Drop"
+    },
+    masterLabel: "MASTER",
+    masterVolumeAriaLabel: "Master-Lautstärke",
+    volumeDownLabel: "Lautstärke -1%",
+    volumeUpLabel: "Lautstärke +1%",
+    muteTitle: "Stummschalten",
+    unmuteTitle: "Stummschaltung aufheben",
+    mutedBtn: "🔇 MUTED",
+    muteBtn: "🔊 MUTE"
+  },
+  deckCue: {
+    empty: "Kein nächster Track in der Warteschlange",
+    buffered: "IM PUFFER",
+    loading: "⏳ LÄDT…",
+    previewing: "🎧 PREVIEWING",
+    ready: "READY",
+    unknownArtist: "Unbekannter Interpret",
+    recommended: (e) => `Empfohlen: ${e}`,
+    bpmAnalysisPending: "BPM-Analyse ausstehend",
+    cueListenTitle: "Nur lokal im Browser vorhören",
+    stopCue: "🎧 STOP CUE",
+    cueListen: "🎧 CUE LISTEN",
+    previewVolumeAriaLabel: "Preview-Lautstärke",
+    liveStreamTooltip: "Kein Cue-Point für Live-Streams",
+    scrubTooltip: "Klicken oder ziehen zum Vorhören",
+    windowLabel: (e, t) => `Fenster ${e}–${t} · überall vorspulbar`,
+    emptyRailHint: "Überall tippen/ziehen · CUE LISTEN hört ab Cursor vor",
+    cueSectionTitle: "Start ab Drop (Cue-Point)",
+    setCueTooltip: "Aktuelle Preview-Position als Cue speichern",
+    jumpCueTooltip: "Im Preview zum gesetzten Cue springen",
+    clearCueTooltip: "Cue löschen (Auto Intro-Skip aktiv)",
+    nudgeCueTooltip: (e) => `Cue um ${e}s anpassen`,
+    errSeekUnsupported: "Diese Quelle unterstützt kein Vorhören ab einer späteren Position.",
+    errNotSupported: "Preview-Quelle wird von diesem Browser oder Provider nicht unterstützt.",
+    errNotAllowed: "Wiedergabe blockiert – bitte erneut auf CUE LISTEN tippen.",
+    errGeneric: (e) => `Preview konnte nicht gestartet werden: ${e}`,
+    errAudioLoad: "Audio-Preview konnte nicht geladen werden (Provider oder Netzwerk)."
+  },
+  queue: {
+    tabQueue: "Warteschlange",
+    tabSearch: "Suche & Playlists",
+    emptyQueue: "Keine kommenden Tracks in der Warteschlange.",
+    dragBanner: (e) => `Verschieben → Position #${e} (oben/unten am Rand halten zum schnellen Scrollen)`,
+    dragHandleTitle: "Ziehen zum Umsortieren (am Rand schnell scrollen)",
+    unknownArtist: "Unbekannt",
+    loadDeckBTitle: "In Deck B zum Vorhören & Cue setzen laden (ändert Queue nicht)",
+    loadDeckB: "In Deck B",
+    playNextTitle: "Direkt nach dem aktuellen Song einreihen",
+    playNext: "↑ Als Nächstes",
+    removeTitle: "Aus Warteschlange entfernen",
+    removeAriaLabel: "Entfernen",
+    searchPlaceholder: "Track oder Interpret über alle MA-Provider suchen…",
+    searching: "Suche…",
+    search: "Suchen",
+    loadingResults: "Ergebnisse werden geladen…",
+    emptySearchHint: "Suche starten oder eine Playlist oben auswählen.",
+    searchLoadDeckBTitle: "Direkt nach dem aktuellen Song einreihen und in Deck B laden",
+    searchLoadDeckB: "In Deck B (Next)",
+    searchAddQueueTitle: "Hinten an die Warteschlange anhängen",
+    searchAddQueue: "+ Warteschlange"
+  }
+}, gt = {
+  topBar: {
+    menuAriaLabel: "Menu",
+    selectPlayerAriaLabel: "Select target player",
+    noPlayers: "No flow players available",
+    djMode: "DJ Mode",
+    on: "ON",
+    off: "OFF",
+    limiterTitle: "Flow Master Limiter",
+    crossfadeAriaLabel: "Crossfade duration in seconds"
+  },
+  banner: {
+    disconnectedTitle: "Connection lost:",
+    reconnecting: (e) => `Music Assistant server unreachable (attempt ${e}). Reconnecting…`
+  },
+  errors: {
+    wsFailed: (e) => `HA WebSocket error: ${e}`,
+    previewSignFailed: "Could not sign preview URL.",
+    seekFailed: (e) => `Track seek failed: ${e}`,
+    configSaveFailed: (e) => `Could not save configuration: ${e}`,
+    enableCrossfadeFailed: (e) => `Could not enable queue crossfade: ${e}`,
+    transitionCommandFailed: "Transition could not be started (command failed – no hard-skip fallback)."
+  },
+  flowStatus: {
+    already_buffered: "Transition for this track is already in the flow buffer – keeping the existing transition.",
+    source_changed: "Deck A changed – playback state has been refreshed.",
+    busy: "Another transition is already in progress – state refreshed, please wait briefly.",
+    not_ready: "Flow transition is currently not ready (check playback, DJ mode, or skip crossfade) – state refreshed.",
+    unavailable: "Target track is unavailable – please pick another track for Deck B.",
+    invalid_cue: "Invalid cue point for this track – please adjust or clear the cue.",
+    not_mixable: "This track cannot be mixed – please check your selection.",
+    fallback: "Transition was rejected by the server (no hard-skip fallback)."
+  },
+  bpm: {
+    missing: "BPM missing"
+  },
+  deckLive: {
+    empty: "No active track on Deck A",
+    playPauseTitle: "Play / Pause",
+    unknownArtist: "Unknown Artist",
+    remaining: "Remaining",
+    elapsed: "Elapsed",
+    phaseBarAriaLabel: "Progress and outro zone",
+    seekTooltip: "Click or drag to seek within the track",
+    liveNotSeekableTooltip: "Live stream (not seekable)",
+    outroZoneTitle: (e) => `Crossfade / Outro zone (${e}s)`,
+    tapDragToSeek: "TAP / DRAG TO SEEK",
+    outroZoneLegend: (e) => `OUTRO ZONE (${e}s)`
+  },
+  mixer: {
+    checkingTransition: "Checking transition…",
+    transitionStarted: "Transition started…",
+    transitionNow: "TRANSITION NOW",
+    waitingForServer: "Waiting for server…",
+    doubleTapGuard: "Double-tap guard (1.5s)",
+    startAt: (e) => `Start at ${e}`,
+    autoIntroSkip: "Auto Intro-Skip",
+    bannerStarted: "⚡ TRANSITION STARTED",
+    bannerCrossfading: "🌊 CROSSFADING",
+    remainingShort: (e) => `${e}s LEFT`,
+    bannerAutoCrossfadeIn: "⏱ AUTO-CROSSFADE IN",
+    warnSkipCrossfade: "⚠ Skip Crossfade: OFF – Enable",
+    warnQueueCrossfade: "⚠ Queue Crossfade: OFF – Enable",
+    infoDeckBBuffered: "✓ Deck B is already in flow buffer (transition in progress)",
+    transitionPreset: "Transition Preset",
+    adaptiveActive: "ADAPTIVE ON",
+    autoSelected: (e, t) => `Auto selected: ${e} (${t})`,
+    bpmMissingFallback: (e) => `BPM missing – fallback: ${e}`,
+    presetDisabledTooltip: "Disabled while Adaptive Crossfade is active (MA selects automatically by BPM)",
+    adaptiveCrossfadeTooltip: "Automatically selects preset by BPM delta: ≤12% Bass-Swap, ≤20% Echo-Out, >20% Quick-Cut",
+    bpmSyncTooltip: "Gently adjusts Deck B tempo during Bass-Swap to match Deck A (max ±6%)",
+    smartTogglesHint: "Adaptive Crossfade: ≤12% Bass-Swap · ≤20% Echo-Out · >20% Quick-Cut · BPM Sync: ±6%",
+    introSkipLabel: "Intro Skip",
+    outroTrimLabel: "Outro Trim",
+    introOptions: {
+      off: "Off",
+      silence: "Silence",
+      quiet_intro: "Quiet",
+      aggressive: "Aggressive",
+      drum_beat: "Drum Beat"
+    },
+    outroOptions: {
+      off: "Off",
+      silence: "Silence",
+      energy_drop: "Energy Drop"
+    },
+    masterLabel: "MASTER",
+    masterVolumeAriaLabel: "Master volume",
+    volumeDownLabel: "Volume -1%",
+    volumeUpLabel: "Volume +1%",
+    muteTitle: "Mute",
+    unmuteTitle: "Unmute",
+    mutedBtn: "🔇 MUTED",
+    muteBtn: "🔊 MUTE"
+  },
+  deckCue: {
+    empty: "No upcoming track in queue",
+    buffered: "BUFFERED",
+    loading: "⏳ LOADING…",
+    previewing: "🎧 PREVIEWING",
+    ready: "READY",
+    unknownArtist: "Unknown Artist",
+    recommended: (e) => `Recommended: ${e}`,
+    bpmAnalysisPending: "BPM analysis pending",
+    cueListenTitle: "Preview locally in browser only",
+    stopCue: "🎧 STOP CUE",
+    cueListen: "🎧 CUE LISTEN",
+    previewVolumeAriaLabel: "Preview volume",
+    liveStreamTooltip: "No cue point for live streams",
+    scrubTooltip: "Click or drag to preview",
+    windowLabel: (e, t) => `Window ${e}–${t} · seekable anywhere`,
+    emptyRailHint: "Tap/drag anywhere · CUE LISTEN previews from cursor",
+    cueSectionTitle: "Start at Drop (Cue Point)",
+    setCueTooltip: "Save current preview position as cue point",
+    jumpCueTooltip: "Jump preview to saved cue point",
+    clearCueTooltip: "Clear cue point (Auto Intro-Skip active)",
+    nudgeCueTooltip: (e) => `Nudge cue by ${e}s`,
+    errSeekUnsupported: "This source does not support previewing from a later position.",
+    errNotSupported: "Preview source is not supported by this browser or provider.",
+    errNotAllowed: "Playback blocked – please tap CUE LISTEN again.",
+    errGeneric: (e) => `Preview could not be started: ${e}`,
+    errAudioLoad: "Audio preview could not be loaded (provider or network)."
+  },
+  queue: {
+    tabQueue: "Up Next",
+    tabSearch: "Search & Playlists",
+    emptyQueue: "No upcoming tracks in queue.",
+    dragBanner: (e) => `Move → Position #${e} (hold near top/bottom edge to fast-scroll)`,
+    dragHandleTitle: "Drag to reorder (hold near edge to fast-scroll)",
+    unknownArtist: "Unknown",
+    loadDeckBTitle: "Load into Deck B for preview & cueing (does not change queue)",
+    loadDeckB: "Load Deck B",
+    playNextTitle: "Move directly after the current track",
+    playNext: "↑ Play Next",
+    removeTitle: "Remove from queue",
+    removeAriaLabel: "Remove",
+    searchPlaceholder: "Search tracks or artists across all MA providers…",
+    searching: "Searching…",
+    search: "Search",
+    loadingResults: "Loading results…",
+    emptySearchHint: "Start a search or select a playlist above.",
+    searchLoadDeckBTitle: "Queue directly after current track and load into Deck B",
+    searchLoadDeckB: "Load Deck B (Next)",
+    searchAddQueueTitle: "Append to end of queue",
+    searchAddQueue: "+ Add to Queue"
+  }
+};
+function _t(e, t) {
+  const i = typeof e == "string" ? e.trim() : "", r = typeof t == "string" ? t.trim() : "";
+  return (i || r).toLowerCase().startsWith("de") ? "de" : "en";
 }
-function M(t) {
-  if (t == null || !Number.isFinite(t))
+function $(e) {
+  return e === "de" ? mt : gt;
+}
+const vt = 3, bt = 15, wt = 15, H = 30;
+function xt(e) {
+  return Number.isFinite(e) ? Math.max(vt, Math.min(bt, Math.round(e))) : 8;
+}
+function ie(e) {
+  return Number.isFinite(e) ? Math.max(0, Math.min(100, Math.round(e))) : 0;
+}
+function B(e) {
+  if (e == null || !Number.isFinite(e))
     return "--:--";
-  const e = Math.max(0, Math.floor(t)), i = Math.floor(e / 60), r = e % 60;
+  const t = Math.max(0, Math.floor(e)), i = Math.floor(t / 60), r = t % 60;
   return `${String(i).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
 }
-function gt(t) {
-  if (t == null || !Number.isFinite(t))
+function kt(e) {
+  if (e == null || !Number.isFinite(e))
     return "--:--";
-  const e = Math.max(0, Math.ceil(t)), i = Math.floor(e / 60), r = e % 60;
+  const t = Math.max(0, Math.ceil(e)), i = Math.floor(t / 60), r = t % 60;
   return `-${String(i).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
 }
-function ue(t) {
-  if (t == null || !Number.isFinite(t))
+function he(e) {
+  if (e == null || !Number.isFinite(e))
     return "--:--.-";
-  const e = Math.max(0, Math.round(t * 10) / 10), i = Math.floor(e / 60), r = Math.floor(e % 60), s = Math.round((e - Math.floor(e)) * 10);
+  const t = Math.max(0, Math.round(e * 10) / 10), i = Math.floor(t / 60), r = Math.floor(t % 60), s = Math.round((t - Math.floor(t)) * 10);
   return s === 10 ? `${i}:${String(r + 1).padStart(2, "0")}.0` : `${i}:${String(r).padStart(2, "0")}.${s}`;
 }
-function Te(t, e, i) {
-  const r = i != null && Number.isFinite(i) && i > 5 ? i - 4 : i != null && Number.isFinite(i) && i > 1 ? i - 1 : Math.max(0, t + Math.max(0, e)), s = Math.max(0, Math.min(r, t + e));
+function De(e, t, i) {
+  const r = i != null && Number.isFinite(i) && i > 5 ? i - 4 : i != null && Number.isFinite(i) && i > 1 ? i - 1 : Math.max(0, e + Math.max(0, t)), s = Math.max(0, Math.min(r, e + t));
   return Math.round(s * 10) / 10;
 }
-function vt(t, e = 48) {
-  const i = t.length;
-  if (i === 0 || e <= 0) return [];
-  const r = Math.min(e, i), s = [];
+function yt(e, t = 48) {
+  const i = e.length;
+  if (i === 0 || t <= 0) return [];
+  const r = Math.min(t, i), s = [];
   let a = 0;
-  for (let n = 0; n < r; n += 1) {
-    const o = Math.floor(n * i / r), d = Math.max(o + 1, Math.floor((n + 1) * i / r));
-    let u = 0, _ = 0;
-    for (let h = o; h < d && h < i; h += 1) {
-      const x = t[h];
-      u += x * x, _ += 1;
+  for (let o = 0; o < r; o += 1) {
+    const l = Math.floor(o * i / r), n = Math.max(l + 1, Math.floor((o + 1) * i / r));
+    let f = 0, u = 0;
+    for (let w = l; w < n && w < i; w += 1) {
+      const v = e[w];
+      f += v * v, u += 1;
     }
-    const c = _ > 0 ? Math.sqrt(u / _) : 0;
+    const c = u > 0 ? Math.sqrt(f / u) : 0;
     s.push(c), c > a && (a = c);
   }
-  return s.map((n) => {
+  return s.map((o) => {
     if (a <= 0) return 0.06;
-    const o = Math.max(0.06, Math.min(1, n / a));
-    return Math.round(o * 1e3) / 1e3;
+    const l = Math.max(0.06, Math.min(1, o / a));
+    return Math.round(l * 1e3) / 1e3;
   });
 }
-function bt(t) {
-  switch (t) {
+function $t(e, t = "de") {
+  const i = $(t).flowStatus;
+  switch (e) {
     case "accepted":
       return null;
     case "already_buffered":
       return {
         status: "already_buffered",
         kind: "info",
-        message: "Übergang für diesen Track läuft bereits im Flow-Puffer – bestehender Übergang bleibt unverändert."
+        message: i.already_buffered
       };
     case "source_changed":
       return {
         status: "source_changed",
         kind: "warn",
-        message: "Deck A hat gewechselt – Wiedergabestatus wurde aktualisiert."
+        message: i.source_changed
       };
     case "busy":
       return {
         status: "busy",
         kind: "warn",
-        message: "Es läuft bereits ein anderer Übergang – Status aktualisiert, bitte kurz warten."
+        message: i.busy
       };
     case "not_ready":
       return {
         status: "not_ready",
         kind: "warn",
-        message: "Flow-Übergang momentan nicht bereit (Wiedergabe, DJ-Modus oder Skip-Crossfade prüfen) – Status aktualisiert."
+        message: i.not_ready
       };
     case "unavailable":
       return {
         status: "unavailable",
         kind: "error",
-        message: "Ziel-Track ist nicht verfügbar – bitte einen anderen Track für Deck B wählen."
+        message: i.unavailable
       };
     case "invalid_cue":
       return {
         status: "invalid_cue",
         kind: "error",
-        message: "Ungültiger Cue-Point für diesen Track – bitte Cue anpassen oder löschen."
+        message: i.invalid_cue
       };
     case "not_mixable":
       return {
         status: "not_mixable",
         kind: "error",
-        message: "Dieser Track kann nicht gemixt werden – bitte Auswahl prüfen."
+        message: i.not_mixable
       };
     default:
       return {
         status: "error",
         kind: "error",
-        message: "Übergang wurde vom Server abgelehnt (kein Hard-Skip-Fallback)."
+        message: i.fallback
       };
   }
 }
-function te(t, e, i = 2) {
-  const r = Number.isFinite(t) ? Math.max(0, t) : 0;
+function re(e, t, i = 2) {
+  const r = Number.isFinite(e) ? Math.max(0, e) : 0;
   if (r <= i) return 0;
   let s = Math.floor(r) - i;
-  return e != null && Number.isFinite(e) && e > 5 && (s = Math.min(s, Math.max(0, Math.floor(e) - 5))), Math.max(0, s);
+  return t != null && Number.isFinite(t) && t > 5 && (s = Math.min(s, Math.max(0, Math.floor(t) - 5))), Math.max(0, s);
 }
-function U(t, e, i) {
-  return i !== null && Number.isFinite(i) && i > 0 && t >= e && t < e + i - 0.1;
+function q(e, t, i) {
+  return i !== null && Number.isFinite(i) && i > 0 && e >= t && e < t + i - 0.1;
 }
-function wt(t, e) {
-  if (!t || !Number.isFinite(t.durationSec) || t.durationSec <= 0)
+function St(e, t) {
+  if (!e || !Number.isFinite(e.durationSec) || e.durationSec <= 0)
     return { active: !1, remainingSec: 0, progressPct: 0 };
-  const i = Math.max(0, (e - t.startedAtMs) / 1e3), r = Math.max(0, t.durationSec - i);
+  const i = Math.max(0, (t - e.startedAtMs) / 1e3), r = Math.max(0, e.durationSec - i);
   return {
     active: r > 0,
     remainingSec: r,
-    progressPct: Math.min(100, i / t.durationSec * 100)
+    progressPct: Math.min(100, i / e.durationSec * 100)
   };
 }
-function Ne(t, e) {
-  if (t == null || e === null || e === void 0 || !Number.isFinite(t) || !Number.isFinite(e) || t <= 0 || e <= 0)
+function Oe(e, t, i = "de") {
+  if (e == null || t === null || t === void 0 || !Number.isFinite(e) || !Number.isFinite(t) || e <= 0 || t <= 0)
     return {
       tier: "neutral",
       deltaPct: null,
       formattedDelta: "N/A",
       recommendedPreset: null,
-      label: "BPM fehlt",
+      label: $(i).bpm.missing,
       syncCapable: !1,
       normalizedBpmB: null
     };
-  const i = [e, e * 2, e / 2];
-  let r = i[0], s = Math.abs(t - r);
-  for (const _ of i.slice(1)) {
-    const c = Math.abs(t - _);
-    c < s && (s = c, r = _);
+  const r = [t, t * 2, t / 2];
+  let s = r[0], a = Math.abs(e - s);
+  for (const c of r.slice(1)) {
+    const w = Math.abs(e - c);
+    w < a && (a = w, s = c);
   }
-  const a = (r - t) / t * 100, n = Math.abs(r - t) / t, o = Math.round(a * 10) / 10, u = `${o > 0 ? "+" : ""}${o.toFixed(1)}%`;
-  return n <= 0.12 ? {
+  const o = (s - e) / e * 100, l = Math.abs(s - e) / e, n = Math.round(o * 10) / 10, u = `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+  return l <= 0.12 ? {
     tier: "green",
-    deltaPct: o,
+    deltaPct: n,
     formattedDelta: u,
     recommendedPreset: "club_bass_swap",
     label: "Bass-Swap",
-    syncCapable: n <= 0.06,
-    normalizedBpmB: r
-  } : n <= 0.2 ? {
+    syncCapable: l <= 0.06,
+    normalizedBpmB: s
+  } : l <= 0.2 ? {
     tier: "yellow",
-    deltaPct: o,
+    deltaPct: n,
     formattedDelta: u,
     recommendedPreset: "echo_out",
     label: "Echo-Out",
     syncCapable: !1,
-    normalizedBpmB: r
+    normalizedBpmB: s
   } : {
     tier: "red",
-    deltaPct: o,
+    deltaPct: n,
     formattedDelta: u,
     recommendedPreset: "quick_cut",
     label: "Quick-Cut",
     syncCapable: !1,
-    normalizedBpmB: r
+    normalizedBpmB: s
   };
 }
-function Oe(t, e = Date.now()) {
-  if (!t) return 0;
-  const i = Number.isFinite(t.elapsed_time) ? t.elapsed_time : 0;
-  if (t.state !== "playing")
+function Re(e, t = Date.now()) {
+  if (!e) return 0;
+  const i = Number.isFinite(e.elapsed_time) ? e.elapsed_time : 0;
+  if (e.state !== "playing")
     return Math.max(0, i);
-  const r = (t.elapsed_time_last_updated || e / 1e3) * 1e3, s = Math.max(0, (e - r) / 1e3), a = Number.isFinite(t.playback_speed) && t.playback_speed > 0 ? t.playback_speed : 1, n = i + s * a;
-  return t.duration && t.duration > 0 ? Math.min(t.duration, Math.max(0, n)) : Math.max(0, n);
+  const r = (e.elapsed_time_last_updated || t / 1e3) * 1e3, s = Math.max(0, (t - r) / 1e3), a = Number.isFinite(e.playback_speed) && e.playback_speed > 0 ? e.playback_speed : 1, o = i + s * a;
+  return e.duration && e.duration > 0 ? Math.min(e.duration, Math.max(0, o)) : Math.max(0, o);
 }
-function xt(t, e) {
-  return e === "playing" && t !== null && t !== void 0 && Number.isFinite(t) && t <= _t;
+function jt(e, t) {
+  return t === "playing" && e !== null && e !== void 0 && Number.isFinite(e) && e <= wt;
 }
-function T(t) {
-  return !t || t.is_seekable === !1 ? !1 : t.duration !== null && t.duration !== void 0 && t.duration > 0;
+function M(e) {
+  return !e || e.is_seekable === !1 ? !1 : e.duration !== null && e.duration !== void 0 && e.duration > 0;
 }
-function ie(t, e) {
-  if (!t) return null;
-  if (e) {
-    const i = t.queue_items.find((r) => r.queue_item_id === e);
+function se(e, t) {
+  if (!e) return null;
+  if (t) {
+    const i = e.queue_items.find((r) => r.queue_item_id === t);
     if (i) return i;
-    if (t.deck_b_default?.queue_item_id === e)
-      return t.deck_b_default;
+    if (e.deck_b_default?.queue_item_id === t)
+      return e.deck_b_default;
   }
-  return t.deck_b_default ?? t.queue_items[0] ?? null;
+  return e.deck_b_default ?? e.queue_items[0] ?? null;
 }
-function oe(t) {
-  return t == null || !Number.isFinite(t) || t <= 0 ? "-- BPM" : `${t.toFixed(1)} BPM`;
+function de(e) {
+  return e == null || !Number.isFinite(e) || e <= 0 ? "-- BPM" : `${e.toFixed(1)} BPM`;
 }
-function $(t) {
-  return !t || typeof t != "string" ? !1 : t.startsWith("/api/ma_dj/") ? t.includes("authSig=") : !0;
+function T(e) {
+  return !e || typeof e != "string" ? !1 : e.startsWith("/api/ma_dj/") ? e.includes("authSig=") : !0;
 }
-function yt(t) {
-  const e = new TextEncoder().encode(t);
+function Tt(e) {
+  const t = new TextEncoder().encode(e);
   let i = "";
-  for (let r = 0; r < e.length; r += 1)
-    i += String.fromCharCode(e[r]);
+  for (let r = 0; r < t.length; r += 1)
+    i += String.fromCharCode(t[r]);
   return btoa(i).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
-const ee = G`
+const te = Y`
   :host {
     --dj-bg: #080a0e;
     --dj-surface: #11151d;
@@ -1183,106 +1487,106 @@ const ee = G`
     }
   }
 `;
-var kt = Object.defineProperty, $t = Object.getOwnPropertyDescriptor, I = (t, e, i, r) => {
-  for (var s = r > 1 ? void 0 : r ? $t(e, i) : e, a = t.length - 1, n; a >= 0; a--)
-    (n = t[a]) && (s = (r ? n(e, i, s) : n(s)) || s);
-  return r && s && kt(e, i, s), s;
+var At = Object.defineProperty, Pt = Object.getOwnPropertyDescriptor, D = (e, t, i, r) => {
+  for (var s = r > 1 ? void 0 : r ? Pt(t, i) : t, a = e.length - 1, o; a >= 0; a--)
+    (o = e[a]) && (s = (r ? o(t, i, s) : o(s)) || s);
+  return r && s && At(t, i, s), s;
 };
-let A = class extends E {
+let C = class extends E {
   constructor() {
-    super(...arguments), this.deck = null, this.imageUrl = null, this.crossfadeDuration = 8, this.nowMs = Date.now(), this._seekDragging = !1, this._seekPreviewSec = null;
+    super(...arguments), this.lang = "de", this.deck = null, this.imageUrl = null, this.crossfadeDuration = 8, this.nowMs = Date.now(), this._seekDragging = !1, this._seekPreviewSec = null;
   }
   _onPlayPause() {
     this.dispatchEvent(new CustomEvent("transport", { detail: "play_pause", bubbles: !0, composed: !0 }));
   }
-  _calcSeekPosition(t) {
-    const e = this.deck?.duration;
-    if (!this.deck?.is_seekable || !e || e <= 0 || !this._phaseBarEl)
+  _calcSeekPosition(e) {
+    const t = this.deck?.duration;
+    if (!this.deck?.is_seekable || !t || t <= 0 || !this._phaseBarEl)
       return null;
     const i = this._phaseBarEl.getBoundingClientRect();
     if (i.width <= 0) return null;
-    const r = Math.max(0, Math.min(1, (t - i.left) / i.width));
-    return Math.round(r * e);
+    const r = Math.max(0, Math.min(1, (e - i.left) / i.width));
+    return Math.round(r * t);
   }
-  _onSeekPointerDown(t) {
+  _onSeekPointerDown(e) {
     if (!this.deck?.is_seekable) return;
-    const e = this._calcSeekPosition(t.clientX);
-    e !== null && (this._seekDragging = !0, this._seekPreviewSec = e, t.currentTarget.setPointerCapture(t.pointerId));
+    const t = this._calcSeekPosition(e.clientX);
+    t !== null && (this._seekDragging = !0, this._seekPreviewSec = t, e.currentTarget.setPointerCapture(e.pointerId));
   }
-  _onSeekPointerMove(t) {
+  _onSeekPointerMove(e) {
     if (!this._seekDragging) return;
-    const e = this._calcSeekPosition(t.clientX);
-    e !== null && (this._seekPreviewSec = e);
+    const t = this._calcSeekPosition(e.clientX);
+    t !== null && (this._seekPreviewSec = t);
   }
-  _onSeekPointerUp(t) {
+  _onSeekPointerUp(e) {
     if (!this._seekDragging) return;
     this._seekDragging = !1;
-    const e = this._calcSeekPosition(t.clientX) ?? this._seekPreviewSec;
-    this._seekPreviewSec = null, e !== null && this.dispatchEvent(new CustomEvent("seek", { detail: e, bubbles: !0, composed: !0 }));
+    const t = this._calcSeekPosition(e.clientX) ?? this._seekPreviewSec;
+    this._seekPreviewSec = null, t !== null && this.dispatchEvent(new CustomEvent("seek", { detail: t, bubbles: !0, composed: !0 }));
   }
   render() {
-    const t = this.deck;
+    const e = $(this.lang).deckLive, t = this.deck;
     if (!t)
-      return l`
+      return d`
         <section class="deck-card deck-a">
           <div class="deck-top">
             <span class="deck-label">DECK A · LIVE</span>
             <span class="pill">IDLE</span>
           </div>
-          <div class="empty-state">Kein aktiver Track auf Deck A</div>
+          <div class="empty-state">${e.empty}</div>
         </section>
       `;
-    const e = Oe(t, this.nowMs), i = t.duration && t.duration > 0 ? t.duration : null, r = i !== null ? Math.max(0, i - e) : null, s = xt(r, t.state), a = this._seekDragging && this._seekPreviewSec !== null ? this._seekPreviewSec : e, n = i !== null ? Math.min(100, a / i * 100) : 0, o = i !== null && t.is_seekable ? Math.min(40, this.crossfadeDuration / i * 100) : 0, d = t.state === "playing", u = $(this.imageUrl) ? this.imageUrl : $(t.image_url) ? t.image_url : null;
-    return l`
+    const i = Re(t, this.nowMs), r = t.duration && t.duration > 0 ? t.duration : null, s = r !== null ? Math.max(0, r - i) : null, a = jt(s, t.state), o = this._seekDragging && this._seekPreviewSec !== null ? this._seekPreviewSec : i, l = r !== null ? Math.min(100, o / r * 100) : 0, n = r !== null && t.is_seekable ? Math.min(40, this.crossfadeDuration / r * 100) : 0, f = t.state === "playing", u = T(this.imageUrl) ? this.imageUrl : T(t.image_url) ? t.image_url : null;
+    return d`
       <section class="deck-card deck-a">
         <div class="deck-top">
           <span class="deck-label">DECK A · ON AIR / LIVE</span>
           <div style="display:flex;align-items:center;gap:6px;">
-            <span class="pill ${d ? "on-air" : ""}">
-              ${d ? "● ON AIR" : t.state.toUpperCase()}
+            <span class="pill ${f ? "on-air" : ""}">
+              ${f ? "● ON AIR" : t.state.toUpperCase()}
             </span>
-            <button class="transport-btn" @click=${this._onPlayPause} title="Play / Pause">
-              ${d ? "❚❚" : "▶"}
+            <button class="transport-btn" @click=${this._onPlayPause} title=${e.playPauseTitle}>
+              ${f ? "❚❚" : "▶"}
             </button>
           </div>
         </div>
 
         <div class="track-header">
           <div class="cover">
-            ${u ? l`<img src=${u} alt=${t.title} />` : "♫"}
+            ${u ? d`<img src=${u} alt=${t.title} />` : "♫"}
           </div>
           <div class="track-meta">
             <div class="track-title" title=${t.title}>${t.title}</div>
-            <div class="track-artist" title=${t.artist}>${t.artist || "Unbekannter Interpret"}</div>
+            <div class="track-artist" title=${t.artist}>${t.artist || e.unknownArtist}</div>
             <div class="badges-row">
-              <span class="bpm-badge">${oe(t.bpm)}</span>
-              ${t.camelot_key ? l`<span class="key-badge">${t.camelot_key}</span>` : m}
-              ${t.is_seekable ? m : l`<span class="pill active-amber">LIVE STREAM</span>`}
+              <span class="bpm-badge">${de(t.bpm)}</span>
+              ${t.camelot_key ? d`<span class="key-badge">${t.camelot_key}</span>` : m}
+              ${t.is_seekable ? m : d`<span class="pill active-amber">LIVE STREAM</span>`}
             </div>
           </div>
         </div>
 
         <div class="time-display">
           <div>
-            <div class="elapsed-label">Restzeit</div>
-            <div class="remaining ${s ? "warning" : ""}">
-              ${gt(r)}
+            <div class="elapsed-label">${e.remaining}</div>
+            <div class="remaining ${a ? "warning" : ""}">
+              ${kt(s)}
             </div>
           </div>
           <div class="elapsed-block">
-            <span class="elapsed-label">Medienzeit</span>
+            <span class="elapsed-label">${e.elapsed}</span>
             <span class="elapsed-val">
-              ${M(e)} / ${M(i)}
+              ${B(i)} / ${B(r)}
             </span>
-            ${t.seek_offset > 0.5 ? l`<span class="offset-note">Offset +${t.seek_offset.toFixed(1)}s</span>` : m}
+            ${t.seek_offset > 0.5 ? d`<span class="offset-note">Offset +${t.seek_offset.toFixed(1)}s</span>` : m}
           </div>
         </div>
 
         <div class="phase-bar-wrap">
           <div
             class="phase-bar ${t.is_seekable ? "seekable" : ""}"
-            aria-label="Fortschritt und Outro-Zone"
-            title=${t.is_seekable ? "Klicken oder ziehen zum Springen im Track" : "Live-Stream (nicht seekbar)"}
+            aria-label=${e.phaseBarAriaLabel}
+            title=${t.is_seekable ? e.seekTooltip : e.liveNotSeekableTooltip}
             @pointerdown=${this._onSeekPointerDown}
             @pointermove=${this._onSeekPointerMove}
             @pointerup=${this._onSeekPointerUp}
@@ -1290,21 +1594,21 @@ let A = class extends E {
       this._seekDragging = !1, this._seekPreviewSec = null;
     }}
           >
-            <div class="progress-fill" style="width: ${n.toFixed(2)}%"></div>
-            ${o > 0 ? l`<div
+            <div class="progress-fill" style="width: ${l.toFixed(2)}%"></div>
+            ${n > 0 ? d`<div
                   class="outro-zone"
-                  style="width: ${o.toFixed(2)}%"
-                  title="Crossfade / Outro-Zone (${this.crossfadeDuration}s)"
+                  style="width: ${n.toFixed(2)}%"
+                  title=${e.outroZoneTitle(this.crossfadeDuration)}
                 ></div>` : m}
-            <div class="playhead" style="left: ${n.toFixed(2)}%"></div>
-            ${this._seekDragging && this._seekPreviewSec !== null ? l`<span
+            <div class="playhead" style="left: ${l.toFixed(2)}%"></div>
+            ${this._seekDragging && this._seekPreviewSec !== null ? d`<span
                   class="seek-preview-label"
-                  style="left: ${Math.max(10, Math.min(90, n)).toFixed(2)}%"
-                >${M(this._seekPreviewSec)}</span>` : m}
+                  style="left: ${Math.max(10, Math.min(90, l)).toFixed(2)}%"
+                >${B(this._seekPreviewSec)}</span>` : m}
           </div>
           <div class="phase-legend">
-            <span>${t.is_seekable ? "TIPPEN / ZIEHEN ZUM SPRINGEN" : "LIVE"}</span>
-            <span>${o > 0 ? `OUTRO-ZONE (${this.crossfadeDuration}s)` : "LIVE"}</span>
+            <span>${t.is_seekable ? e.tapDragToSeek : "LIVE"}</span>
+            <span>${n > 0 ? e.outroZoneLegend(this.crossfadeDuration) : "LIVE"}</span>
           </div>
         </div>
 
@@ -1317,9 +1621,9 @@ let A = class extends E {
     `;
   }
 };
-A.styles = [
-  ee,
-  G`
+C.styles = [
+  te,
+  Y`
       :host {
         display: block;
         min-height: 0;
@@ -1592,67 +1896,69 @@ A.styles = [
       }
     `
 ];
-I([
-  f({ type: Object })
-], A.prototype, "deck", 2);
-I([
-  f({ type: String })
-], A.prototype, "imageUrl", 2);
-I([
-  f({ type: Number })
-], A.prototype, "crossfadeDuration", 2);
-I([
-  f({ type: Number })
-], A.prototype, "nowMs", 2);
-I([
-  p()
-], A.prototype, "_seekDragging", 2);
-I([
-  p()
-], A.prototype, "_seekPreviewSec", 2);
-I([
-  J(".phase-bar")
-], A.prototype, "_phaseBarEl", 2);
-A = I([
+D([
+  p({ type: String })
+], C.prototype, "lang", 2);
+D([
+  p({ type: Object })
+], C.prototype, "deck", 2);
+D([
+  p({ type: String })
+], C.prototype, "imageUrl", 2);
+D([
+  p({ type: Number })
+], C.prototype, "crossfadeDuration", 2);
+D([
+  p({ type: Number })
+], C.prototype, "nowMs", 2);
+D([
+  h()
+], C.prototype, "_seekDragging", 2);
+D([
+  h()
+], C.prototype, "_seekPreviewSec", 2);
+D([
+  ee(".phase-bar")
+], C.prototype, "_phaseBarEl", 2);
+C = D([
   X("ma-dj-deck-live")
-], A);
-var St = Object.defineProperty, jt = Object.getOwnPropertyDescriptor, y = (t, e, i, r) => {
-  for (var s = r > 1 ? void 0 : r ? jt(e, i) : e, a = t.length - 1, n; a >= 0; a--)
-    (n = t[a]) && (s = (r ? n(e, i, s) : n(s)) || s);
-  return r && s && St(e, i, s), s;
+], C);
+var Ct = Object.defineProperty, Et = Object.getOwnPropertyDescriptor, y = (e, t, i, r) => {
+  for (var s = r > 1 ? void 0 : r ? Et(t, i) : t, a = e.length - 1, o; a >= 0; a--)
+    (o = e[a]) && (s = (r ? o(t, i, s) : o(s)) || s);
+  return r && s && Ct(t, i, s), s;
 };
-const z = "Kein Cue-Point für Live-Streams";
-let w = class extends E {
+let x = class extends E {
   constructor() {
-    super(...arguments), this.track = null, this.deckABpm = null, this.imageUrl = null, this.previewUrl = null, this.previewWindowStart = 0, this.previewRequestToken = 0, this.waveform = null, this.cuePosition = null, this.alreadyBuffered = !1, this._previewPlaying = !1, this._previewLoading = !1, this._previewTime = 0, this._previewVolume = 0.85, this._previewError = null, this._audioDuration = null, this._windowStartSec = 0, this._localWaveform = null, this._isDragging = !1, this._loadedTrackId = null, this._pendingSeekTime = null, this._desiredTargetTime = null, this._wasPlayingBeforeDrag = !1, this._audioCtx = null, this._gainNode = null, this._sourceNode = null, this._decodedBuffer = null, this._decodedForUrl = null, this._fetchAbort = null, this._playStartCtxTime = 0, this._playStartOffset = 0, this._rafId = null, this._useHtmlAudioFallback = !1, this._tickWebAudio = () => {
+    super(...arguments), this.lang = "de", this.track = null, this.deckABpm = null, this.imageUrl = null, this.previewUrl = null, this.previewWindowStart = 0, this.previewRequestToken = 0, this.waveform = null, this.cuePosition = null, this.alreadyBuffered = !1, this._previewPlaying = !1, this._previewLoading = !1, this._previewTime = 0, this._previewVolume = 0.85, this._previewError = null, this._audioDuration = null, this._windowStartSec = 0, this._localWaveform = null, this._isDragging = !1, this._loadedTrackId = null, this._pendingSeekTime = null, this._desiredTargetTime = null, this._wasPlayingBeforeDrag = !1, this._audioCtx = null, this._gainNode = null, this._sourceNode = null, this._decodedBuffer = null, this._decodedForUrl = null, this._fetchAbort = null, this._playStartCtxTime = 0, this._playStartOffset = 0, this._rafId = null, this._useHtmlAudioFallback = !1, this._tickWebAudio = () => {
       if (!this._previewPlaying || !this._audioCtx || !this._decodedBuffer) {
         this._rafId = null;
         return;
       }
       if (!this._isDragging) {
-        const t = Math.max(0, this._audioCtx.currentTime - this._playStartCtxTime);
+        const e = Math.max(0, this._audioCtx.currentTime - this._playStartCtxTime);
         this._previewTime = Math.min(
           this._windowStartSec + this._decodedBuffer.duration,
-          this._windowStartSec + this._playStartOffset + t
+          this._windowStartSec + this._playStartOffset + e
         );
       }
       this._rafId = window.requestAnimationFrame(this._tickWebAudio);
     };
   }
-  updated(t) {
-    if (t.has("track")) {
-      const e = this.track?.queue_item_id ?? null;
-      e !== this._loadedTrackId && (this._loadedTrackId = e, this.stopPreview(), this._previewTime = 0, this._previewError = null, this._audioDuration = null, this._windowStartSec = 0, this._pendingSeekTime = null, this._desiredTargetTime = null, this._wasPlayingBeforeDrag = !1, this._decodedBuffer = null, this._decodedForUrl = null, this._localWaveform = null, this._useHtmlAudioFallback = !1, this._audioEl && (this._audioEl.removeAttribute("src"), this._audioEl.load()));
+  updated(e) {
+    if (e.has("track")) {
+      const t = this.track?.queue_item_id ?? null;
+      t !== this._loadedTrackId && (this._loadedTrackId = t, this.stopPreview(), this._previewTime = 0, this._previewError = null, this._audioDuration = null, this._windowStartSec = 0, this._pendingSeekTime = null, this._desiredTargetTime = null, this._wasPlayingBeforeDrag = !1, this._decodedBuffer = null, this._decodedForUrl = null, this._localWaveform = null, this._useHtmlAudioFallback = !1, this._audioEl && (this._audioEl.removeAttribute("src"), this._audioEl.load()));
     }
-    (t.has("previewUrl") || t.has("previewRequestToken")) && (this._previewLoading || this._previewPlaying) && $(this.previewUrl) && (this._useHtmlAudioFallback ? (this._windowStartSec = this.previewWindowStart, this._startHtmlAudioFallback(this.previewUrl)) : this._decodedForUrl !== this.previewUrl && this._loadAndStartPreview());
+    (e.has("previewUrl") || e.has("previewRequestToken")) && (this._previewLoading || this._previewPlaying) && T(this.previewUrl) && (this._useHtmlAudioFallback ? (this._windowStartSec = this.previewWindowStart, this._startHtmlAudioFallback(this.previewUrl)) : this._decodedForUrl !== this.previewUrl && this._loadAndStartPreview());
   }
   disconnectedCallback() {
     this.stopPreview(), this._audioCtx && (this._audioCtx.close().catch(() => {
     }), this._audioCtx = null, this._gainNode = null), super.disconnectedCallback();
   }
   _ensureAudioContext() {
-    const t = window.AudioContext || window.webkitAudioContext;
-    return t ? (this._audioCtx || (this._audioCtx = new t(), this._gainNode = this._audioCtx.createGain(), this._gainNode.gain.value = this._previewVolume, this._gainNode.connect(this._audioCtx.destination)), this._audioCtx.state === "suspended" && this._audioCtx.resume().catch(() => {
+    const e = window.AudioContext || window.webkitAudioContext;
+    return e ? (this._audioCtx || (this._audioCtx = new e(), this._gainNode = this._audioCtx.createGain(), this._gainNode.gain.value = this._previewVolume, this._gainNode.connect(this._audioCtx.destination)), this._audioCtx.state === "suspended" && this._audioCtx.resume().catch(() => {
     }), this._audioCtx) : null;
   }
   _stopSourceNode() {
@@ -1669,61 +1975,61 @@ let w = class extends E {
       this._sourceNode = null;
     }
   }
-  _requestPreviewWindow(t, e) {
+  _requestPreviewWindow(e, t) {
     if (!this.track) return;
-    this._fetchAbort && (this._fetchAbort.abort(), this._fetchAbort = null), this._stopSourceNode(), this._audioEl && (this._audioEl.pause(), (this._audioEl.hasAttribute("src") || this._audioEl.src) && (this._audioEl.removeAttribute("src"), this._audioEl.load())), this._desiredTargetTime = e, this._previewTime = e, this._previewLoading = !0, this._previewPlaying = !1, this._previewError = null;
+    this._fetchAbort && (this._fetchAbort.abort(), this._fetchAbort = null), this._stopSourceNode(), this._audioEl && (this._audioEl.pause(), (this._audioEl.hasAttribute("src") || this._audioEl.src) && (this._audioEl.removeAttribute("src"), this._audioEl.load())), this._desiredTargetTime = t, this._previewTime = t, this._previewLoading = !0, this._previewPlaying = !1, this._previewError = null;
     const i = {
       track: this.track,
-      start: Math.max(0, Math.floor(t)),
+      start: Math.max(0, Math.floor(e)),
       duration: H,
-      targetTime: e
+      targetTime: t
     };
     this.dispatchEvent(
       new CustomEvent("request-preview", { detail: i, bubbles: !0, composed: !0 })
     );
   }
-  _startBufferAt(t) {
-    const e = this._audioCtx, i = this._gainNode, r = this._decodedBuffer;
-    if (!e || !i || !r) return;
-    this._stopSourceNode(), e.state === "suspended" && e.resume().catch(() => {
+  _startBufferAt(e) {
+    const t = this._audioCtx, i = this._gainNode, r = this._decodedBuffer;
+    if (!t || !i || !r) return;
+    this._stopSourceNode(), t.state === "suspended" && t.resume().catch(() => {
     });
-    const s = Math.max(0, r.duration - 0.05), a = Math.max(0, Math.min(t - this._windowStartSec, s)), n = e.createBufferSource();
-    n.buffer = r, n.connect(i), n.onended = () => {
-      if (this._sourceNode === n) {
+    const s = Math.max(0, r.duration - 0.05), a = Math.max(0, Math.min(e - this._windowStartSec, s)), o = t.createBufferSource();
+    o.buffer = r, o.connect(i), o.onended = () => {
+      if (this._sourceNode === o) {
         this._sourceNode = null, this._rafId !== null && (window.cancelAnimationFrame(this._rafId), this._rafId = null);
-        const o = this._windowStartSec + r.duration;
-        this._previewTime = o;
-        const d = this.track?.duration ?? null;
-        if (this.track && T(this.track) && d !== null && o < d - 1 && !document.hidden) {
-          this._requestPreviewWindow(Math.floor(o), o);
+        const l = this._windowStartSec + r.duration;
+        this._previewTime = l;
+        const n = this.track?.duration ?? null;
+        if (this.track && M(this.track) && n !== null && l < n - 1 && !document.hidden) {
+          this._requestPreviewWindow(Math.floor(l), l);
           return;
         }
         this._previewPlaying = !1;
       }
-    }, this._sourceNode = n, this._playStartCtxTime = e.currentTime, this._playStartOffset = a, this._previewTime = this._windowStartSec + a, this._previewPlaying = !0, n.start(0, a), this._rafId = window.requestAnimationFrame(this._tickWebAudio);
+    }, this._sourceNode = o, this._playStartCtxTime = t.currentTime, this._playStartOffset = a, this._previewTime = this._windowStartSec + a, this._previewPlaying = !0, o.start(0, a), this._rafId = window.requestAnimationFrame(this._tickWebAudio);
   }
-  _startHtmlAudioFallback(t) {
-    const e = this._audioEl;
-    if (!e) return;
-    (!e.src || !e.src.includes(t)) && (e.src = t), e.volume = this._previewVolume;
+  _startHtmlAudioFallback(e) {
+    const t = this._audioEl;
+    if (!t) return;
+    (!t.src || !t.src.includes(e)) && (t.src = e), t.volume = this._previewVolume;
     const i = this._desiredTargetTime ?? this._previewTime;
-    this._desiredTargetTime = null, T(this.track) && i > this._windowStartSec && this._applyAudioSeek(i), this._previewLoading = !1, this._previewPlaying = !0, e.play().catch((r) => {
+    this._desiredTargetTime = null, M(this.track) && i > this._windowStartSec && this._applyAudioSeek(i), this._previewLoading = !1, this._previewPlaying = !0, t.play().catch((r) => {
       this._previewError = this._formatPlayError(r), this._previewPlaying = !1;
     });
   }
   async _loadAndStartPreview() {
-    const t = this.previewUrl, e = this._loadedTrackId;
-    if (!$(t)) return;
+    const e = this.previewUrl, t = this._loadedTrackId;
+    if (!T(e)) return;
     const i = this._ensureAudioContext();
     if (!i) {
-      this._useHtmlAudioFallback = !0, this._windowStartSec = this.previewWindowStart, this._startHtmlAudioFallback(t);
+      this._useHtmlAudioFallback = !0, this._windowStartSec = this.previewWindowStart, this._startHtmlAudioFallback(e);
       return;
     }
-    if (this._decodedBuffer && this._decodedForUrl === t) {
+    if (this._decodedBuffer && this._decodedForUrl === e) {
       this._previewLoading = !1;
       const s = this._desiredTargetTime ?? this._previewTime;
       this._desiredTargetTime = null;
-      const a = U(s, this._windowStartSec, this._decodedBuffer.duration) ? s : this._windowStartSec;
+      const a = q(s, this._windowStartSec, this._decodedBuffer.duration) ? s : this._windowStartSec;
       this._startBufferAt(a);
       return;
     }
@@ -1731,73 +2037,73 @@ let w = class extends E {
     const r = new AbortController();
     this._fetchAbort = r, this._previewLoading = !0, this._previewError = null;
     try {
-      const s = await fetch(t, { signal: r.signal });
+      const s = await fetch(e, { signal: r.signal });
       if (!s.ok) {
         if (s.status === 400) {
-          this._fetchAbort = null, this._previewLoading = !1, this._previewPlaying = !1, this._previewError = "Diese Quelle unterstützt kein Vorhören ab einer späteren Position.";
+          this._fetchAbort = null, this._previewLoading = !1, this._previewPlaying = !1, this._previewError = $(this.lang).deckCue.errSeekUnsupported;
           return;
         }
         throw new Error(`HTTP ${s.status}`);
       }
-      const a = s.headers.get("X-Preview-Start"), n = a !== null && Number.isFinite(Number(a)) ? Math.max(0, Number(a)) : this.previewWindowStart, o = await s.arrayBuffer();
-      if (this._loadedTrackId !== e || !this._previewLoading || r.signal.aborted)
+      const a = s.headers.get("X-Preview-Start"), o = a !== null && Number.isFinite(Number(a)) ? Math.max(0, Number(a)) : this.previewWindowStart, l = await s.arrayBuffer();
+      if (this._loadedTrackId !== t || !this._previewLoading || r.signal.aborted)
         return;
-      const d = await i.decodeAudioData(o);
-      if (this._loadedTrackId !== e || !this._previewLoading || r.signal.aborted)
+      const n = await i.decodeAudioData(l);
+      if (this._loadedTrackId !== t || !this._previewLoading || r.signal.aborted)
         return;
-      this._decodedBuffer = d, this._decodedForUrl = t, this._windowStartSec = n, this._audioDuration = d.duration, this._localWaveform = vt(d.getChannelData(0), 48), this._previewLoading = !1, this._fetchAbort = null;
-      const u = this._desiredTargetTime ?? this._previewTime;
+      this._decodedBuffer = n, this._decodedForUrl = e, this._windowStartSec = o, this._audioDuration = n.duration, this._localWaveform = yt(n.getChannelData(0), 48), this._previewLoading = !1, this._fetchAbort = null;
+      const f = this._desiredTargetTime ?? this._previewTime;
       this._desiredTargetTime = null;
-      const _ = U(u, n, d.duration) ? u : n;
-      this._startBufferAt(_);
+      const u = q(f, o, n.duration) ? f : o;
+      this._startBufferAt(u);
     } catch (s) {
-      if (s instanceof DOMException && s.name === "AbortError" || this._loadedTrackId !== e || !this._previewLoading)
+      if (s instanceof DOMException && s.name === "AbortError" || this._loadedTrackId !== t || !this._previewLoading)
         return;
-      this._fetchAbort = null, this._useHtmlAudioFallback = !0, this._windowStartSec = this.previewWindowStart, this._startHtmlAudioFallback(t);
+      this._fetchAbort = null, this._useHtmlAudioFallback = !0, this._windowStartSec = this.previewWindowStart, this._startHtmlAudioFallback(e);
     }
   }
   stopPreview() {
     this._fetchAbort && (this._fetchAbort.abort(), this._fetchAbort = null), this._stopSourceNode(), this._audioEl && (this._audioEl.pause(), (this._audioEl.hasAttribute("src") || this._audioEl.src) && (this._audioEl.removeAttribute("src"), this._audioEl.load())), this._previewLoading = !1, this._previewPlaying = !1;
   }
-  _emitCueChange(t) {
+  _emitCueChange(e) {
     this.dispatchEvent(
-      new CustomEvent("cue-change", { detail: t, bubbles: !0, composed: !0 })
+      new CustomEvent("cue-change", { detail: e, bubbles: !0, composed: !0 })
     );
   }
-  _formatPlayError(t) {
-    const e = String(t);
-    return e.includes("NotSupportedError") ? "Preview-Quelle wird von diesem Browser oder Provider nicht unterstützt." : e.includes("NotAllowedError") ? "Wiedergabe blockiert – bitte erneut auf CUE LISTEN tippen." : `Preview konnte nicht gestartet werden: ${e}`;
+  _formatPlayError(e) {
+    const t = $(this.lang).deckCue, i = String(e);
+    return i.includes("NotSupportedError") ? t.errNotSupported : i.includes("NotAllowedError") ? t.errNotAllowed : t.errGeneric(i);
   }
   _getSeekableMax() {
-    const t = this._audioEl;
-    if (!t) return null;
-    if (Number.isFinite(t.duration) && t.duration > 0)
-      return t.duration;
-    if (t.seekable && t.seekable.length > 0) {
-      const e = t.seekable.end(t.seekable.length - 1);
-      if (Number.isFinite(e) && e > 0)
-        return e;
+    const e = this._audioEl;
+    if (!e) return null;
+    if (Number.isFinite(e.duration) && e.duration > 0)
+      return e.duration;
+    if (e.seekable && e.seekable.length > 0) {
+      const t = e.seekable.end(e.seekable.length - 1);
+      if (Number.isFinite(t) && t > 0)
+        return t;
     }
     return this._audioDuration;
   }
-  _applyAudioSeek(t, e = !0) {
+  _applyAudioSeek(e, t = !0) {
     const i = this._decodedBuffer?.duration ?? this._audioDuration;
     if (this._decodedBuffer && !this._useHtmlAudioFallback) {
-      if (U(t, this._windowStartSec, this._decodedBuffer.duration))
-        this._previewPlaying ? this._startBufferAt(t) : this._previewTime = t;
-      else if (e && (this._previewPlaying || this._previewLoading)) {
-        const n = te(t, this.track?.duration);
-        this._requestPreviewWindow(n, t);
+      if (q(e, this._windowStartSec, this._decodedBuffer.duration))
+        this._previewPlaying ? this._startBufferAt(e) : this._previewTime = e;
+      else if (t && (this._previewPlaying || this._previewLoading)) {
+        const o = re(e, this.track?.duration);
+        this._requestPreviewWindow(o, e);
       } else
-        this._previewTime = t;
+        this._previewTime = e;
       return;
     }
-    if (e && (this._previewPlaying || this._previewLoading) && !U(t, this._windowStartSec, i)) {
-      const n = te(t, this.track?.duration);
-      this._requestPreviewWindow(n, t);
+    if (t && (this._previewPlaying || this._previewLoading) && !q(e, this._windowStartSec, i)) {
+      const o = re(e, this.track?.duration);
+      this._requestPreviewWindow(o, e);
       return;
     }
-    const r = Math.max(0, t - this._windowStartSec);
+    const r = Math.max(0, e - this._windowStartSec);
     this._pendingSeekTime = r;
     const s = this._audioEl;
     if (!s || s.readyState < 1) return;
@@ -1810,26 +2116,26 @@ let w = class extends E {
       this.stopPreview();
       return;
     }
-    if (this._previewError = null, this._ensureAudioContext(), this._decodedBuffer && !this._useHtmlAudioFallback && U(this._previewTime, this._windowStartSec, this._decodedBuffer.duration)) {
+    if (this._previewError = null, this._ensureAudioContext(), this._decodedBuffer && !this._useHtmlAudioFallback && q(this._previewTime, this._windowStartSec, this._decodedBuffer.duration)) {
       this._startBufferAt(this._previewTime);
       return;
     }
-    const t = te(this._previewTime, this.track.duration);
-    if ($(this.previewUrl) && this.previewWindowStart === t) {
+    const e = re(this._previewTime, this.track.duration);
+    if (T(this.previewUrl) && this.previewWindowStart === e) {
       this._desiredTargetTime = this._previewTime, this._useHtmlAudioFallback ? (this._windowStartSec = this.previewWindowStart, this._startHtmlAudioFallback(this.previewUrl)) : this._loadAndStartPreview();
       return;
     }
-    this._requestPreviewWindow(t, this._previewTime);
+    this._requestPreviewWindow(e, this._previewTime);
   }
-  _onPreviewVolChange(t) {
-    const e = Number(t.target.value);
-    this._previewVolume = Math.max(0, Math.min(1, e)), this._gainNode && (this._gainNode.gain.value = this._previewVolume), this._audioEl && (this._audioEl.volume = this._previewVolume);
+  _onPreviewVolChange(e) {
+    const t = Number(e.target.value);
+    this._previewVolume = Math.max(0, Math.min(1, t)), this._gainNode && (this._gainNode.gain.value = this._previewVolume), this._audioEl && (this._audioEl.volume = this._previewVolume);
   }
   _onAudioMetadata() {
-    const t = this._audioEl;
-    if (t && (Number.isFinite(t.duration) && t.duration > 0 && (this._audioDuration = t.duration), this._pendingSeekTime !== null && t.readyState >= 1)) {
-      const e = this._getSeekableMax();
-      e !== null && e > 0 && (t.currentTime = Math.max(0, Math.min(this._pendingSeekTime, e)), this._pendingSeekTime = null);
+    const e = this._audioEl;
+    if (e && (Number.isFinite(e.duration) && e.duration > 0 && (this._audioDuration = e.duration), this._pendingSeekTime !== null && e.readyState >= 1)) {
+      const t = this._getSeekableMax();
+      t !== null && t > 0 && (e.currentTime = Math.max(0, Math.min(this._pendingSeekTime, t)), this._pendingSeekTime = null);
     }
   }
   _onAudioTimeUpdate() {
@@ -1839,95 +2145,95 @@ let w = class extends E {
     this._previewPlaying = !1;
   }
   _onAudioError() {
-    this._previewPlaying = !1, this._previewError = "Audio-Preview konnte nicht geladen werden (Provider oder Netzwerk).";
+    this._previewPlaying = !1, this._previewError = $(this.lang).deckCue.errAudioLoad;
   }
-  _seekFromPointer(t, e) {
-    if (!this.track || !T(this.track) || !this._waveformEl) return;
+  _seekFromPointer(e, t) {
+    if (!this.track || !M(this.track) || !this._waveformEl) return;
     const i = this._waveformEl.getBoundingClientRect();
     if (i.width <= 0) return;
-    const r = Math.max(0, Math.min(1, (t - i.left) / i.width)), s = this.track.duration ?? 0, a = Math.round(r * s * 10) / 10;
-    this._previewTime = a, this._applyAudioSeek(a, e);
+    const r = Math.max(0, Math.min(1, (e - i.left) / i.width)), s = this.track.duration ?? 0, a = Math.round(r * s * 10) / 10;
+    this._previewTime = a, this._applyAudioSeek(a, t);
   }
-  _onPointerDown(t) {
-    !this.track || !T(this.track) || (this._wasPlayingBeforeDrag = this._previewPlaying || this._previewLoading, this._wasPlayingBeforeDrag && this._ensureAudioContext(), this._isDragging = !0, t.currentTarget.setPointerCapture(t.pointerId), this._seekFromPointer(t.clientX, !1));
+  _onPointerDown(e) {
+    !this.track || !M(this.track) || (this._wasPlayingBeforeDrag = this._previewPlaying || this._previewLoading, this._wasPlayingBeforeDrag && this._ensureAudioContext(), this._isDragging = !0, e.currentTarget.setPointerCapture(e.pointerId), this._seekFromPointer(e.clientX, !1));
   }
-  _onPointerMove(t) {
-    this._isDragging && this._seekFromPointer(t.clientX, !1);
+  _onPointerMove(e) {
+    this._isDragging && this._seekFromPointer(e.clientX, !1);
   }
   _onPointerUp() {
     if (!this._isDragging) return;
     this._isDragging = !1;
-    const t = this._wasPlayingBeforeDrag;
-    if (this._wasPlayingBeforeDrag = !1, t && this.track && !U(
+    const e = this._wasPlayingBeforeDrag;
+    if (this._wasPlayingBeforeDrag = !1, e && this.track && !q(
       this._previewTime,
       this._windowStartSec,
       this._decodedBuffer?.duration ?? this._audioDuration
     )) {
-      const e = te(this._previewTime, this.track.duration);
-      this._requestPreviewWindow(e, this._previewTime);
+      const t = re(this._previewTime, this.track.duration);
+      this._requestPreviewWindow(t, this._previewTime);
     }
   }
   _onPointerCancel() {
     this._isDragging = !1, this._wasPlayingBeforeDrag = !1;
   }
   _onSetCue() {
-    if (!this.track || !T(this.track)) return;
-    const t = Math.round(this._previewTime * 10) / 10;
-    this._emitCueChange(Te(t, 0, this.track.duration));
+    if (!this.track || !M(this.track)) return;
+    const e = Math.round(this._previewTime * 10) / 10;
+    this._emitCueChange(De(e, 0, this.track.duration));
   }
-  _onNudgeCue(t) {
-    if (!this.track || !T(this.track)) return;
-    const e = this.cuePosition ?? this._previewTime, i = Te(e, t, this.track.duration);
+  _onNudgeCue(e) {
+    if (!this.track || !M(this.track)) return;
+    const t = this.cuePosition ?? this._previewTime, i = De(t, e, this.track.duration);
     this._emitCueChange(i), this._previewTime = i, this._applyAudioSeek(i);
   }
   _onJumpCue() {
-    !this.track || !T(this.track) || this.cuePosition === null || (this._previewTime = this.cuePosition, this._applyAudioSeek(this.cuePosition));
+    !this.track || !M(this.track) || this.cuePosition === null || (this._previewTime = this.cuePosition, this._applyAudioSeek(this.cuePosition));
   }
   _onClearCue() {
     this._emitCueChange(null);
   }
   render() {
-    const t = this.track;
-    if (!t)
-      return l`
+    const e = $(this.lang).deckCue, t = $(this.lang).mixer.autoIntroSkip, i = this.track;
+    if (!i)
+      return d`
         <section class="deck-card deck-b">
           <div class="deck-top">
             <span class="deck-label">DECK B · CUE / PREVIEW</span>
             <span class="pill">EMPTY</span>
           </div>
-          <div class="empty-state">Kein nächster Track in der Warteschlange</div>
+          <div class="empty-state">${e.empty}</div>
           <audio style="display:none"></audio>
         </section>
       `;
-    const e = T(t), i = t.duration && t.duration > 0 ? t.duration : null, r = Ne(this.deckABpm, t.bpm), s = i !== null ? Math.min(100, this._previewTime / i * 100) : 0, a = i !== null && this.cuePosition !== null ? Math.min(100, this.cuePosition / i * 100) : null, n = !!(this.waveform && this.waveform.length > 0), o = !!(!n && this._localWaveform && this._localWaveform.length > 0 && this._audioDuration !== null && i !== null), d = i !== null && i > 0 ? Math.max(0, Math.min(100, this._windowStartSec / i * 100)) : 0, u = i !== null && i > 0 && this._audioDuration !== null ? Math.max(4, Math.min(100 - d, this._audioDuration / i * 100)) : 0, _ = $(this.imageUrl) ? this.imageUrl : $(t.image_url) ? t.image_url : null;
-    return l`
+    const r = M(i), s = i.duration && i.duration > 0 ? i.duration : null, a = Oe(this.deckABpm, i.bpm, this.lang), o = s !== null ? Math.min(100, this._previewTime / s * 100) : 0, l = s !== null && this.cuePosition !== null ? Math.min(100, this.cuePosition / s * 100) : null, n = !!(this.waveform && this.waveform.length > 0), f = !!(!n && this._localWaveform && this._localWaveform.length > 0 && this._audioDuration !== null && s !== null), u = s !== null && s > 0 ? Math.max(0, Math.min(100, this._windowStartSec / s * 100)) : 0, c = s !== null && s > 0 && this._audioDuration !== null ? Math.max(4, Math.min(100 - u, this._audioDuration / s * 100)) : 0, w = T(this.imageUrl) ? this.imageUrl : T(i.image_url) ? i.image_url : null;
+    return d`
       <section class="deck-card deck-b">
         <div class="deck-top">
           <span class="deck-label">DECK B · CUE / PREVIEW</span>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${this.alreadyBuffered ? l`<span class="pill active-green">IM PUFFER</span>` : m}
+            ${this.alreadyBuffered ? d`<span class="pill active-green">${e.buffered}</span>` : m}
             <span class="pill ${this._previewPlaying ? "active-amber" : ""}">
-              ${this._previewLoading ? "⏳ LÄDT…" : this._previewPlaying ? "🎧 PREVIEWING" : "READY"}
+              ${this._previewLoading ? e.loading : this._previewPlaying ? e.previewing : e.ready}
             </span>
           </div>
         </div>
 
         <div class="track-header">
           <div class="cover">
-            ${_ ? l`<img src=${_} alt=${t.title} />` : "♪"}
+            ${w ? d`<img src=${w} alt=${i.title} />` : "♪"}
           </div>
           <div class="track-meta">
-            <div class="track-title" title=${t.title}>${t.title}</div>
-            <div class="track-artist" title=${t.artist}>
-              ${t.artist || "Unbekannter Interpret"}
+            <div class="track-title" title=${i.title}>${i.title}</div>
+            <div class="track-artist" title=${i.artist}>
+              ${i.artist || e.unknownArtist}
             </div>
             <div class="badges-row">
-              <span class="bpm-badge">${oe(t.bpm)}</span>
+              <span class="bpm-badge">${de(i.bpm)}</span>
               <span
-                class="bpm-diff ${r.tier}"
-                title=${r.recommendedPreset ? `Empfohlen: ${r.label}` : "BPM-Analyse ausstehend"}
+                class="bpm-diff ${a.tier}"
+                title=${a.recommendedPreset ? e.recommended(a.label) : e.bpmAnalysisPending}
               >
-                ${r.formattedDelta} · ${r.label}
+                ${a.formattedDelta} · ${a.label}
               </span>
             </div>
           </div>
@@ -1937,9 +2243,9 @@ let w = class extends E {
           <button
             class="cue-listen-btn ${this._previewPlaying ? "playing" : ""}"
             @click=${this._togglePreview}
-            title="Nur lokal im Browser vorhören"
+            title=${e.cueListenTitle}
           >
-            ${this._previewLoading ? "⏳ LÄDT…" : this._previewPlaying ? "🎧 STOP CUE" : "🎧 CUE LISTEN"}
+            ${this._previewLoading ? e.loading : this._previewPlaying ? e.stopCue : e.cueListen}
           </button>
           <div class="preview-vol">
             <span>VOL</span>
@@ -1950,101 +2256,104 @@ let w = class extends E {
               step="0.05"
               .value=${String(this._previewVolume)}
               @input=${this._onPreviewVolChange}
-              aria-label="Preview-Lautstärke"
+              aria-label=${e.previewVolumeAriaLabel}
             />
           </div>
           <span class="preview-time">
-            ${ue(this._previewTime)} / ${M(i)}
+            ${he(this._previewTime)} / ${B(s)}
           </span>
         </div>
 
         <div class="waveform-wrap">
           <div
-            class="waveform ${e ? "" : "disabled"}"
-            title=${e ? "Klicken oder ziehen zum Vorhören" : z}
+            class="waveform ${r ? "" : "disabled"}"
+            title=${r ? e.scrubTooltip : e.liveStreamTooltip}
             @pointerdown=${this._onPointerDown}
             @pointermove=${this._onPointerMove}
             @pointerup=${this._onPointerUp}
             @pointercancel=${this._onPointerCancel}
           >
-            ${n ? l`
-                  ${this.waveform.map((c, h) => {
-      const x = h / this.waveform.length * 100;
-      return l`<div
-                      class="wf-bar ${x <= s ? "played" : ""}"
-                      style="height: ${Math.max(12, Math.round(c * 100))}%"
+            ${n ? d`
+                  ${this.waveform.map((v, _) => {
+      const g = _ / this.waveform.length * 100;
+      return d`<div
+                      class="wf-bar ${g <= o ? "played" : ""}"
+                      style="height: ${Math.max(12, Math.round(v * 100))}%"
                     ></div>`;
     })}
-                  ${u > 0 ? l`<div
+                  ${c > 0 ? d`<div
                         class="wf-window-highlight"
-                        style="left: ${d.toFixed(2)}%; width: ${u.toFixed(2)}%"
+                        style="left: ${u.toFixed(2)}%; width: ${c.toFixed(2)}%"
                       ></div>` : m}
-                ` : o && this._localWaveform && this._audioDuration !== null ? l`
+                ` : f && this._localWaveform && this._audioDuration !== null ? d`
                     <div class="wf-flat-rail">
                       <div class="wf-rail-ticks"></div>
                       <div class="wf-rail-track">
-                        <div class="wf-rail-fill" style="width: ${s.toFixed(2)}%"></div>
+                        <div class="wf-rail-fill" style="width: ${o.toFixed(2)}%"></div>
                       </div>
                       <div
                         class="wf-window-bars"
-                        style="left: ${d.toFixed(2)}%; width: ${u.toFixed(2)}%"
+                        style="left: ${u.toFixed(2)}%; width: ${c.toFixed(2)}%"
                       >
-                        ${this._localWaveform.map((c, h) => {
-      const x = d + h / this._localWaveform.length * u;
-      return l`<div
-                            class="wf-bar ${x <= s ? "played" : ""}"
-                            style="height: ${Math.max(12, Math.round(c * 100))}%"
+                        ${this._localWaveform.map((v, _) => {
+      const g = u + _ / this._localWaveform.length * c;
+      return d`<div
+                            class="wf-bar ${g <= o ? "played" : ""}"
+                            style="height: ${Math.max(12, Math.round(v * 100))}%"
                           ></div>`;
     })}
                       </div>
                       <span class="wf-rail-label">
-                        Fenster ${M(this._windowStartSec)}–${M(this._windowStartSec + this._audioDuration)} · überall vorspulbar
+                        ${e.windowLabel(
+      B(this._windowStartSec),
+      B(this._windowStartSec + this._audioDuration)
+    )}
                       </span>
                     </div>
-                  ` : l`
+                  ` : d`
                     <div class="wf-flat-rail">
                       <div class="wf-rail-ticks"></div>
                       <div class="wf-rail-track">
-                        <div class="wf-rail-fill" style="width: ${s.toFixed(2)}%"></div>
+                        <div class="wf-rail-fill" style="width: ${o.toFixed(2)}%"></div>
                       </div>
-                      <span class="wf-rail-label">Überall tippen/ziehen · CUE LISTEN hört ab Cursor vor</span>
+                      <span class="wf-rail-label">${e.emptyRailHint}</span>
                     </div>
                   `}
-            ${a !== null ? l`<div class="wf-cue-pin" style="left: ${a.toFixed(2)}%"></div>` : m}
-            <div class="wf-cursor" style="left: ${s.toFixed(2)}%"></div>
+            ${l !== null ? d`<div class="wf-cue-pin" style="left: ${l.toFixed(2)}%"></div>` : m}
+            <div class="wf-cursor" style="left: ${o.toFixed(2)}%"></div>
           </div>
-          ${this._previewError ? l`<div class="preview-error">${this._previewError}</div>` : m}
+          ${this._previewError ? d`<div class="preview-error">${this._previewError}</div>` : m}
         </div>
 
         <div class="cue-box">
           <div class="cue-header">
-            <span>Start ab Drop (Cue-Point)</span>
+            <span>${e.cueSectionTitle}</span>
             <span class="cue-readout ${this.cuePosition === null ? "none" : ""}">
-              ${this.cuePosition !== null ? ue(this.cuePosition) : "Auto Intro-Skip"}
+              ${this.cuePosition !== null ? he(this.cuePosition) : t}
             </span>
           </div>
 
           <div class="cue-main-actions">
             <button
               class="btn-cue primary"
-              ?disabled=${!e}
-              title=${e ? "Aktuelle Preview-Position als Cue speichern" : z}
+              ?disabled=${!r}
+              title=${r ? e.setCueTooltip : e.liveStreamTooltip}
               @click=${this._onSetCue}
             >
               SET CUE
             </button>
             <button
               class="btn-cue"
-              ?disabled=${!e || this.cuePosition === null}
-              title=${e ? "Im Preview zum gesetzten Cue springen" : z}
+              ?disabled=${!r || this.cuePosition === null}
+              title=${r ? e.jumpCueTooltip : e.liveStreamTooltip}
               @click=${this._onJumpCue}
             >
               JUMP CUE
             </button>
             <button
               class="btn-cue danger"
-              ?disabled=${!e || this.cuePosition === null}
-              title=${e ? "Cue löschen (Auto Intro-Skip aktiv)" : z}
+              ?disabled=${!r || this.cuePosition === null}
+              title=${r ? e.clearCueTooltip : e.liveStreamTooltip}
               @click=${this._onClearCue}
             >
               CLEAR CUE
@@ -2052,18 +2361,19 @@ let w = class extends E {
           </div>
 
           <div class="cue-actions">
-            ${[-1, -0.2, 0.2, 1].map(
-      (c) => l`
+            ${[-1, -0.2, 0.2, 1].map((v) => {
+      const _ = v > 0 ? `+${v}` : String(v);
+      return d`
                 <button
                   class="btn-cue"
-                  ?disabled=${!e}
-                  title=${e ? `Cue um ${c > 0 ? `+${c}` : c}s anpassen` : z}
-                  @click=${() => this._onNudgeCue(c)}
+                  ?disabled=${!r}
+                  title=${r ? e.nudgeCueTooltip(_) : e.liveStreamTooltip}
+                  @click=${() => this._onNudgeCue(v)}
                 >
-                  ${c > 0 ? `+${c}` : c}s
+                  ${_}s
                 </button>
-              `
-    )}
+              `;
+    })}
           </div>
         </div>
 
@@ -2080,9 +2390,9 @@ let w = class extends E {
     `;
   }
 };
-w.styles = [
-  ee,
-  G`
+x.styles = [
+  te,
+  Y`
       :host {
         display: block;
         min-height: 0;
@@ -2549,96 +2859,119 @@ w.styles = [
     `
 ];
 y([
-  f({ type: Object })
-], w.prototype, "track", 2);
+  p({ type: String })
+], x.prototype, "lang", 2);
 y([
-  f({ type: Number })
-], w.prototype, "deckABpm", 2);
+  p({ type: Object })
+], x.prototype, "track", 2);
 y([
-  f({ type: String })
-], w.prototype, "imageUrl", 2);
+  p({ type: Number })
+], x.prototype, "deckABpm", 2);
 y([
-  f({ type: String })
-], w.prototype, "previewUrl", 2);
+  p({ type: String })
+], x.prototype, "imageUrl", 2);
 y([
-  f({ type: Number })
-], w.prototype, "previewWindowStart", 2);
+  p({ type: String })
+], x.prototype, "previewUrl", 2);
 y([
-  f({ type: Number })
-], w.prototype, "previewRequestToken", 2);
+  p({ type: Number })
+], x.prototype, "previewWindowStart", 2);
 y([
-  f({ type: Array })
-], w.prototype, "waveform", 2);
+  p({ type: Number })
+], x.prototype, "previewRequestToken", 2);
 y([
-  f({ type: Number })
-], w.prototype, "cuePosition", 2);
+  p({ type: Array })
+], x.prototype, "waveform", 2);
 y([
-  f({ type: Boolean })
-], w.prototype, "alreadyBuffered", 2);
+  p({ type: Number })
+], x.prototype, "cuePosition", 2);
 y([
-  p()
-], w.prototype, "_previewPlaying", 2);
+  p({ type: Boolean })
+], x.prototype, "alreadyBuffered", 2);
 y([
-  p()
-], w.prototype, "_previewLoading", 2);
+  h()
+], x.prototype, "_previewPlaying", 2);
 y([
-  p()
-], w.prototype, "_previewTime", 2);
+  h()
+], x.prototype, "_previewLoading", 2);
 y([
-  p()
-], w.prototype, "_previewVolume", 2);
+  h()
+], x.prototype, "_previewTime", 2);
 y([
-  p()
-], w.prototype, "_previewError", 2);
+  h()
+], x.prototype, "_previewVolume", 2);
 y([
-  p()
-], w.prototype, "_audioDuration", 2);
+  h()
+], x.prototype, "_previewError", 2);
 y([
-  p()
-], w.prototype, "_windowStartSec", 2);
+  h()
+], x.prototype, "_audioDuration", 2);
 y([
-  p()
-], w.prototype, "_localWaveform", 2);
+  h()
+], x.prototype, "_windowStartSec", 2);
 y([
-  p()
-], w.prototype, "_isDragging", 2);
+  h()
+], x.prototype, "_localWaveform", 2);
 y([
-  J("audio")
-], w.prototype, "_audioEl", 2);
+  h()
+], x.prototype, "_isDragging", 2);
 y([
-  J(".waveform")
-], w.prototype, "_waveformEl", 2);
-w = y([
+  ee("audio")
+], x.prototype, "_audioEl", 2);
+y([
+  ee(".waveform")
+], x.prototype, "_waveformEl", 2);
+x = y([
   X("ma-dj-deck-cue")
-], w);
-var Pt = Object.defineProperty, At = Object.getOwnPropertyDescriptor, P = (t, e, i, r) => {
-  for (var s = r > 1 ? void 0 : r ? At(e, i) : e, a = t.length - 1, n; a >= 0; a--)
-    (n = t[a]) && (s = (r ? n(e, i, s) : n(s)) || s);
-  return r && s && Pt(e, i, s), s;
+], x);
+var Dt = Object.defineProperty, Mt = Object.getOwnPropertyDescriptor, A = (e, t, i, r) => {
+  for (var s = r > 1 ? void 0 : r ? Mt(t, i) : t, a = e.length - 1, o; a >= 0; a--)
+    (o = e[a]) && (s = (r ? o(t, i, s) : o(s)) || s);
+  return r && s && Dt(t, i, s), s;
 };
-const Ce = [
+const Me = [
   { id: "standard", label: "Standard", hint: "Crossfade" },
   { id: "club_bass_swap", label: "Bass-Swap", hint: "Downbeat EQ" },
   { id: "quick_cut", label: "Quick-Cut", hint: "1.5s Drop" },
   { id: "echo_out", label: "Echo-Out", hint: "Delay Tail" }
-], Et = [
-  { id: "off", label: "Aus" },
-  { id: "silence", label: "Stille" },
-  { id: "quiet_intro", label: "Leise" },
-  { id: "aggressive", label: "Aggressiv" },
-  { id: "drum_beat", label: "Drum Beat" }
-], Tt = [
-  { id: "off", label: "Aus" },
-  { id: "silence", label: "Stille" },
-  { id: "energy_drop", label: "Energy Drop" }
-];
+], It = [
+  "off",
+  "silence",
+  "quiet_intro",
+  "aggressive",
+  "drum_beat"
+], Bt = ["off", "silence", "energy_drop"];
 let S = class extends E {
   constructor() {
-    super(...arguments), this.player = null, this.canTransition = !1, this.cuePosition = null, this.bpmCompat = null, this.activeTransition = null, this.nowMs = Date.now(), this.deckA = null, this.deckBAlreadyBuffered = !1, this.transitionPending = !1, this.transitionAcceptedLock = !1, this.transitionFeedback = null;
+    super(...arguments), this.lang = "de", this.player = null, this.canTransition = !1, this.cuePosition = null, this.bpmCompat = null, this.activeTransition = null, this.nowMs = Date.now(), this.deckA = null, this.deckBAlreadyBuffered = !1, this.transitionPending = !1, this.transitionAcceptedLock = !1, this.transitionFeedback = null, this._optimisticVolume = null, this._optimisticVolTimer = null, this._lastPlayerId = null;
   }
-  _emitConfig(t) {
+  disconnectedCallback() {
+    this._clearOptimisticVolume(), super.disconnectedCallback();
+  }
+  updated(e) {
+    if (e.has("player")) {
+      const t = this.player?.queue_id ?? null;
+      t !== this._lastPlayerId ? (this._lastPlayerId = t, this._clearOptimisticVolume()) : this._optimisticVolume !== null && this.player?.volume_level !== null && this.player?.volume_level !== void 0 && ie(this.player.volume_level) === this._optimisticVolume && this._clearOptimisticVolume();
+    }
+  }
+  _clearOptimisticVolume() {
+    this._optimisticVolTimer !== null && (window.clearTimeout(this._optimisticVolTimer), this._optimisticVolTimer = null), this._optimisticVolume = null;
+  }
+  _setVolumeLevel(e) {
+    const t = ie(e);
+    this._optimisticVolume = t, this._optimisticVolTimer !== null && window.clearTimeout(this._optimisticVolTimer), this._optimisticVolTimer = window.setTimeout(() => {
+      this._optimisticVolume = null, this._optimisticVolTimer = null;
+    }, 1500), this.dispatchEvent(
+      new CustomEvent("volume-change", {
+        detail: { volume_level: t },
+        bubbles: !0,
+        composed: !0
+      })
+    );
+  }
+  _emitConfig(e) {
     this.dispatchEvent(
-      new CustomEvent("config-change", { detail: t, bubbles: !0, composed: !0 })
+      new CustomEvent("config-change", { detail: e, bubbles: !0, composed: !0 })
     );
   }
   _onTransitionClick() {
@@ -2646,43 +2979,45 @@ let S = class extends E {
       new CustomEvent("trigger-transition", { bubbles: !0, composed: !0 })
     );
   }
-  _onVolumeChange(t) {
-    const e = Number(t.target.value);
-    this.dispatchEvent(
-      new CustomEvent("volume-change", {
-        detail: { volume_level: e },
-        bubbles: !0,
-        composed: !0
-      })
-    );
+  _onVolumeInput(e) {
+    const t = ie(Number(e.target.value));
+    this._optimisticVolume = t, this._optimisticVolTimer !== null && (window.clearTimeout(this._optimisticVolTimer), this._optimisticVolTimer = null);
+  }
+  _onVolumeChange(e) {
+    this._setVolumeLevel(Number(e.target.value));
+  }
+  _onVolumeStep(e) {
+    if (!this.player) return;
+    const t = this._optimisticVolume ?? this.player.volume_level ?? 0;
+    this._setVolumeLevel(t + e);
   }
   _onMuteToggle() {
-    const t = !(this.player?.volume_muted ?? !1);
+    const e = !(this.player?.volume_muted ?? !1);
     this.dispatchEvent(
       new CustomEvent("volume-change", {
-        detail: { volume_muted: t },
+        detail: { volume_muted: e },
         bubbles: !0,
         composed: !0
       })
     );
   }
   render() {
-    const t = this.config, e = this.player?.volume_level ?? 0, i = this.player?.volume_muted ?? !1, r = t.dj_adaptive_transitions, s = r ? this.bpmCompat?.recommendedPreset ?? null : null, a = Ce.find((g) => g.id === t.dj_transition_preset)?.label ?? t.dj_transition_preset, n = wt(this.activeTransition, this.nowMs), o = this.deckA && this.deckA.state === "playing" && this.deckA.flow_active && this.player?.crossfade_enabled && this.deckA.duration && this.deckA.duration > 0 ? Math.max(0, this.deckA.duration - Oe(this.deckA, this.nowMs)) : null, d = !n.active && o !== null && o > t.crossfade_duration && o <= t.crossfade_duration + 15, u = !n.active && o !== null && o > 0 && o <= t.crossfade_duration, _ = t.dj_mode_enabled && !t.crossfade_on_skip, c = !!(this.player && !this.player.crossfade_enabled), h = this.deckBAlreadyBuffered && this.cuePosition === null, x = this.transitionPending || this.transitionAcceptedLock;
-    return l`
+    const e = $(this.lang).mixer, t = this.config, i = ie(this._optimisticVolume ?? this.player?.volume_level ?? 0), r = this.player?.volume_muted ?? !1, s = t.dj_adaptive_transitions, a = s ? this.bpmCompat?.recommendedPreset ?? null : null, o = Me.find((g) => g.id === t.dj_transition_preset)?.label ?? t.dj_transition_preset, l = St(this.activeTransition, this.nowMs), n = this.deckA && this.deckA.state === "playing" && this.deckA.flow_active && this.player?.crossfade_enabled && this.deckA.duration && this.deckA.duration > 0 ? Math.max(0, this.deckA.duration - Re(this.deckA, this.nowMs)) : null, f = !l.active && n !== null && n > t.crossfade_duration && n <= t.crossfade_duration + 15, u = !l.active && n !== null && n > 0 && n <= t.crossfade_duration, c = t.dj_mode_enabled && !t.crossfade_on_skip, w = !!(this.player && !this.player.crossfade_enabled), v = this.deckBAlreadyBuffered && this.cuePosition === null, _ = this.transitionPending || this.transitionAcceptedLock;
+    return d`
       <section class="deck-card mixer">
         <div class="mixer-inner">
           <button
-            class="transition-btn ${x ? "buffering" : ""}"
-            ?disabled=${!this.canTransition || x}
+            class="transition-btn ${_ ? "buffering" : ""}"
+            ?disabled=${!this.canTransition || _}
             @click=${this._onTransitionClick}
           >
-            ${this.transitionPending ? "Prüfe Übergang…" : this.transitionAcceptedLock ? "Übergang gestartet…" : "TRANSITION NOW"}
+            ${this.transitionPending ? e.checkingTransition : this.transitionAcceptedLock ? e.transitionStarted : e.transitionNow}
             <span class="transition-sub">
-              ${this.transitionPending ? "Warte auf Server…" : this.transitionAcceptedLock ? "Doppelklick-Schutz (1,5s)" : this.cuePosition !== null ? `Start ab ${ue(this.cuePosition)}` : "Auto Intro-Skip"}
+              ${this.transitionPending ? e.waitingForServer : this.transitionAcceptedLock ? e.doubleTapGuard : this.cuePosition !== null ? e.startAt(he(this.cuePosition)) : e.autoIntroSkip}
             </span>
           </button>
 
-          ${this.transitionFeedback ? l`
+          ${this.transitionFeedback ? d`
                 <div
                   class="diag-chip ${this.transitionFeedback.kind === "info" ? "info" : this.transitionFeedback.kind === "error" ? "error" : ""}"
                   role="alert"
@@ -2691,55 +3026,55 @@ let S = class extends E {
                 </div>
               ` : ""}
 
-          ${n.active && this.activeTransition ? l`
+          ${l.active && this.activeTransition ? d`
                 <div class="transition-status active" role="status">
                   <div class="ts-top">
-                    <span>⚡ ÜBERGANG GESTARTET</span>
-                    <span class="ts-countdown">~${Math.ceil(n.remainingSec)}s</span>
+                    <span>${e.bannerStarted}</span>
+                    <span class="ts-countdown">~${Math.ceil(l.remainingSec)}s</span>
                   </div>
                   <div class="ts-target" title=${this.activeTransition.targetTitle}>
                     → ${this.activeTransition.targetTitle}
                   </div>
                   <div class="ts-bar">
-                    <div class="ts-bar-fill" style="width: ${n.progressPct.toFixed(1)}%"></div>
+                    <div class="ts-bar-fill" style="width: ${l.progressPct.toFixed(1)}%"></div>
                   </div>
                 </div>
-              ` : u && o !== null ? l`
+              ` : u && n !== null ? d`
                   <div class="transition-status crossfading" role="status">
                     <div class="ts-top">
-                      <span>🌊 CROSSFADE LÄUFT</span>
-                      <span class="ts-countdown">NOCH ${Math.ceil(o)}s</span>
+                      <span>${e.bannerCrossfading}</span>
+                      <span class="ts-countdown">${e.remainingShort(Math.ceil(n))}</span>
                     </div>
                     <div class="ts-bar">
                       <div
                         class="ts-bar-fill"
                         style="width: ${Math.min(
       100,
-      (t.crossfade_duration - o) / Math.max(1, t.crossfade_duration) * 100
+      (t.crossfade_duration - n) / Math.max(1, t.crossfade_duration) * 100
     ).toFixed(1)}%"
                       ></div>
                     </div>
                   </div>
-                ` : d && o !== null ? l`
+                ` : f && n !== null ? d`
                     <div class="transition-status armed" role="status">
                       <div class="ts-top">
-                        <span>⏱ AUTO-CROSSFADE IN</span>
-                        <span class="ts-countdown">${Math.ceil(o - t.crossfade_duration)}s</span>
+                        <span>${e.bannerAutoCrossfadeIn}</span>
+                        <span class="ts-countdown">${Math.ceil(n - t.crossfade_duration)}s</span>
                       </div>
                     </div>
                   ` : ""}
 
-          ${_ || c || h ? l`
+          ${c || w || v ? d`
                 <div class="diag-list">
-                  ${_ ? l`
+                  ${c ? d`
                         <button
                           class="diag-chip"
                           @click=${() => this._emitConfig({ crossfade_on_skip: !0 })}
                         >
-                          ⚠ Skip-Crossfade: AUS – aktivieren
+                          ${e.warnSkipCrossfade}
                         </button>
                       ` : ""}
-                  ${c ? l`
+                  ${w ? d`
                         <button
                           class="diag-chip"
                           @click=${() => this.dispatchEvent(
@@ -2749,36 +3084,36 @@ let S = class extends E {
       })
     )}
                         >
-                          ⚠ Queue-Crossfade: AUS – aktivieren
+                          ${e.warnQueueCrossfade}
                         </button>
                       ` : ""}
-                  ${h ? l`
+                  ${v ? d`
                         <div class="diag-chip info">
-                          ✓ Deck B ist bereits im Flow-Puffer (Übergang läuft bereits)
+                          ${e.infoDeckBBuffered}
                         </div>
                       ` : ""}
                 </div>
               ` : ""}
 
           <div class="section-header">
-            <span class="section-label">Transition Preset</span>
-            ${r ? l`<span class="adaptive-badge">ADAPTIV AKTIV</span>` : ""}
+            <span class="section-label">${e.transitionPreset}</span>
+            ${s ? d`<span class="adaptive-badge">${e.adaptiveActive}</span>` : ""}
           </div>
-          ${r ? l`<div class="adaptive-hint">
-                ${s && this.bpmCompat ? `Auto gewählt: ${this.bpmCompat.label} (${this.bpmCompat.formattedDelta})` : `BPM fehlt – Fallback: ${a}`}
+          ${s ? d`<div class="adaptive-hint">
+                ${a && this.bpmCompat ? e.autoSelected(this.bpmCompat.label, this.bpmCompat.formattedDelta) : e.bpmMissingFallback(o)}
               </div>` : ""}
           <div class="presets-grid">
-            ${Ce.map((g) => {
-      const Re = !r && t.dj_transition_preset === g.id, ve = r && (s ?? t.dj_transition_preset) === g.id;
-      return l`
+            ${Me.map((g) => {
+      const We = !s && t.dj_transition_preset === g.id, we = s && (a ?? t.dj_transition_preset) === g.id;
+      return d`
                 <button
-                  class="preset-pad ${Re ? "active" : ""} ${ve ? "auto-active" : ""}"
-                  ?disabled=${r}
-                  title=${r ? "Deaktiviert solange Adaptive Crossfade aktiv ist (MA wählt automatisch nach BPM)" : `${g.label} – ${g.hint}`}
+                  class="preset-pad ${We ? "active" : ""} ${we ? "auto-active" : ""}"
+                  ?disabled=${s}
+                  title=${s ? e.presetDisabledTooltip : `${g.label} – ${g.hint}`}
                   @click=${() => this._emitConfig({ dj_transition_preset: g.id })}
                 >
                   <span class="preset-name">${g.label}</span>
-                  <span class="preset-hint">${ve ? "AUTO" : g.hint}</span>
+                  <span class="preset-hint">${we ? "AUTO" : g.hint}</span>
                 </button>
               `;
     })}
@@ -2787,26 +3122,24 @@ let S = class extends E {
           <div class="smart-toggles">
             <button
               class="toggle-chip ${t.dj_adaptive_transitions ? "active" : ""}"
-              title="Wählt Preset automatisch nach BPM-Differenz: ≤12% Bass-Swap, ≤20% Echo-Out, >20% Quick-Cut"
+              title=${e.adaptiveCrossfadeTooltip}
               @click=${() => this._emitConfig({ dj_adaptive_transitions: !t.dj_adaptive_transitions })}
             >
               Adaptive Crossfade
             </button>
             <button
               class="toggle-chip ${t.dj_bpm_sync ? "active" : ""}"
-              title="Passt Tempo von Deck B beim Bass-Swap leicht an Deck A an (max. ±6%)"
+              title=${e.bpmSyncTooltip}
               @click=${() => this._emitConfig({ dj_bpm_sync: !t.dj_bpm_sync })}
             >
               BPM Sync
             </button>
           </div>
-          <div class="adaptive-hint">
-            Adaptive Crossfade: ≤12% Bass-Swap · ≤20% Echo-Out · &gt;20% Quick-Cut · BPM Sync: ±6%
-          </div>
+          <div class="adaptive-hint">${e.smartTogglesHint}</div>
 
           <div class="selects-row">
             <div class="mini-field">
-              <label for="intro-select">Intro-Skip</label>
+              <label for="intro-select">${e.introSkipLabel}</label>
               <select
                 id="intro-select"
                 .value=${t.dj_intro_skip_mode}
@@ -2814,14 +3147,14 @@ let S = class extends E {
       dj_intro_skip_mode: g.target.value
     })}
               >
-                ${Et.map(
-      (g) => l`<option value=${g.id} ?selected=${t.dj_intro_skip_mode === g.id}>${g.label}</option>`
+                ${It.map(
+      (g) => d`<option value=${g} ?selected=${t.dj_intro_skip_mode === g}>${e.introOptions[g]}</option>`
     )}
               </select>
             </div>
 
             <div class="mini-field">
-              <label for="outro-select">Outro-Trim</label>
+              <label for="outro-select">${e.outroTrimLabel}</label>
               <select
                 id="outro-select"
                 .value=${t.dj_outro_trim_mode}
@@ -2829,8 +3162,8 @@ let S = class extends E {
       dj_outro_trim_mode: g.target.value
     })}
               >
-                ${Tt.map(
-      (g) => l`<option value=${g.id} ?selected=${t.dj_outro_trim_mode === g.id}>${g.label}</option>`
+                ${Bt.map(
+      (g) => d`<option value=${g} ?selected=${t.dj_outro_trim_mode === g}>${e.outroOptions[g]}</option>`
     )}
               </select>
             </div>
@@ -2838,22 +3171,45 @@ let S = class extends E {
 
           <div class="volume-section">
             <div class="fader-wrap">
-              <span class="section-label">MASTER</span>
+              <span class="section-label">${e.masterLabel}</span>
               <input
                 class="fader-vertical"
                 type="range"
                 min="0"
                 max="100"
                 step="1"
-                .value=${String(e)}
+                .value=${String(i)}
+                @input=${this._onVolumeInput}
                 @change=${this._onVolumeChange}
-                aria-label="Master Volume"
+                aria-label=${e.masterVolumeAriaLabel}
               />
             </div>
             <div class="vol-controls">
-              <span class="vol-value">${e}%</span>
-              <button class="mute-btn ${i ? "muted" : ""}" @click=${this._onMuteToggle}>
-                ${i ? "🔇 MUTED" : "🔊 MUTE"}
+              <div class="vol-stepper">
+                <button
+                  type="button"
+                  class="vol-step-btn"
+                  ?disabled=${!this.player || i <= 0}
+                  title=${e.volumeDownLabel}
+                  aria-label=${e.volumeDownLabel}
+                  @click=${() => this._onVolumeStep(-1)}
+                >−</button>
+                <span class="vol-value">${i}%</span>
+                <button
+                  type="button"
+                  class="vol-step-btn"
+                  ?disabled=${!this.player || i >= 100}
+                  title=${e.volumeUpLabel}
+                  aria-label=${e.volumeUpLabel}
+                  @click=${() => this._onVolumeStep(1)}
+                >+</button>
+              </div>
+              <button
+                class="mute-btn ${r ? "muted" : ""}"
+                title=${r ? e.unmuteTitle : e.muteTitle}
+                @click=${this._onMuteToggle}
+              >
+                ${r ? e.mutedBtn : e.muteBtn}
               </button>
             </div>
           </div>
@@ -2863,8 +3219,8 @@ let S = class extends E {
   }
 };
 S.styles = [
-  ee,
-  G`
+  te,
+  Y`
       :host {
         display: block;
         min-height: 0;
@@ -3214,10 +3570,52 @@ S.styles = [
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        flex: 1;
+        flex: 1.4;
+        min-width: 0;
+      }
+
+      .vol-stepper {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+      }
+
+      .vol-step-btn {
+        min-width: 36px;
+        height: 34px;
+        border-radius: 7px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface);
+        color: var(--dj-text);
+        font-family: var(--dj-mono);
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+      }
+
+      .vol-step-btn:hover:not(:disabled) {
+        border-color: var(--dj-deck-a);
+        background: var(--dj-deck-a-dim);
+        color: var(--dj-deck-a);
+      }
+
+      .vol-step-btn:active:not(:disabled) {
+        transform: scale(0.95);
+      }
+
+      .vol-step-btn:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
       }
 
       .vol-value {
+        min-width: 54px;
+        text-align: center;
         font-family: var(--dj-mono);
         font-size: 20px;
         font-weight: 900;
@@ -3243,80 +3641,86 @@ S.styles = [
       }
     `
 ];
-P([
-  f({ type: Object })
+A([
+  p({ type: String })
+], S.prototype, "lang", 2);
+A([
+  p({ type: Object })
 ], S.prototype, "config", 2);
-P([
-  f({ type: Object })
+A([
+  p({ type: Object })
 ], S.prototype, "player", 2);
-P([
-  f({ type: Boolean })
+A([
+  p({ type: Boolean })
 ], S.prototype, "canTransition", 2);
-P([
-  f({ type: Number })
+A([
+  p({ type: Number })
 ], S.prototype, "cuePosition", 2);
-P([
-  f({ type: Object })
+A([
+  p({ type: Object })
 ], S.prototype, "bpmCompat", 2);
-P([
-  f({ type: Object })
+A([
+  p({ type: Object })
 ], S.prototype, "activeTransition", 2);
-P([
-  f({ type: Number })
+A([
+  p({ type: Number })
 ], S.prototype, "nowMs", 2);
-P([
-  f({ type: Object })
+A([
+  p({ type: Object })
 ], S.prototype, "deckA", 2);
-P([
-  f({ type: Boolean })
+A([
+  p({ type: Boolean })
 ], S.prototype, "deckBAlreadyBuffered", 2);
-P([
-  f({ type: Boolean })
+A([
+  p({ type: Boolean })
 ], S.prototype, "transitionPending", 2);
-P([
-  f({ type: Boolean })
+A([
+  p({ type: Boolean })
 ], S.prototype, "transitionAcceptedLock", 2);
-P([
-  f({ type: Object })
+A([
+  p({ type: Object })
 ], S.prototype, "transitionFeedback", 2);
-S = P([
+A([
+  h()
+], S.prototype, "_optimisticVolume", 2);
+S = A([
   X("ma-dj-mixer-center")
 ], S);
-var Ct = Object.defineProperty, Mt = Object.getOwnPropertyDescriptor, j = (t, e, i, r) => {
-  for (var s = r > 1 ? void 0 : r ? Mt(e, i) : e, a = t.length - 1, n; a >= 0; a--)
-    (n = t[a]) && (s = (r ? n(e, i, s) : n(s)) || s);
-  return r && s && Ct(e, i, s), s;
+var Lt = Object.defineProperty, Nt = Object.getOwnPropertyDescriptor, P = (e, t, i, r) => {
+  for (var s = r > 1 ? void 0 : r ? Nt(t, i) : t, a = e.length - 1, o; a >= 0; a--)
+    (o = e[a]) && (s = (r ? o(t, i, s) : o(s)) || s);
+  return r && s && Lt(t, i, s), s;
 };
-const F = 68, re = 28;
-let k = class extends E {
+const U = 68, ae = 28;
+let j = class extends E {
   constructor() {
-    super(...arguments), this.queueItems = [], this.loadedDeckBId = null, this.searchResults = [], this.playlists = [], this.loadingSearch = !1, this.signedImages = {}, this._activeTab = "queue", this._query = "", this._dragSourceId = null, this._dragSourceIdx = -1, this._dropTargetIdx = null, this._activePlaylistId = null, this._dragPointerId = null, this._lastPointerY = 0, this._autoScrollRaf = null, this._autoScrollTick = () => {
+    super(...arguments), this.lang = "de", this.queueItems = [], this.loadedDeckBId = null, this.searchResults = [], this.playlists = [], this.loadingSearch = !1, this.signedImages = {}, this._activeTab = "queue", this._query = "", this._dragSourceId = null, this._dragSourceIdx = -1, this._dropTargetIdx = null, this._activePlaylistId = null, this._dragPointerId = null, this._lastPointerY = 0, this._autoScrollRaf = null, this._autoScrollTick = () => {
       if (this._dragSourceId === null) {
         this._autoScrollRaf = null;
         return;
       }
-      const t = this._scrollEl;
-      if (t) {
-        const e = t.getBoundingClientRect();
+      const e = this._scrollEl;
+      if (e) {
+        const t = e.getBoundingClientRect();
         let i = 0;
-        if (this._lastPointerY < e.top + F) {
-          const r = Math.max(0, Math.min(1, (e.top + F - this._lastPointerY) / F));
-          i = -Math.ceil(r * re), this._lastPointerY <= e.top && (i = -re);
-        } else if (this._lastPointerY > e.bottom - F) {
-          const r = Math.max(0, Math.min(1, (this._lastPointerY - (e.bottom - F)) / F));
-          i = Math.ceil(r * re), this._lastPointerY >= e.bottom && (i = re);
+        if (this._lastPointerY < t.top + U) {
+          const r = Math.max(0, Math.min(1, (t.top + U - this._lastPointerY) / U));
+          i = -Math.ceil(r * ae), this._lastPointerY <= t.top && (i = -ae);
+        } else if (this._lastPointerY > t.bottom - U) {
+          const r = Math.max(0, Math.min(1, (this._lastPointerY - (t.bottom - U)) / U));
+          i = Math.ceil(r * ae), this._lastPointerY >= t.bottom && (i = ae);
         }
-        i !== 0 && (t.scrollTop += i, this._updateDropTarget());
+        i !== 0 && (e.scrollTop += i, this._updateDropTarget());
       }
       this._autoScrollRaf = window.requestAnimationFrame(this._autoScrollTick);
-    }, this._onWindowPointerMove = (t) => {
-      this._dragPointerId !== t.pointerId || this._dragSourceId === null || (t.preventDefault(), this._lastPointerY = t.clientY, this._updateDropTarget());
-    }, this._onWindowPointerUp = (t) => {
-      if (this._dragPointerId !== t.pointerId) return;
-      const e = this._dragSourceId, i = this._dragSourceIdx, r = this._dropTargetIdx;
-      this._stopDrag(), e && r !== null && i >= 0 && r !== i && this.dispatchEvent(
+    }, this._onWindowPointerMove = (e) => {
+      this._dragPointerId !== e.pointerId || this._dragSourceId === null || (e.preventDefault(), this._lastPointerY = e.clientY, this._updateDropTarget());
+    }, this._onWindowPointerUp = (e) => {
+      if (this._dragPointerId !== e.pointerId) return;
+      const t = this._dragSourceId, i = this._dragSourceIdx, r = this._dropTargetIdx;
+      this._stopDrag(), t && r !== null && i >= 0 && r !== i && this.dispatchEvent(
         new CustomEvent("queue-move", {
-          detail: { queue_item_id: e, pos_shift: r - i },
+          detail: { queue_item_id: t, pos_shift: r - i },
           bubbles: !0,
           composed: !0
         })
@@ -3328,16 +3732,16 @@ let k = class extends E {
   disconnectedCallback() {
     this._stopDrag(), super.disconnectedCallback();
   }
-  _img(t) {
-    if (!t) return null;
-    const e = this.signedImages[t] ?? t;
-    return $(e) ? e : null;
+  _img(e) {
+    if (!e) return null;
+    const t = this.signedImages[e] ?? e;
+    return T(t) ? t : null;
   }
-  _switchTab(t) {
-    this._activeTab = t, t === "search" && this.playlists.length === 0 && this.dispatchEvent(new CustomEvent("load-playlists", { bubbles: !0, composed: !0 }));
+  _switchTab(e) {
+    this._activeTab = e, e === "search" && this.playlists.length === 0 && this.dispatchEvent(new CustomEvent("load-playlists", { bubbles: !0, composed: !0 }));
   }
-  _onSearchSubmit(t) {
-    t.preventDefault(), this._activePlaylistId = null, this.dispatchEvent(
+  _onSearchSubmit(e) {
+    e.preventDefault(), this._activePlaylistId = null, this.dispatchEvent(
       new CustomEvent("search-tracks", {
         detail: this._query.trim(),
         bubbles: !0,
@@ -3345,104 +3749,105 @@ let k = class extends E {
       })
     );
   }
-  _onPlaylistClick(t) {
-    this._activePlaylistId = t.item_id, this.dispatchEvent(
-      new CustomEvent("select-playlist", { detail: t, bubbles: !0, composed: !0 })
+  _onPlaylistClick(e) {
+    this._activePlaylistId = e.item_id, this.dispatchEvent(
+      new CustomEvent("select-playlist", { detail: e, bubbles: !0, composed: !0 })
     );
   }
   _updateDropTarget() {
-    const t = Array.from(this.renderRoot.querySelectorAll(".track-row[data-queue-idx]"));
-    if (t.length === 0) {
+    const e = Array.from(this.renderRoot.querySelectorAll(".track-row[data-queue-idx]"));
+    if (e.length === 0) {
       this._dropTargetIdx = null;
       return;
     }
-    let e = 0;
-    for (const i of t) {
+    let t = 0;
+    for (const i of e) {
       const r = i.getBoundingClientRect(), s = Number(i.dataset.queueIdx ?? 0), a = r.top + r.height / 2;
       if (this._lastPointerY >= a)
-        e = s;
+        t = s;
       else {
-        e = s;
+        t = s;
         break;
       }
     }
-    this._dropTargetIdx = Math.max(0, Math.min(this.queueItems.length - 1, e));
+    this._dropTargetIdx = Math.max(0, Math.min(this.queueItems.length - 1, t));
   }
-  _onHandlePointerDown(t, e, i) {
-    i.preventDefault(), i.stopPropagation(), i.currentTarget.setPointerCapture(i.pointerId), this._dragPointerId = i.pointerId, this._dragSourceId = t.queue_item_id, this._dragSourceIdx = e, this._dropTargetIdx = e, this._lastPointerY = i.clientY, window.addEventListener("pointermove", this._onWindowPointerMove), window.addEventListener("pointerup", this._onWindowPointerUp), window.addEventListener("pointercancel", this._onWindowPointerCancel), this._autoScrollRaf === null && (this._autoScrollRaf = window.requestAnimationFrame(this._autoScrollTick));
+  _onHandlePointerDown(e, t, i) {
+    i.preventDefault(), i.stopPropagation(), i.currentTarget.setPointerCapture(i.pointerId), this._dragPointerId = i.pointerId, this._dragSourceId = e.queue_item_id, this._dragSourceIdx = t, this._dropTargetIdx = t, this._lastPointerY = i.clientY, window.addEventListener("pointermove", this._onWindowPointerMove), window.addEventListener("pointerup", this._onWindowPointerUp), window.addEventListener("pointercancel", this._onWindowPointerCancel), this._autoScrollRaf === null && (this._autoScrollRaf = window.requestAnimationFrame(this._autoScrollTick));
   }
   _stopDrag() {
     this._autoScrollRaf !== null && (window.cancelAnimationFrame(this._autoScrollRaf), this._autoScrollRaf = null), window.removeEventListener("pointermove", this._onWindowPointerMove), window.removeEventListener("pointerup", this._onWindowPointerUp), window.removeEventListener("pointercancel", this._onWindowPointerCancel), this._dragPointerId = null, this._dragSourceId = null, this._dragSourceIdx = -1, this._dropTargetIdx = null;
   }
   _renderQueueTab() {
+    const e = $(this.lang).queue;
     if (this.queueItems.length === 0)
-      return l`<div class="empty-hint">Keine kommenden Tracks in der Warteschlange.</div>`;
+      return d`<div class="empty-hint">${e.emptyQueue}</div>`;
     const t = this._dragSourceId !== null;
-    return l`
-      ${t && this._dropTargetIdx !== null ? l`<div class="drag-banner">
-            Verschieben → Position #${this._dropTargetIdx + 1} (oben/unten am Rand halten zum schnellen Scrollen)
+    return d`
+      ${t && this._dropTargetIdx !== null ? d`<div class="drag-banner">
+            ${e.dragBanner(this._dropTargetIdx + 1)}
           </div>` : m}
       <div class="track-list">
-        ${this.queueItems.map((e, i) => {
-      const r = e.queue_item_id === this.loadedDeckBId, s = e.queue_item_id === this._dragSourceId, a = t && this._dropTargetIdx === i && i < this._dragSourceIdx, n = t && this._dropTargetIdx === i && i > this._dragSourceIdx, o = this._img(e.image_url);
-      return l`
+        ${this.queueItems.map((i, r) => {
+      const s = i.queue_item_id === this.loadedDeckBId, a = i.queue_item_id === this._dragSourceId, o = t && this._dropTargetIdx === r && r < this._dragSourceIdx, l = t && this._dropTargetIdx === r && r > this._dragSourceIdx, n = this._img(i.image_url);
+      return d`
             <div
-              class="track-row ${r ? "loaded-b" : ""} ${s ? "dragging" : ""} ${a ? "drop-before" : ""} ${n ? "drop-after" : ""}"
-              data-queue-idx=${String(i)}
-              data-drop-label=${`→ Pos #${i + 1}`}
+              class="track-row ${s ? "loaded-b" : ""} ${a ? "dragging" : ""} ${o ? "drop-before" : ""} ${l ? "drop-after" : ""}"
+              data-queue-idx=${String(r)}
+              data-drop-label=${`→ Pos #${r + 1}`}
             >
               <div class="row-main">
                 <span
                   class="drag-handle"
-                  title="Ziehen zum Umsortieren (am Rand schnell scrollen)"
-                  @pointerdown=${(d) => this._onHandlePointerDown(e, i, d)}
+                  title=${e.dragHandleTitle}
+                  @pointerdown=${(f) => this._onHandlePointerDown(i, r, f)}
                 >⋮⋮</span>
                 <div class="row-cover">
-                  ${o ? l`<img src=${o} alt=${e.title} />` : "♪"}
+                  ${n ? d`<img src=${n} alt=${i.title} />` : "♪"}
                 </div>
                 <div class="row-info">
-                  <div class="row-title" title=${e.title}>${e.title}</div>
-                  <div class="row-artist" title=${e.artist}>${e.artist || "Unbekannt"}</div>
+                  <div class="row-title" title=${i.title}>${i.title}</div>
+                  <div class="row-artist" title=${i.artist}>${i.artist || e.unknownArtist}</div>
                 </div>
                 <div class="row-meta">
-                  ${e.bpm ? l`<span class="row-bpm">${oe(e.bpm)}</span>` : m}
-                  <span>${M(e.duration)}</span>
+                  ${i.bpm ? d`<span class="row-bpm">${de(i.bpm)}</span>` : m}
+                  <span>${B(i.duration)}</span>
                 </div>
               </div>
               <div class="row-actions">
                 <button
                   class="row-btn deck-b"
-                  title="In Deck B zum Vorhören & Cue setzen laden (ändert Queue nicht)"
+                  title=${e.loadDeckBTitle}
                   @click=${() => this.dispatchEvent(
         new CustomEvent("load-deck-b", {
-          detail: e,
+          detail: i,
           bubbles: !0,
           composed: !0
         })
       )}
                 >
-                  In Deck B
+                  ${e.loadDeckB}
                 </button>
                 <button
                   class="row-btn"
-                  title="Direkt nach dem aktuellen Song einreihen"
+                  title=${e.playNextTitle}
                   @click=${() => this.dispatchEvent(
         new CustomEvent("queue-play-next", {
-          detail: { queue_item_id: e.queue_item_id },
+          detail: { queue_item_id: i.queue_item_id },
           bubbles: !0,
           composed: !0
         })
       )}
                 >
-                  ↑ Als Nächstes
+                  ${e.playNext}
                 </button>
                 <button
                   class="row-btn danger"
-                  title="Aus Warteschlange entfernen"
-                  aria-label="Entfernen"
+                  title=${e.removeTitle}
+                  aria-label=${e.removeAriaLabel}
                   @click=${() => this.dispatchEvent(
         new CustomEvent("queue-remove", {
-          detail: { queue_item_id: e.queue_item_id },
+          detail: { queue_item_id: i.queue_item_id },
           bubbles: !0,
           composed: !0
         })
@@ -3458,25 +3863,26 @@ let k = class extends E {
     `;
   }
   _renderSearchTab() {
-    return l`
+    const e = $(this.lang).queue;
+    return d`
       <form class="search-bar" @submit=${this._onSearchSubmit}>
         <input
           type="search"
-          placeholder="Track oder Interpret über alle MA-Provider suchen…"
+          placeholder=${e.searchPlaceholder}
           .value=${this._query}
           @input=${(t) => {
       this._query = t.target.value;
     }}
         />
         <button class="search-btn" type="submit">
-          ${this.loadingSearch ? "Suche…" : "Suchen"}
+          ${this.loadingSearch ? e.searching : e.search}
         </button>
       </form>
 
-      ${this.playlists.length > 0 ? l`
+      ${this.playlists.length > 0 ? d`
             <div class="playlist-strip">
               ${this.playlists.map(
-      (t) => l`
+      (t) => d`
                   <button
                     class="playlist-chip ${this._activePlaylistId === t.item_id ? "active" : ""}"
                     @click=${() => this._onPlaylistClick(t)}
@@ -3488,31 +3894,31 @@ let k = class extends E {
             </div>
           ` : m}
 
-      ${this.searchResults.length === 0 ? l`<div class="empty-hint">
-            ${this.loadingSearch ? "Ergebnisse werden geladen…" : "Suche starten oder eine Playlist oben auswählen."}
-          </div>` : l`
+      ${this.searchResults.length === 0 ? d`<div class="empty-hint">
+            ${this.loadingSearch ? e.loadingResults : e.emptySearchHint}
+          </div>` : d`
             <div class="track-list">
               ${this.searchResults.map((t) => {
-      const e = this._img(t.image_url);
-      return l`
+      const i = this._img(t.image_url);
+      return d`
                   <div class="track-row">
                     <div class="row-main">
                       <div class="row-cover">
-                        ${e ? l`<img src=${e} alt=${t.title} />` : "♪"}
+                        ${i ? d`<img src=${i} alt=${t.title} />` : "♪"}
                       </div>
                       <div class="row-info">
                         <div class="row-title" title=${t.title}>${t.title}</div>
-                        <div class="row-artist" title=${t.artist}>${t.artist || "Unbekannt"}</div>
+                        <div class="row-artist" title=${t.artist}>${t.artist || e.unknownArtist}</div>
                       </div>
                       <div class="row-meta">
-                        ${t.bpm ? l`<span class="row-bpm">${oe(t.bpm)}</span>` : m}
-                        <span>${M(t.duration)}</span>
+                        ${t.bpm ? d`<span class="row-bpm">${de(t.bpm)}</span>` : m}
+                        <span>${B(t.duration)}</span>
                       </div>
                     </div>
                     <div class="row-actions">
                       <button
                         class="row-btn deck-b"
-                        title="Direkt nach dem aktuellen Song einreihen und in Deck B laden"
+                        title=${e.searchLoadDeckBTitle}
                         @click=${() => this.dispatchEvent(
         new CustomEvent("search-load-deck-b", {
           detail: t,
@@ -3521,11 +3927,11 @@ let k = class extends E {
         })
       )}
                       >
-                        In Deck B (Next)
+                        ${e.searchLoadDeckB}
                       </button>
                       <button
                         class="row-btn"
-                        title="Hinten an die Warteschlange anhängen"
+                        title=${e.searchAddQueueTitle}
                         @click=${() => this.dispatchEvent(
         new CustomEvent("search-add-queue", {
           detail: t,
@@ -3534,7 +3940,7 @@ let k = class extends E {
         })
       )}
                       >
-                        + Warteschlange
+                        ${e.searchAddQueue}
                       </button>
                     </div>
                   </div>
@@ -3545,21 +3951,22 @@ let k = class extends E {
     `;
   }
   render() {
-    return l`
+    const e = $(this.lang).queue;
+    return d`
       <section class="browser-card">
         <div class="tabs-bar">
           <button
             class="tab-btn ${this._activeTab === "queue" ? "active" : ""}"
             @click=${() => this._switchTab("queue")}
           >
-            Warteschlange
+            ${e.tabQueue}
             <span class="tab-count">${this.queueItems.length}</span>
           </button>
           <button
             class="tab-btn ${this._activeTab === "search" ? "active" : ""}"
             @click=${() => this._switchTab("search")}
           >
-            Suche &amp; Playlists
+            ${e.tabSearch}
           </button>
         </div>
         <div class="tab-body">
@@ -3569,9 +3976,9 @@ let k = class extends E {
     `;
   }
 };
-k.styles = [
-  ee,
-  G`
+j.styles = [
+  te,
+  Y`
       :host {
         display: block;
         min-width: 0;
@@ -3923,54 +4330,57 @@ k.styles = [
       }
     `
 ];
-j([
-  f({ type: Array })
-], k.prototype, "queueItems", 2);
-j([
-  f({ type: String })
-], k.prototype, "loadedDeckBId", 2);
-j([
-  f({ type: Array })
-], k.prototype, "searchResults", 2);
-j([
-  f({ type: Array })
-], k.prototype, "playlists", 2);
-j([
-  f({ type: Boolean })
-], k.prototype, "loadingSearch", 2);
-j([
-  f({ type: Object })
-], k.prototype, "signedImages", 2);
-j([
-  p()
-], k.prototype, "_activeTab", 2);
-j([
-  p()
-], k.prototype, "_query", 2);
-j([
-  p()
-], k.prototype, "_dragSourceId", 2);
-j([
-  p()
-], k.prototype, "_dragSourceIdx", 2);
-j([
-  p()
-], k.prototype, "_dropTargetIdx", 2);
-j([
-  p()
-], k.prototype, "_activePlaylistId", 2);
-j([
-  J(".tab-body")
-], k.prototype, "_scrollEl", 2);
-k = j([
+P([
+  p({ type: String })
+], j.prototype, "lang", 2);
+P([
+  p({ type: Array })
+], j.prototype, "queueItems", 2);
+P([
+  p({ type: String })
+], j.prototype, "loadedDeckBId", 2);
+P([
+  p({ type: Array })
+], j.prototype, "searchResults", 2);
+P([
+  p({ type: Array })
+], j.prototype, "playlists", 2);
+P([
+  p({ type: Boolean })
+], j.prototype, "loadingSearch", 2);
+P([
+  p({ type: Object })
+], j.prototype, "signedImages", 2);
+P([
+  h()
+], j.prototype, "_activeTab", 2);
+P([
+  h()
+], j.prototype, "_query", 2);
+P([
+  h()
+], j.prototype, "_dragSourceId", 2);
+P([
+  h()
+], j.prototype, "_dragSourceIdx", 2);
+P([
+  h()
+], j.prototype, "_dropTargetIdx", 2);
+P([
+  h()
+], j.prototype, "_activePlaylistId", 2);
+P([
+  ee(".tab-body")
+], j.prototype, "_scrollEl", 2);
+j = P([
   X("ma-dj-queue-browser")
-], k);
-var It = Object.defineProperty, Dt = Object.getOwnPropertyDescriptor, b = (t, e, i, r) => {
-  for (var s = r > 1 ? void 0 : r ? Dt(e, i) : e, a = t.length - 1, n; a >= 0; a--)
-    (n = t[a]) && (s = (r ? n(e, i, s) : n(s)) || s);
-  return r && s && It(e, i, s), s;
+], j);
+var Ft = Object.defineProperty, qt = Object.getOwnPropertyDescriptor, k = (e, t, i, r) => {
+  for (var s = r > 1 ? void 0 : r ? qt(t, i) : t, a = e.length - 1, o; a >= 0; a--)
+    (o = e[a]) && (s = (r ? o(t, i, s) : o(s)) || s);
+  return r && s && Ft(t, i, s), s;
 };
-const Me = {
+const Ie = {
   dj_mode_enabled: !1,
   flow_master_limiter: !1,
   crossfade_on_skip: !1,
@@ -3981,15 +4391,19 @@ const Me = {
   dj_intro_skip_mode: "off",
   dj_intro_skip_max_seconds: 20,
   dj_outro_trim_mode: "off"
-}, L = 3600, Ie = 12e4;
-let v = class extends E {
+}, V = 3600, Be = 12e4;
+let b = class extends E {
   constructor() {
     super(...arguments), this.narrow = !1, this._state = null, this._wsError = null, this._nowMs = Date.now(), this._manualDeckBId = null, this._cuePosition = null, this._signedImages = {}, this._previewSignedUrl = null, this._previewSignedExpiresAt = 0, this._previewForUri = null, this._previewWindowStart = 0, this._previewRequestToken = 0, this._waveform = null, this._waveformForUri = null, this._searchResults = [], this._playlists = [], this._loadingSearch = !1, this._activeTransition = null, this._transitionPending = !1, this._transitionAcceptedLock = !1, this._transitionFeedback = null, this._unsubState = null, this._tickInterval = null, this._acceptLockTimer = null, this._feedbackTimer = null, this._subscribing = !1, this._signingImages = /* @__PURE__ */ new Set(), this._previewSignSeq = 0;
   }
+  get _lang() {
+    const e = typeof navigator < "u" ? navigator.language : void 0;
+    return _t(this.hass?.language ?? this.hass?.locale?.language, e);
+  }
   connectedCallback() {
     super.connectedCallback(), this._tickInterval = window.setInterval(() => {
-      const t = Date.now();
-      this._nowMs = t, this._activeTransition && t > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1e3 + 2500 && (this._activeTransition = null);
+      const e = Date.now();
+      this._nowMs = e, this._activeTransition && e > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1e3 + 2500 && (this._activeTransition = null);
     }, 250), this._ensureSubscribed();
   }
   disconnectedCallback() {
@@ -4003,16 +4417,16 @@ let v = class extends E {
   _clearTransitionFeedback() {
     this._feedbackTimer !== null && (window.clearTimeout(this._feedbackTimer), this._feedbackTimer = null), this._transitionFeedback = null;
   }
-  _showTransitionFeedback(t) {
-    this._clearTransitionFeedback(), t && (this._transitionFeedback = t, this._feedbackTimer = window.setTimeout(() => {
+  _showTransitionFeedback(e) {
+    this._clearTransitionFeedback(), e && (this._transitionFeedback = e, this._feedbackTimer = window.setTimeout(() => {
       this._transitionFeedback = null, this._feedbackTimer = null;
     }, 7e3));
   }
-  updated(t) {
-    if (t.has("hass") && this.hass && !this._unsubState && !this._subscribing && this._ensureSubscribed(), t.has("_state") && this._state) {
+  updated(e) {
+    if (e.has("hass") && this.hass && !this._unsubState && !this._subscribing && this._ensureSubscribed(), e.has("_state") && this._state) {
       this._signVisibleImages();
-      const e = ie(this._state, this._manualDeckBId);
-      e && e.uri !== this._waveformForUri && (this._waveformForUri = e.uri, this._waveform = null, this._fetchWaveform(e)), e && e.uri !== this._previewForUri && (this._previewSignedUrl = null, this._previewSignedExpiresAt = 0, this._previewWindowStart = 0, this._previewForUri = e.uri, this._presignPreviewForTrack(e, 0, H));
+      const t = se(this._state, this._manualDeckBId);
+      t && t.uri !== this._waveformForUri && (this._waveformForUri = t.uri, this._waveform = null, this._fetchWaveform(t)), t && t.uri !== this._previewForUri && (this._previewSignedUrl = null, this._previewSignedExpiresAt = 0, this._previewWindowStart = 0, this._previewForUri = t.uri, this._presignPreviewForTrack(t, 0, H));
     }
   }
   async _ensureSubscribed() {
@@ -4020,226 +4434,226 @@ let v = class extends E {
       this._subscribing = !0, this._wsError = null;
       try {
         this._unsubState = await this.hass.connection.subscribeMessage(
-          (t) => {
-            this._state = t, this._wsError = null, this._manualDeckBId && t.deck_a?.queue_item_id === this._manualDeckBId && (this._manualDeckBId = null, this._cuePosition = null);
+          (e) => {
+            this._state = e, this._wsError = null, this._manualDeckBId && e.deck_a?.queue_item_id === this._manualDeckBId && (this._manualDeckBId = null, this._cuePosition = null);
           },
           { type: "ma_dj/subscribe_state" }
         );
-      } catch (t) {
-        this._wsError = `HA-WebSocket-Fehler: ${String(t)}`;
+      } catch (e) {
+        this._wsError = $(this._lang).errors.wsFailed(String(e));
       } finally {
         this._subscribing = !1;
       }
     }
   }
-  async _signPath(t, e = L) {
-    if (!t.startsWith("/api/ma_dj/") || $(t)) return t;
+  async _signPath(e, t = V) {
+    if (!e.startsWith("/api/ma_dj/") || T(e)) return e;
     if (!this.hass?.callWS) return null;
     try {
       const i = await this.hass.callWS({
         type: "auth/sign_path",
-        path: t,
-        expires: e
+        path: e,
+        expires: t
       });
-      if (i && $(i.path))
+      if (i && T(i.path))
         return i.path;
     } catch {
     }
     return null;
   }
-  _resolveSafeImageUrl(t) {
-    if (!t) return null;
-    if ($(t)) return t;
-    const e = this._signedImages[t];
-    return e && Date.now() < e.expiresAt && $(e.url) ? e.url : null;
+  _resolveSafeImageUrl(e) {
+    if (!e) return null;
+    if (T(e)) return e;
+    const t = this._signedImages[e];
+    return t && Date.now() < t.expiresAt && T(t.url) ? t.url : null;
   }
   _signVisibleImages() {
-    const t = /* @__PURE__ */ new Set();
-    this._state?.deck_a?.image_url && t.add(this._state.deck_a.image_url);
-    const e = ie(this._state, this._manualDeckBId);
-    e?.image_url && t.add(e.image_url);
+    const e = /* @__PURE__ */ new Set();
+    this._state?.deck_a?.image_url && e.add(this._state.deck_a.image_url);
+    const t = se(this._state, this._manualDeckBId);
+    t?.image_url && e.add(t.image_url);
     for (const r of this._state?.queue_items ?? [])
-      r.image_url && t.add(r.image_url);
+      r.image_url && e.add(r.image_url);
     for (const r of this._searchResults)
-      r.image_url && t.add(r.image_url);
+      r.image_url && e.add(r.image_url);
     const i = Date.now();
-    for (const r of t) {
-      if (!r.startsWith("/api/ma_dj/") || $(r) || this._signingImages.has(r))
+    for (const r of e) {
+      if (!r.startsWith("/api/ma_dj/") || T(r) || this._signingImages.has(r))
         continue;
       const s = this._signedImages[r];
-      s && i < s.expiresAt - Ie || (this._signingImages.add(r), this._signPath(r, L).then((a) => {
+      s && i < s.expiresAt - Be || (this._signingImages.add(r), this._signPath(r, V).then((a) => {
         a && (this._signedImages = {
           ...this._signedImages,
           [r]: {
             url: a,
-            expiresAt: Date.now() + L * 1e3
+            expiresAt: Date.now() + V * 1e3
           }
         }), this._signingImages.delete(r);
       }));
     }
   }
-  async _fetchWaveform(t) {
-    if (!(!this.hass?.callWS || !t.uri || !t.is_seekable))
+  async _fetchWaveform(e) {
+    if (!(!this.hass?.callWS || !e.uri || !e.is_seekable))
       try {
-        const e = await this.hass.callWS({
+        const t = await this.hass.callWS({
           type: "ma_dj/get_waveform",
-          uri: t.uri,
-          provider: t.provider ?? void 0,
-          item_id: t.item_id ?? void 0
+          uri: e.uri,
+          provider: e.provider ?? void 0,
+          item_id: e.item_id ?? void 0
         });
-        this._waveformForUri === t.uri && (this._waveform = e?.waveform ?? null);
+        this._waveformForUri === e.uri && (this._waveform = t?.waveform ?? null);
       } catch {
       }
   }
-  async _presignPreviewForTrack(t, e = 0, i = H) {
-    if (!t.uri || !this.hass?.callWS) return;
-    const r = Math.max(0, Math.floor(e)), s = Math.max(5, Math.min(45, Math.round(i)));
+  async _presignPreviewForTrack(e, t = 0, i = H) {
+    if (!e.uri || !this.hass?.callWS) return;
+    const r = Math.max(0, Math.floor(t)), s = Math.max(5, Math.min(45, Math.round(i)));
     this._previewSignSeq += 1;
-    const a = this._previewSignSeq, n = {
-      uri: t.uri,
+    const a = this._previewSignSeq, o = {
+      uri: e.uri,
       start: r,
       duration: s
     };
-    t.provider && (n.provider = t.provider), t.item_id && (n.item_id = t.item_id);
-    const o = `/api/ma_dj/preview?b64=${yt(JSON.stringify(n))}`, d = await this._signPath(o, L);
-    if (!(a !== this._previewSignSeq || this._previewForUri !== t.uri)) {
-      if (!d) {
+    e.provider && (o.provider = e.provider), e.item_id && (o.item_id = e.item_id);
+    const l = `/api/ma_dj/preview?b64=${Tt(JSON.stringify(o))}`, n = await this._signPath(l, V);
+    if (!(a !== this._previewSignSeq || this._previewForUri !== e.uri)) {
+      if (!n) {
         this._previewSignedUrl = null, this._previewSignedExpiresAt = 0;
         return;
       }
-      this._previewSignedUrl = d, this._previewWindowStart = r, this._previewSignedExpiresAt = Date.now() + L * 1e3 - Ie, this._previewRequestToken += 1;
+      this._previewSignedUrl = n, this._previewWindowStart = r, this._previewSignedExpiresAt = Date.now() + V * 1e3 - Be, this._previewRequestToken += 1;
     }
   }
-  async _onRequestPreview(t) {
-    const e = t.detail, i = "track" in e, r = i ? e.track : e, s = i ? e.start : 0, a = i ? e.duration ?? H : H;
-    this._previewForUri = r.uri, await this._presignPreviewForTrack(r, s, a), this._previewSignedUrl || (this._wsError = "Preview-URL konnte nicht signiert werden.");
+  async _onRequestPreview(e) {
+    const t = e.detail, i = "track" in t, r = i ? t.track : t, s = i ? t.start : 0, a = i ? t.duration ?? H : H;
+    this._previewForUri = r.uri, await this._presignPreviewForTrack(r, s, a), this._previewSignedUrl || (this._wsError = $(this._lang).errors.previewSignFailed);
   }
-  async _onSeekDeckA(t) {
-    const e = this._state?.selected_queue_id;
-    if (!(!e || !this.hass?.callWS))
-      try {
-        await this.hass.callWS({
-          type: "ma_dj/seek",
-          queue_id: e,
-          position: Math.max(0, Math.round(t.detail))
-        });
-      } catch (i) {
-        this._wsError = `Sprung im Track fehlgeschlagen: ${String(i)}`;
-      }
-  }
-  async _onConfigChange(t) {
-    if (this.hass?.callWS)
-      try {
-        await this.hass.callWS({ type: "ma_dj/set_config", values: t });
-      } catch (e) {
-        this._wsError = `Konfiguration konnte nicht gespeichert werden: ${String(e)}`;
-      }
-  }
-  async _onSelectPlayer(t) {
-    const e = t.target.value;
-    !e || !this.hass?.callWS || (this._manualDeckBId = null, this._cuePosition = null, this._activeTransition = null, this._clearTransitionFeedback(), this._deckCue?.stopPreview(), await this.hass.callWS({ type: "ma_dj/select_player", queue_id: e }));
-  }
-  async _onEnableQueueCrossfade() {
+  async _onSeekDeckA(e) {
     const t = this._state?.selected_queue_id;
     if (!(!t || !this.hass?.callWS))
       try {
-        await this.hass.callWS({ type: "ma_dj/set_crossfade", queue_id: t, enabled: !0 });
-      } catch (e) {
-        this._wsError = `Queue-Crossfade konnte nicht aktiviert werden: ${String(e)}`;
+        await this.hass.callWS({
+          type: "ma_dj/seek",
+          queue_id: t,
+          position: Math.max(0, Math.round(e.detail))
+        });
+      } catch (i) {
+        this._wsError = $(this._lang).errors.seekFailed(String(i));
+      }
+  }
+  async _onConfigChange(e) {
+    if (this.hass?.callWS)
+      try {
+        await this.hass.callWS({ type: "ma_dj/set_config", values: e });
+      } catch (t) {
+        this._wsError = $(this._lang).errors.configSaveFailed(String(t));
+      }
+  }
+  async _onSelectPlayer(e) {
+    const t = e.target.value;
+    !t || !this.hass?.callWS || (this._manualDeckBId = null, this._cuePosition = null, this._activeTransition = null, this._clearTransitionFeedback(), this._deckCue?.stopPreview(), await this.hass.callWS({ type: "ma_dj/select_player", queue_id: t }));
+  }
+  async _onEnableQueueCrossfade() {
+    const e = this._state?.selected_queue_id;
+    if (!(!e || !this.hass?.callWS))
+      try {
+        await this.hass.callWS({ type: "ma_dj/set_crossfade", queue_id: e, enabled: !0 });
+      } catch (t) {
+        this._wsError = $(this._lang).errors.enableCrossfadeFailed(String(t));
       }
   }
   async _onTriggerTransition() {
-    const t = this._state?.selected_queue_id, e = this._state?.deck_a ?? null, i = ie(this._state, this._manualDeckBId);
-    if (!t || !e || !i || this._transitionPending || this._transitionAcceptedLock || !this.hass?.callWS)
+    const e = this._state?.selected_queue_id, t = this._state?.deck_a ?? null, i = se(this._state, this._manualDeckBId);
+    if (!e || !t || !i || this._transitionPending || this._transitionAcceptedLock || !this.hass?.callWS)
       return;
     this._deckCue?.stopPreview(), this._transitionPending = !0, this._clearTransitionFeedback();
     const r = {
       type: "ma_dj/trigger_transition",
-      queue_id: t,
-      source_item_id: e.queue_item_id,
+      queue_id: e,
+      source_item_id: t.queue_item_id,
       queue_item_id: i.queue_item_id
     };
     this._cuePosition !== null && i.is_seekable && (r.seek_position = this._cuePosition);
     try {
       const s = await this.hass.callWS(r);
       if (s?.status === "accepted") {
-        const a = this._state?.config ?? Me, n = !a.dj_adaptive_transitions && a.dj_transition_preset === "quick_cut" ? 2 : a.crossfade_duration;
+        const a = this._state?.config ?? Ie, o = !a.dj_adaptive_transitions && a.dj_transition_preset === "quick_cut" ? 2 : a.crossfade_duration;
         this._activeTransition = {
           targetQueueItemId: i.queue_item_id,
           targetTitle: i.title,
           startedAtMs: Date.now(),
-          durationSec: n
+          durationSec: o
         }, this._manualDeckBId = null, this._cuePosition = null, this._setAcceptedLock();
       } else
-        this._showTransitionFeedback(bt(s?.status));
+        this._showTransitionFeedback($t(s?.status, this._lang));
     } catch {
       this._showTransitionFeedback({
         status: "error",
         kind: "error",
-        message: "Übergang konnte nicht gestartet werden (Befehl fehlgeschlagen – kein Hard-Skip-Fallback)."
+        message: $(this._lang).errors.transitionCommandFailed
       });
     } finally {
       this._transitionPending = !1;
     }
   }
-  async _onVolumeChange(t) {
-    const e = this._state?.selected_queue_id;
-    !e || !this.hass?.callWS || await this.hass.callWS({
+  async _onVolumeChange(e) {
+    const t = this._state?.selected_queue_id;
+    !t || !this.hass?.callWS || await this.hass.callWS({
       type: "ma_dj/set_volume",
-      player_id: e,
-      ...t.detail
+      player_id: t,
+      ...e.detail
     });
   }
-  async _onTransport(t) {
-    const e = this._state?.selected_queue_id;
-    !e || !this.hass?.callWS || await this.hass.callWS({
+  async _onTransport(e) {
+    const t = this._state?.selected_queue_id;
+    !t || !this.hass?.callWS || await this.hass.callWS({
       type: "ma_dj/transport",
-      queue_id: e,
-      command: t.detail
+      queue_id: t,
+      command: e.detail
     });
   }
-  _onLoadDeckB(t) {
-    this._manualDeckBId = t.detail.queue_item_id, this._cuePosition = null, this._clearTransitionFeedback();
+  _onLoadDeckB(e) {
+    this._manualDeckBId = e.detail.queue_item_id, this._cuePosition = null, this._clearTransitionFeedback();
   }
-  async _onQueuePlayNext(t) {
-    const e = this._state?.selected_queue_id;
-    !e || !this.hass?.callWS || await this.hass.callWS({
+  async _onQueuePlayNext(e) {
+    const t = this._state?.selected_queue_id;
+    !t || !this.hass?.callWS || await this.hass.callWS({
       type: "ma_dj/queue_action",
       action: "play_next",
-      queue_id: e,
-      queue_item_id: t.detail.queue_item_id
+      queue_id: t,
+      queue_item_id: e.detail.queue_item_id
     });
   }
-  async _onQueueMove(t) {
-    const e = this._state?.selected_queue_id;
-    !e || !this.hass?.callWS || await this.hass.callWS({
+  async _onQueueMove(e) {
+    const t = this._state?.selected_queue_id;
+    !t || !this.hass?.callWS || await this.hass.callWS({
       type: "ma_dj/queue_action",
       action: "move",
-      queue_id: e,
-      queue_item_id: t.detail.queue_item_id,
-      pos_shift: t.detail.pos_shift
+      queue_id: t,
+      queue_item_id: e.detail.queue_item_id,
+      pos_shift: e.detail.pos_shift
     });
   }
-  async _onQueueRemove(t) {
-    const e = this._state?.selected_queue_id;
-    !e || !this.hass?.callWS || (this._manualDeckBId === t.detail.queue_item_id && (this._manualDeckBId = null, this._cuePosition = null), await this.hass.callWS({
+  async _onQueueRemove(e) {
+    const t = this._state?.selected_queue_id;
+    !t || !this.hass?.callWS || (this._manualDeckBId === e.detail.queue_item_id && (this._manualDeckBId = null, this._cuePosition = null), await this.hass.callWS({
       type: "ma_dj/queue_action",
       action: "remove",
-      queue_id: e,
-      queue_item_id: t.detail.queue_item_id
+      queue_id: t,
+      queue_item_id: e.detail.queue_item_id
     }));
   }
-  async _onSearchTracks(t) {
+  async _onSearchTracks(e) {
     if (this.hass?.callWS) {
       this._loadingSearch = !0;
       try {
-        const e = await this.hass.callWS({
+        const t = await this.hass.callWS({
           type: "ma_dj/queue_action",
           action: "search",
-          query: t.detail,
+          query: e.detail,
           limit: 25
         });
-        this._searchResults = e?.tracks ?? [], this._signVisibleImages();
+        this._searchResults = t?.tracks ?? [], this._signVisibleImages();
       } finally {
         this._loadingSearch = !1;
       }
@@ -4247,95 +4661,95 @@ let v = class extends E {
   }
   async _onLoadPlaylists() {
     if (!this.hass?.callWS) return;
-    const t = await this.hass.callWS({
+    const e = await this.hass.callWS({
       type: "ma_dj/queue_action",
       action: "playlists"
     });
-    this._playlists = t?.playlists ?? [];
+    this._playlists = e?.playlists ?? [];
   }
-  async _onSelectPlaylist(t) {
+  async _onSelectPlaylist(e) {
     if (this.hass?.callWS) {
       this._loadingSearch = !0;
       try {
-        const e = await this.hass.callWS({
+        const t = await this.hass.callWS({
           type: "ma_dj/queue_action",
           action: "playlist_tracks",
-          item_id: t.detail.item_id,
-          provider: t.detail.provider
+          item_id: e.detail.item_id,
+          provider: e.detail.provider
         });
-        this._searchResults = e?.tracks ?? [], this._signVisibleImages();
+        this._searchResults = t?.tracks ?? [], this._signVisibleImages();
       } finally {
         this._loadingSearch = !1;
       }
     }
   }
-  async _onSearchLoadDeckB(t) {
-    const e = this._state?.selected_queue_id;
-    if (!e || !this.hass?.callWS) return;
+  async _onSearchLoadDeckB(e) {
+    const t = this._state?.selected_queue_id;
+    if (!t || !this.hass?.callWS) return;
     const i = await this.hass.callWS({
       type: "ma_dj/queue_action",
       action: "play_next",
-      queue_id: e,
-      uri: t.detail.uri
+      queue_id: t,
+      uri: e.detail.uri
     });
     i?.queue_item_id && (this._manualDeckBId = i.queue_item_id, this._cuePosition = null);
   }
-  async _onSearchAddQueue(t) {
-    const e = this._state?.selected_queue_id;
-    !e || !this.hass?.callWS || await this.hass.callWS({
+  async _onSearchAddQueue(e) {
+    const t = this._state?.selected_queue_id;
+    !t || !this.hass?.callWS || await this.hass.callWS({
       type: "ma_dj/queue_action",
       action: "add",
-      queue_id: e,
-      uri: t.detail.uri
+      queue_id: t,
+      uri: e.detail.uri
     });
   }
   _toggleHaMenu() {
     this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: !0, composed: !0 }));
   }
   render() {
-    const t = this._state, e = t?.config ?? Me, i = t?.players ?? [], r = i.find((h) => h.queue_id === t?.selected_queue_id) ?? null, s = t?.deck_a ?? null, a = ie(t, this._manualDeckBId), n = this._resolveSafeImageUrl(s?.image_url), o = this._resolveSafeImageUrl(a?.image_url), d = this._previewForUri === a?.uri && this._previewSignedUrl && Date.now() < this._previewSignedExpiresAt && $(this._previewSignedUrl) ? this._previewSignedUrl : null, u = {};
-    for (const [h, x] of Object.entries(this._signedImages))
-      Date.now() < x.expiresAt && $(x.url) && (u[h] = x.url);
-    const _ = t !== null && !t.connected, c = t?.index_in_buffer !== null && t?.index_in_buffer !== void 0 && a?.index !== null && a?.index !== void 0 && a.index <= t.index_in_buffer && a.queue_item_id !== s?.queue_item_id;
-    return l`
+    const e = this._lang, t = $(e), i = this._state, r = i?.config ?? Ie, s = i?.players ?? [], a = s.find((_) => _.queue_id === i?.selected_queue_id) ?? null, o = i?.deck_a ?? null, l = se(i, this._manualDeckBId), n = this._resolveSafeImageUrl(o?.image_url), f = this._resolveSafeImageUrl(l?.image_url), u = this._previewForUri === l?.uri && this._previewSignedUrl && Date.now() < this._previewSignedExpiresAt && T(this._previewSignedUrl) ? this._previewSignedUrl : null, c = {};
+    for (const [_, g] of Object.entries(this._signedImages))
+      Date.now() < g.expiresAt && T(g.url) && (c[_] = g.url);
+    const w = i !== null && !i.connected, v = i?.index_in_buffer !== null && i?.index_in_buffer !== void 0 && l?.index !== null && l?.index !== void 0 && l.index <= i.index_in_buffer && l.queue_item_id !== o?.queue_item_id;
+    return d`
       <div class="panel-shell">
         <header class="top-bar">
           <div class="brand-group">
-            ${this.narrow ? l`<button class="menu-btn" @click=${this._toggleHaMenu} aria-label="Menü">☰</button>` : m}
+            ${this.narrow ? d`<button class="menu-btn" @click=${this._toggleHaMenu} aria-label=${t.topBar.menuAriaLabel}>☰</button>` : m}
             <span class="brand-title">🎧 DJ Desk</span>
           </div>
 
           <div class="player-selector">
             <select
-              .value=${t?.selected_queue_id ?? ""}
+              .value=${i?.selected_queue_id ?? ""}
               @change=${this._onSelectPlayer}
-              aria-label="Ziel-Player wählen"
+              aria-label=${t.topBar.selectPlayerAriaLabel}
             >
-              ${i.length === 0 ? l`<option value="">Keine Flow-Player verfügbar</option>` : i.map(
-      (h) => l`
-                      <option value=${h.queue_id} ?selected=${h.queue_id === t?.selected_queue_id}>
-                        ${h.display_name}
+              ${s.length === 0 ? d`<option value="">${t.topBar.noPlayers}</option>` : s.map(
+      (_) => d`
+                      <option value=${_.queue_id} ?selected=${_.queue_id === i?.selected_queue_id}>
+                        ${_.display_name}
                       </option>
                     `
     )}
             </select>
-            <span class="badge-flow ${r?.flow_mode ? "" : "off"}">
-              ${r?.flow_mode ? "FLOW" : "XFADE"}
+            <span class="badge-flow ${a?.flow_mode ? "" : "off"}">
+              ${a?.flow_mode ? "FLOW" : "XFADE"}
             </span>
           </div>
 
           <div class="top-controls">
             <button
-              class="master-toggle ${e.dj_mode_enabled ? "active" : ""}"
-              @click=${() => this._onConfigChange({ dj_mode_enabled: !e.dj_mode_enabled })}
+              class="master-toggle ${r.dj_mode_enabled ? "active" : ""}"
+              @click=${() => this._onConfigChange({ dj_mode_enabled: !r.dj_mode_enabled })}
             >
-              DJ-Modus: ${e.dj_mode_enabled ? "AN" : "AUS"}
+              ${t.topBar.djMode}: ${r.dj_mode_enabled ? t.topBar.on : t.topBar.off}
             </button>
 
             <button
-              class="limiter-btn ${e.flow_master_limiter ? "active" : ""}"
-              @click=${() => this._onConfigChange({ flow_master_limiter: !e.flow_master_limiter })}
-              title="Flow Master Limiter"
+              class="limiter-btn ${r.flow_master_limiter ? "active" : ""}"
+              @click=${() => this._onConfigChange({ flow_master_limiter: !r.flow_master_limiter })}
+              title=${t.topBar.limiterTitle}
             >
               <span class="led-dot"></span>
               Limiter
@@ -4348,82 +4762,86 @@ let v = class extends E {
                 min="3"
                 max="15"
                 step="1"
-                .value=${String(e.crossfade_duration)}
-                @change=${(h) => this._onConfigChange({
-      crossfade_duration: mt(
-        Number(h.target.value)
+                .value=${String(r.crossfade_duration)}
+                @change=${(_) => this._onConfigChange({
+      crossfade_duration: xt(
+        Number(_.target.value)
       )
     })}
-                aria-label="Crossfade-Dauer in Sekunden"
+                aria-label=${t.topBar.crossfadeAriaLabel}
               />
-              <span class="cf-val">${e.crossfade_duration}s</span>
+              <span class="cf-val">${r.crossfade_duration}s</span>
             </div>
           </div>
         </header>
 
-        ${_ || this._wsError ? l`
+        ${w || this._wsError ? d`
               <div class="reconnect-banner" role="alert">
                 <span>
-                  <strong>Verbindung unterbrochen:</strong>
-                  ${this._wsError ? this._wsError : `Music-Assistant-Server nicht erreichbar (Versuch ${t?.reconnect_attempt ?? 1}). Reconnect läuft…`}
-                  ${t?.last_error ? ` – ${t.last_error}` : ""}
+                  <strong>${t.banner.disconnectedTitle}</strong>
+                  ${this._wsError ? this._wsError : t.banner.reconnecting(i?.reconnect_attempt ?? 1)}
+                  ${i?.last_error ? ` – ${i.last_error}` : ""}
                 </span>
               </div>
             ` : m}
 
         <main class="decks-grid">
           <ma-dj-deck-live
-            .deck=${s}
+            .lang=${e}
+            .deck=${o}
             .imageUrl=${n}
-            .crossfadeDuration=${e.crossfade_duration}
+            .crossfadeDuration=${r.crossfade_duration}
             .nowMs=${this._nowMs}
             @transport=${this._onTransport}
             @seek=${this._onSeekDeckA}
           ></ma-dj-deck-live>
 
           <ma-dj-mixer-center
-            .config=${e}
-            .player=${r}
-            .canTransition=${!!(t?.connected && t?.selected_queue_id && s && a && s.queue_item_id !== a.queue_item_id)}
+            .lang=${e}
+            .config=${r}
+            .player=${a}
+            .canTransition=${!!(i?.connected && i?.selected_queue_id && o && l && o.queue_item_id !== l.queue_item_id)}
             .cuePosition=${this._cuePosition}
-            .bpmCompat=${Ne(s?.bpm, a?.bpm)}
+            .bpmCompat=${Oe(o?.bpm, l?.bpm, e)}
             .activeTransition=${this._activeTransition}
             .nowMs=${this._nowMs}
-            .deckA=${s}
-            .deckBAlreadyBuffered=${c}
+            .deckA=${o}
+            .deckBAlreadyBuffered=${v}
             .transitionPending=${this._transitionPending}
             .transitionAcceptedLock=${this._transitionAcceptedLock}
             .transitionFeedback=${this._transitionFeedback}
-            @config-change=${(h) => this._onConfigChange(h.detail)}
+            @config-change=${(_) => this._onConfigChange(_.detail)}
             @trigger-transition=${this._onTriggerTransition}
             @enable-queue-crossfade=${this._onEnableQueueCrossfade}
             @volume-change=${this._onVolumeChange}
           ></ma-dj-mixer-center>
 
           <ma-dj-deck-cue
-            .track=${a}
-            .deckABpm=${s?.bpm ?? null}
-            .imageUrl=${o}
-            .previewUrl=${d}
+            .lang=${e}
+            .track=${l}
+            .deckABpm=${o?.bpm ?? null}
+            .imageUrl=${f}
+            .previewUrl=${u}
             .previewWindowStart=${this._previewWindowStart}
             .previewRequestToken=${this._previewRequestToken}
-            .waveform=${this._waveformForUri === a?.uri ? this._waveform : null}
+            .waveform=${this._waveformForUri === l?.uri ? this._waveform : null}
             .cuePosition=${this._cuePosition}
-            .alreadyBuffered=${c}
+            .alreadyBuffered=${v}
             @request-preview=${this._onRequestPreview}
-            @cue-change=${(h) => {
-      this._cuePosition = h.detail, this._clearTransitionFeedback();
+            @cue-change=${(_) => {
+      this._cuePosition = _.detail, this._clearTransitionFeedback();
     }}
           ></ma-dj-deck-cue>
         </main>
 
         <ma-dj-queue-browser
-          .queueItems=${t?.queue_items ?? []}
-          .loadedDeckBId=${a?.queue_item_id ?? null}
+          .lang=${e}
+          .queueItems=${i?.queue_items ?? []}
+          .loadedDeckBId=${l?.queue_item_id ?? null}
           .searchResults=${this._searchResults}
           .playlists=${this._playlists}
           .loadingSearch=${this._loadingSearch}
-          .signedImages=${u}
+          .signedImages=${c}
           @load-deck-b=${this._onLoadDeckB}
           @queue-play-next=${this._onQueuePlayNext}
           @queue-move=${this._onQueueMove}
@@ -4438,79 +4856,79 @@ let v = class extends E {
     `;
   }
 };
-v.styles = [ee];
-b([
-  f({ attribute: !1 })
-], v.prototype, "hass", 2);
-b([
-  f({ type: Boolean })
-], v.prototype, "narrow", 2);
-b([
-  p()
-], v.prototype, "_state", 2);
-b([
-  p()
-], v.prototype, "_wsError", 2);
-b([
-  p()
-], v.prototype, "_nowMs", 2);
-b([
-  p()
-], v.prototype, "_manualDeckBId", 2);
-b([
-  p()
-], v.prototype, "_cuePosition", 2);
-b([
-  p()
-], v.prototype, "_signedImages", 2);
-b([
-  p()
-], v.prototype, "_previewSignedUrl", 2);
-b([
-  p()
-], v.prototype, "_previewSignedExpiresAt", 2);
-b([
-  p()
-], v.prototype, "_previewForUri", 2);
-b([
-  p()
-], v.prototype, "_previewWindowStart", 2);
-b([
-  p()
-], v.prototype, "_previewRequestToken", 2);
-b([
-  p()
-], v.prototype, "_waveform", 2);
-b([
-  p()
-], v.prototype, "_waveformForUri", 2);
-b([
-  p()
-], v.prototype, "_searchResults", 2);
-b([
-  p()
-], v.prototype, "_playlists", 2);
-b([
-  p()
-], v.prototype, "_loadingSearch", 2);
-b([
-  p()
-], v.prototype, "_activeTransition", 2);
-b([
-  p()
-], v.prototype, "_transitionPending", 2);
-b([
-  p()
-], v.prototype, "_transitionAcceptedLock", 2);
-b([
-  p()
-], v.prototype, "_transitionFeedback", 2);
-b([
-  J("ma-dj-deck-cue")
-], v.prototype, "_deckCue", 2);
-v = b([
+b.styles = [te];
+k([
+  p({ attribute: !1 })
+], b.prototype, "hass", 2);
+k([
+  p({ type: Boolean })
+], b.prototype, "narrow", 2);
+k([
+  h()
+], b.prototype, "_state", 2);
+k([
+  h()
+], b.prototype, "_wsError", 2);
+k([
+  h()
+], b.prototype, "_nowMs", 2);
+k([
+  h()
+], b.prototype, "_manualDeckBId", 2);
+k([
+  h()
+], b.prototype, "_cuePosition", 2);
+k([
+  h()
+], b.prototype, "_signedImages", 2);
+k([
+  h()
+], b.prototype, "_previewSignedUrl", 2);
+k([
+  h()
+], b.prototype, "_previewSignedExpiresAt", 2);
+k([
+  h()
+], b.prototype, "_previewForUri", 2);
+k([
+  h()
+], b.prototype, "_previewWindowStart", 2);
+k([
+  h()
+], b.prototype, "_previewRequestToken", 2);
+k([
+  h()
+], b.prototype, "_waveform", 2);
+k([
+  h()
+], b.prototype, "_waveformForUri", 2);
+k([
+  h()
+], b.prototype, "_searchResults", 2);
+k([
+  h()
+], b.prototype, "_playlists", 2);
+k([
+  h()
+], b.prototype, "_loadingSearch", 2);
+k([
+  h()
+], b.prototype, "_activeTransition", 2);
+k([
+  h()
+], b.prototype, "_transitionPending", 2);
+k([
+  h()
+], b.prototype, "_transitionAcceptedLock", 2);
+k([
+  h()
+], b.prototype, "_transitionFeedback", 2);
+k([
+  ee("ma-dj-deck-cue")
+], b.prototype, "_deckCue", 2);
+b = k([
   X("ma-dj-panel")
-], v);
+], b);
 export {
-  v as MaDjPanel
+  b as MaDjPanel
 };

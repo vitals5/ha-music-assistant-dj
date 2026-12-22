@@ -1,3 +1,4 @@
+export type DjLanguage = 'de' | 'en';
 export type DjTransitionPreset = 'standard' | 'club_bass_swap' | 'quick_cut' | 'echo_out';
 export type DjIntroSkipMode = 'off' | 'silence' | 'quiet_intro' | 'aggressive' | 'drum_beat';
 export type DjOutroTrimMode = 'off' | 'silence' | 'energy_drop';
@@ -141,6 +142,7 @@ export interface HomeAssistant {
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
   themes?: { darkMode?: boolean };
   language?: string;
+  locale?: { language?: string };
 }
 
 export type BpmTier = 'green' | 'yellow' | 'red' | 'neutral';
