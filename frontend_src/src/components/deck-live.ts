@@ -359,6 +359,7 @@ export class MaDjDeckLive extends LitElement {
 
   @state() private _seekDragging = false;
   @state() private _seekPreviewSec: number | null = null;
+  @state() private _brokenImageUrl: string | null = null;
 
   @query('.phase-bar') private _phaseBarEl?: HTMLDivElement;
 
@@ -431,11 +432,12 @@ export class MaDjDeckLive extends LitElement {
         : 0;
     const isPlaying = deck.state === 'playing';
     const isLive = Boolean(deck.is_live || !deck.is_seekable);
-    const coverSrc = isSafeMediaUrl(this.imageUrl)
+    const rawCoverSrc = isSafeMediaUrl(this.imageUrl)
       ? this.imageUrl
       : isSafeMediaUrl(deck.image_url)
         ? deck.image_url
         : null;
+    const coverSrc = rawCoverSrc && rawCoverSrc !== this._brokenImageUrl ? rawCoverSrc : null;
 
     return html`
       <section class="deck-card deck-a">
@@ -448,7 +450,9 @@ export class MaDjDeckLive extends LitElement {
 
         <div class="track-header">
           <div class="cover">
-            ${coverSrc ? html`<img src=${coverSrc} alt=${deck.title} />` : '♫'}
+            ${coverSrc
+              ? html`<img src=${coverSrc} alt=${deck.title} @error=${() => { this._brokenImageUrl = coverSrc; }} />`
+              : '♫'}
           </div>
           <div class="track-meta">
             <div class="track-title" title=${deck.title}>${deck.title}</div>

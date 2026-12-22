@@ -548,6 +548,7 @@ export class MaDjDeckCue extends LitElement {
   @state() private _windowStartSec = 0;
   @state() private _localWaveform: number[] | null = null;
   @state() private _isDragging = false;
+  @state() private _brokenImageUrl: string | null = null;
 
   @query('audio') private _audioEl?: HTMLAudioElement;
   @query('.waveform') private _waveformEl?: HTMLDivElement;
@@ -1164,11 +1165,12 @@ export class MaDjDeckCue extends LitElement {
       duration !== null && duration > 0 && this._audioDuration !== null
         ? Math.max(4, Math.min(100 - winStartPct, (this._audioDuration / duration) * 100))
         : 0;
-    const coverSrc = isSafeMediaUrl(this.imageUrl)
+    const rawCoverSrc = isSafeMediaUrl(this.imageUrl)
       ? this.imageUrl
       : isSafeMediaUrl(track.image_url)
         ? track.image_url
         : null;
+    const coverSrc = rawCoverSrc && rawCoverSrc !== this._brokenImageUrl ? rawCoverSrc : null;
 
     return html`
       <section class="deck-card deck-b">
@@ -1206,7 +1208,9 @@ export class MaDjDeckCue extends LitElement {
 
         <div class="track-header">
           <div class="cover">
-            ${coverSrc ? html`<img src=${coverSrc} alt=${track.title} />` : '♪'}
+            ${coverSrc
+              ? html`<img src=${coverSrc} alt=${track.title} @error=${() => { this._brokenImageUrl = coverSrc; }} />`
+              : '♪'}
           </div>
           <div class="track-meta">
             <div class="track-title" title=${track.title}>${track.title}</div>

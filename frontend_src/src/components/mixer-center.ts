@@ -507,6 +507,10 @@ export class MaDjMixerCenter extends LitElement {
     }
   }
 
+  public getTransitionButtonElement(): HTMLElement | null {
+    return this.renderRoot.querySelector<HTMLElement>('.transition-btn');
+  }
+
   private _clearOptimisticVolume(): void {
     if (this._optimisticVolTimer !== null) {
       window.clearTimeout(this._optimisticVolTimer);

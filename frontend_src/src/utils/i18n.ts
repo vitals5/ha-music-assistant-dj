@@ -98,6 +98,12 @@ export interface DjStrings {
     unmuteTitle: string;
     mutedBtn: string;
     muteBtn: string;
+    stickyMixBtn: string;
+    stickyCutBtn: string;
+    stickyJumpToMixerTitle: string;
+    stickyCueBadge: (cue: string) => string;
+    stickyAutoBadge: string;
+    stickyHardCutBadge: string;
   };
   deckCue: {
     empty: string;
@@ -430,6 +436,12 @@ const DE_STRINGS: DjStrings = {
     unmuteTitle: 'Stummschaltung aufheben',
     mutedBtn: '🔇 MUTED',
     muteBtn: '🔊 MUTE',
+    stickyMixBtn: '⚡ MIX',
+    stickyCutBtn: '⚡ CUT',
+    stickyJumpToMixerTitle: 'Zum Mixer & Deck A scrollen',
+    stickyCueBadge: (cue) => `CUE ${cue}`,
+    stickyAutoBadge: 'AUTO',
+    stickyHardCutBadge: 'HARD CUT',
   },
   deckCue: {
     empty: 'Kein nächster Track in der Warteschlange',
@@ -770,6 +782,12 @@ const EN_STRINGS: DjStrings = {
     unmuteTitle: 'Unmute',
     mutedBtn: '🔇 MUTED',
     muteBtn: '🔊 MUTE',
+    stickyMixBtn: '⚡ MIX',
+    stickyCutBtn: '⚡ CUT',
+    stickyJumpToMixerTitle: 'Scroll to Mixer & Deck A',
+    stickyCueBadge: (cue) => `CUE ${cue}`,
+    stickyAutoBadge: 'AUTO',
+    stickyHardCutBadge: 'HARD CUT',
   },
   deckCue: {
     empty: 'No upcoming track in queue',

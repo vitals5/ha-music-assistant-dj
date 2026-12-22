@@ -6,7 +6,7 @@ import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.5.0"
+VERSION: Final = "0.5.1"
 
 # Frontend / sidebar panel registration
 FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")

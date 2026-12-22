@@ -307,6 +307,14 @@ export class MaDjQueueBrowser extends LitElement {
           grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
         }
 
+        .track-row.queue-row.has-pin .row-actions {
+          grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+        }
+
+        .row-btn.pin-btn {
+          min-width: 34px;
+        }
+
         .row-actions .row-btn {
           flex: 1 1 auto;
           text-align: center;
@@ -639,6 +647,7 @@ export class MaDjQueueBrowser extends LitElement {
   @state() private _activePlaylistId: string | null = null;
   @state() private _confirmClearQueue = false;
   @state() private _visibleQueueLimit = QUEUE_RENDER_PAGE_SIZE;
+  @state() private _brokenImages: ReadonlySet<string> = new Set();
 
   @query('.tab-body') private _scrollEl?: HTMLDivElement;
 
@@ -654,7 +663,17 @@ export class MaDjQueueBrowser extends LitElement {
   private _img(url: string | null): string | null {
     if (!url) return null;
     const candidate = this.signedImages[url] ?? url;
-    return isSafeMediaUrl(candidate) ? candidate : null;
+    if (!isSafeMediaUrl(candidate) || this._brokenImages.has(candidate)) {
+      return null;
+    }
+    return candidate;
+  }
+
+  private _onImageError(url: string): void {
+    if (this._brokenImages.has(url)) return;
+    const next = new Set(this._brokenImages);
+    next.add(url);
+    this._brokenImages = next;
   }
 
   private _switchTab(tab: 'queue' | 'search'): void {
@@ -1057,9 +1076,10 @@ export class MaDjQueueBrowser extends LitElement {
           const isDropAfter =
             dragging && this._dropTargetIdx === idx && idx > this._dragSourceIdx;
           const img = this._img(item.image_url);
+          const showPin = Boolean(this.guestModeEnabled || item.pinned);
           return html`
             <div
-              class="track-row queue-row ${isLoaded ? 'loaded-b' : ''} ${isDraggingThis ? 'dragging' : ''} ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}"
+              class="track-row queue-row ${showPin ? 'has-pin' : ''} ${isLoaded ? 'loaded-b' : ''} ${isDraggingThis ? 'dragging' : ''} ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}"
               data-queue-idx=${String(idx)}
               data-drop-label=${`→ Pos #${idx + 1}`}
             >
@@ -1070,7 +1090,9 @@ export class MaDjQueueBrowser extends LitElement {
                   @pointerdown=${(e: PointerEvent) => this._onHandlePointerDown(item, idx, e)}
                 >⋮⋮</span>
                 <div class="row-cover">
-                  ${img ? html`<img src=${img} alt=${item.title} />` : '♪'}
+                  ${img
+                    ? html`<img src=${img} alt=${item.title} @error=${() => this._onImageError(img)} />`
+                    : '♪'}
                 </div>
                 <div class="row-info">
                   <div class="row-title" title=${item.title}>${item.title}</div>
@@ -1091,10 +1113,10 @@ export class MaDjQueueBrowser extends LitElement {
                 </div>
               </div>
               <div class="row-actions">
-                ${this.guestModeEnabled || item.pinned
+                ${showPin
                   ? html`
                       <button
-                        class="row-btn ${item.pinned ? 'deck-b' : ''}"
+                        class="row-btn pin-btn ${item.pinned ? 'deck-b' : ''}"
                         title=${item.pinned ? t.unpinTitle : t.pinTitle}
                         aria-label=${item.pinned ? t.unpinTitle : t.pinTitle}
                         @click=${() =>
@@ -1396,7 +1418,9 @@ export class MaDjQueueBrowser extends LitElement {
                     <div class="track-row ${this._activePlaylistId === pl.item_id ? 'loaded-b' : ''}">
                       <div class="row-main">
                         <div class="row-cover">
-                          ${img ? html`<img src=${img} alt=${pl.name} />` : '♫'}
+                          ${img
+                            ? html`<img src=${img} alt=${pl.name} @error=${() => this._onImageError(img)} />`
+                            : '♫'}
                         </div>
                         <div class="row-info">
                           <div class="row-title" title=${pl.name}>${pl.name}</div>
@@ -1508,7 +1532,9 @@ export class MaDjQueueBrowser extends LitElement {
                   <div class="track-row folder-row" @click=${openFolder}>
                     <div class="row-main">
                       <div class="row-cover">
-                        ${img ? html`<img src=${img} alt=${folder.name} />` : '📂'}
+                        ${img
+                          ? html`<img src=${img} alt=${folder.name} @error=${() => this._onImageError(img)} />`
+                          : '📂'}
                       </div>
                       <div class="row-info">
                         <div class="row-title" title=${folder.name}>${folder.name}</div>
@@ -1589,7 +1615,7 @@ export class MaDjQueueBrowser extends LitElement {
                       <div class="row-main">
                         <div class="row-cover">
                           ${img
-                            ? html`<img src=${img} alt=${track.title} />`
+                            ? html`<img src=${img} alt=${track.title} @error=${() => this._onImageError(img)} />`
                             : isContainer
                               ? '♫'
                               : track.media_type === 'radio'

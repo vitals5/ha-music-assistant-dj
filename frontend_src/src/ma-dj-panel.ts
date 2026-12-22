@@ -22,10 +22,15 @@ import type {
 } from './types';
 import {
   DEFAULT_PREVIEW_WINDOW_SECONDS,
+  WARNING_REMAINING_SECONDS,
   clampCrossfadeDuration,
   computeBpmCompatibility,
+  computeLiveElapsed,
+  computeTransitionCountdown,
   describeFlowTransitionStatus,
   encodeBase64Url,
+  formatCuePoint,
+  formatRemainingTime,
   isSafeMediaUrl,
   resolveDeckBTrack,
 } from './utils/dj-helpers';
@@ -37,6 +42,7 @@ import './components/mixer-center';
 import './components/queue-browser';
 import './components/guest-modal';
 import type { MaDjDeckCue } from './components/deck-cue';
+import type { MaDjMixerCenter } from './components/mixer-center';
 
 const DEFAULT_CONFIG: MaDjConfig = {
   dj_mode_enabled: false,
@@ -97,10 +103,14 @@ export class MaDjPanel extends LitElement {
   @state() private _transitionPending = false;
   @state() private _transitionAcceptedLock = false;
   @state() private _transitionFeedback: TransitionFeedback | null = null;
+  @state() private _mixerTransitionVisible = true;
 
   @query('ma-dj-deck-cue') private _deckCue?: MaDjDeckCue;
+  @query('ma-dj-mixer-center') private _mixerCenter?: MaDjMixerCenter;
 
   private _unsubState: (() => void) | null = null;
+  private _transitionObserver: IntersectionObserver | null = null;
+  private _observedTransitionEl: HTMLElement | null = null;
   private _tickInterval: number | null = null;
   private _acceptLockTimer: number | null = null;
   private _feedbackTimer: number | null = null;
@@ -163,6 +173,11 @@ export class MaDjPanel extends LitElement {
       window.clearTimeout(this._queueFeedbackTimer);
       this._queueFeedbackTimer = null;
     }
+    if (this._transitionObserver) {
+      this._transitionObserver.disconnect();
+      this._transitionObserver = null;
+      this._observedTransitionEl = null;
+    }
     if (this._unsubState) {
       this._unsubState();
       this._unsubState = null;
@@ -211,7 +226,32 @@ export class MaDjPanel extends LitElement {
     }, durationMs);
   }
 
+  private _attachTransitionObserver(): void {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const btn = this._mixerCenter?.getTransitionButtonElement() ?? null;
+    if (!btn || btn === this._observedTransitionEl) return;
+    if (this._transitionObserver) {
+      this._transitionObserver.disconnect();
+    }
+    this._transitionObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry) {
+          this._mixerTransitionVisible = entry.isIntersecting;
+        }
+      },
+      { threshold: 0.05 },
+    );
+    this._transitionObserver.observe(btn);
+    this._observedTransitionEl = btn;
+  }
+
+  private _scrollToMixer(): void {
+    this._mixerCenter?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }
+
   updated(changed: Map<string, unknown>): void {
+    this._attachTransitionObserver();
     if (changed.has('hass') && this.hass && !this._unsubState && !this._subscribing) {
       void this._ensureSubscribed();
     }
@@ -1092,9 +1132,96 @@ export class MaDjPanel extends LitElement {
         deckB.index <= st.index_in_buffer &&
         deckB.queue_item_id !== deckA?.queue_item_id,
     );
+    const canTransition = Boolean(
+      st?.connected &&
+        st?.selected_queue_id &&
+        deckA &&
+        deckB &&
+        deckA.queue_item_id !== deckB.queue_item_id &&
+        (deckB.can_transition !== false || deckB.can_hard_cut !== false),
+    );
+    const manualCd = computeTransitionCountdown(this._activeTransition, this._nowMs);
+    const btnLocked = this._transitionPending || this._transitionAcceptedLock;
+    const deckARemaining =
+      deckA && !deckA.is_live && deckA.duration && deckA.duration > 0
+        ? Math.max(0, deckA.duration - computeLiveElapsed(deckA, this._nowMs))
+        : null;
+    const deckAWarning =
+      deckARemaining !== null && deckARemaining <= WARNING_REMAINING_SECONDS;
+    const involvesLive = Boolean(deckA?.is_live || deckB?.is_live);
+    const isHardCutMode = Boolean(
+      deckA &&
+        deckB &&
+        (deckB.transition_mode === 'hard_cut' ||
+          !deckA.flow_active ||
+          !cfg.dj_mode_enabled ||
+          !activePlayer?.crossfade_enabled ||
+          !cfg.crossfade_on_skip ||
+          (involvesLive && !cfg.dj_live_transitions)),
+    );
+    const showSticky =
+      !this._mixerTransitionVisible &&
+      Boolean((deckA && deckB && deckA.queue_item_id !== deckB.queue_item_id) || manualCd.active);
+    const stickyDeckBSub =
+      this._cuePosition !== null && deckB?.is_seekable && !deckB?.is_live
+        ? t.mixer.stickyCueBadge(formatCuePoint(this._cuePosition))
+        : deckB?.is_live
+          ? 'LIVE'
+          : isHardCutMode
+            ? t.mixer.stickyHardCutBadge
+            : t.mixer.stickyAutoBadge;
+    const stickyMixLabel = manualCd.active
+      ? `${this._activeTransition?.isLiveTarget ? '📡' : '🌊'} ${manualCd.remainingSec}s`
+      : this._transitionPending
+        ? '⏳ …'
+        : this._transitionAcceptedLock
+          ? '✓ …'
+          : isHardCutMode
+            ? t.mixer.stickyCutBtn
+            : t.mixer.stickyMixBtn;
 
     return html`
       <div class="panel-shell">
+        ${showSticky
+          ? html`
+              <div class="sticky-transition-anchor">
+                <div class="sticky-transition-bar ${manualCd.active ? 'active-transition' : ''}">
+                  <button
+                    type="button"
+                    class="sticky-info-btn"
+                    title=${t.mixer.stickyJumpToMixerTitle}
+                    @click=${this._scrollToMixer}
+                  >
+                    <span class="sticky-deck-a ${deckA?.is_live ? 'live' : deckAWarning ? 'warn' : ''}">
+                      ${deckA?.is_live ? '● LIVE' : formatRemainingTime(deckARemaining)}
+                    </span>
+                    <span class="sticky-deck-b">
+                      <span class="sticky-deck-b-title">
+                        → ${deckB?.title ?? this._activeTransition?.targetTitle ?? ''}
+                      </span>
+                      <span class="sticky-deck-b-sub">${stickyDeckBSub}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="sticky-mix-btn ${btnLocked || manualCd.active ? 'buffering' : ''}"
+                    data-sticky-transition
+                    ?disabled=${!canTransition || btnLocked}
+                    @click=${this._onTriggerTransition}
+                  >
+                    ${stickyMixLabel}
+                  </button>
+                </div>
+                ${this._transitionFeedback
+                  ? html`
+                      <div class="sticky-feedback ${this._transitionFeedback.kind}" role="status">
+                        ${this._transitionFeedback.message}
+                      </div>
+                    `
+                  : nothing}
+              </div>
+            `
+          : nothing}
         <header class="top-bar">
           <div class="brand-group">
             ${this.narrow && !isStandalonePwa
@@ -1104,21 +1231,23 @@ export class MaDjPanel extends LitElement {
           </div>
 
           <div class="player-selector">
-            <select
-              .value=${st?.selected_queue_id ?? ''}
-              @change=${this._onSelectPlayer}
-              aria-label=${t.topBar.selectPlayerAriaLabel}
-            >
-              ${players.length === 0
-                ? html`<option value="">${t.topBar.noPlayers}</option>`
-                : players.map(
-                    (p) => html`
-                      <option value=${p.queue_id} ?selected=${p.queue_id === st?.selected_queue_id}>
-                        ${p.display_name}
-                      </option>
-                    `,
-                  )}
-            </select>
+            <div style="flex:1;min-width:0;">
+              <select
+                .value=${st?.selected_queue_id ?? ''}
+                @change=${this._onSelectPlayer}
+                aria-label=${t.topBar.selectPlayerAriaLabel}
+              >
+                ${players.length === 0
+                  ? html`<option value="">${t.topBar.noPlayers}</option>`
+                  : players.map(
+                      (p) => html`
+                        <option value=${p.queue_id} ?selected=${p.queue_id === st?.selected_queue_id}>
+                          ${p.display_name}
+                        </option>
+                      `,
+                    )}
+              </select>
+            </div>
             <span class="badge-flow ${activePlayer?.flow_mode ? '' : 'off'}">
               ${activePlayer?.flow_mode ? 'FLOW' : 'XFADE'}
             </span>
@@ -1257,14 +1386,7 @@ export class MaDjPanel extends LitElement {
             .lang=${lang}
             .config=${cfg}
             .player=${activePlayer}
-            .canTransition=${Boolean(
-              st?.connected &&
-                st?.selected_queue_id &&
-                deckA &&
-                deckB &&
-                deckA.queue_item_id !== deckB.queue_item_id &&
-                (deckB.can_transition !== false || deckB.can_hard_cut !== false),
-            )}
+            .canTransition=${canTransition}
             .cuePosition=${this._cuePosition}
             .bpmCompat=${computeBpmCompatibility(deckA?.bpm, deckB?.bpm, lang)}
             .activeTransition=${this._activeTransition}

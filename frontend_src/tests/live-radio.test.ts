@@ -8,6 +8,8 @@ import '../src/components/mixer-center';
 import type { MaDjMixerCenter } from '../src/components/mixer-center';
 import '../src/components/queue-browser';
 import type { MaDjQueueBrowser } from '../src/components/queue-browser';
+import '../src/ma-dj-panel';
+import type { MaDjPanel } from '../src/ma-dj-panel';
 import type { EnqueueContainerDetail, SearchRequestDetail } from '../src/types';
 
 function makeRadioItem(overrides: Partial<MaDjQueueItem> = {}): MaDjQueueItem {
@@ -623,5 +625,139 @@ describe('clear queue and whole folder/playlist/album enqueue controls', () => {
     expect(el.shadowRoot!.querySelector('[data-queue-load-more]')).toBeNull();
 
     el.remove();
+  });
+
+  it('adds has-pin grid class in guest mode and replaces broken cover images with fallback', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.guestModeEnabled = true;
+    el.queueItems = [
+      makeRadioItem({
+        queue_item_id: 'q1',
+        title: 'Kinder brauchen Träume',
+        image_url: 'https://example.com/missing-cover.jpg',
+        is_live: false,
+        media_type: 'track',
+        duration: 200,
+      }),
+    ];
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const row = el.shadowRoot!.querySelector('.track-row.queue-row')!;
+    expect(row.classList.contains('has-pin')).toBe(true);
+    expect(row.querySelector('.row-btn.pin-btn')).not.toBeNull();
+
+    const img = row.querySelector<HTMLImageElement>('.row-cover img')!;
+    expect(img).not.toBeNull();
+    img.dispatchEvent(new Event('error'));
+    await el.updateComplete;
+
+    expect(row.querySelector('.row-cover img')).toBeNull();
+    expect(row.querySelector('.row-cover')?.textContent?.trim()).toBe('♪');
+
+    el.remove();
+  });
+});
+
+describe('Sticky Mini-Transition-Bar in ma-dj-panel', () => {
+  it('shows sticky bar only when main transition button is scrolled out and triggers transition', async () => {
+    const callWS = vi.fn().mockResolvedValue({ status: 'accepted', ok: true });
+    const panel = document.createElement('ma-dj-panel') as MaDjPanel;
+    const deckA = makeDeckA({ queue_item_id: 'a1', duration: 200, elapsed_time: 120 });
+    const deckB = makeRadioItem({
+      queue_item_id: 'b2',
+      title: 'Kinder brauchen Träume',
+      is_live: false,
+      media_type: 'track',
+      is_seekable: true,
+      can_seek: true,
+      can_transition: true,
+      can_hard_cut: true,
+      transition_mode: 'flow',
+    });
+
+    panel.hass = {
+      language: 'de',
+      callWS,
+      connection: {
+        subscribeMessage: async (cb) => {
+          cb({
+            connected: true,
+            reconnecting: false,
+            reconnect_attempt: 0,
+            last_error: null,
+            selected_queue_id: 'living',
+            players: [
+              {
+                queue_id: 'living',
+                player_id: 'living',
+                display_name: 'Living Room',
+                available: true,
+                active: true,
+                state: 'playing',
+                flow_mode: true,
+                crossfade_available: true,
+                crossfade_enabled: true,
+                smart_fades_active: true,
+                volume_level: 50,
+                volume_muted: false,
+                is_group: false,
+              },
+            ],
+            config: {
+              dj_mode_enabled: true,
+              flow_master_limiter: false,
+              crossfade_on_skip: true,
+              crossfade_duration: 8,
+              dj_transition_preset: 'standard',
+              dj_adaptive_transitions: false,
+              dj_bpm_sync: false,
+              dj_intro_skip_mode: 'off',
+              dj_intro_skip_max_seconds: 20,
+              dj_outro_trim_mode: 'off',
+              dj_live_transitions: false,
+            },
+            deck_a: deckA,
+            deck_b_default: deckB,
+            queue_items: [deckB],
+          } as unknown as Parameters<typeof cb>[0]);
+          return () => {};
+        },
+      },
+    };
+    document.body.appendChild(panel);
+    await panel.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    await panel.updateComplete;
+
+    // Default: main button visible -> no sticky bar
+    expect(panel.shadowRoot!.querySelector('.sticky-transition-bar')).toBeNull();
+
+    // Scrolled past main button -> sticky bar appears
+    (panel as unknown as { _mixerTransitionVisible: boolean })._mixerTransitionVisible = false;
+    await panel.updateComplete;
+
+    const stickyBar = panel.shadowRoot!.querySelector('.sticky-transition-bar')!;
+    expect(stickyBar).not.toBeNull();
+    expect(stickyBar.textContent).toContain('Kinder brauchen Träume');
+    expect(stickyBar.textContent).toContain('-01:');
+
+    const mixBtn = stickyBar.querySelector<HTMLButtonElement>('[data-sticky-transition]')!;
+    expect(mixBtn.disabled).toBe(false);
+    mixBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await panel.updateComplete;
+
+    expect(callWS).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'ma_dj/trigger_transition',
+        queue_id: 'living',
+        source_item_id: 'a1',
+        queue_item_id: 'b2',
+      }),
+    );
+
+    panel.remove();
   });
 });
