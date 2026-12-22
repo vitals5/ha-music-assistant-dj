@@ -758,6 +758,19 @@ describe('Sticky Mini-Transition-Bar in ma-dj-panel', () => {
       }),
     );
 
+    const nowMs = 1_700_000_000_000;
+    (panel as unknown as { _nowMs: number; _activeTransition: unknown })._nowMs = nowMs;
+    (panel as unknown as { _nowMs: number; _activeTransition: unknown })._activeTransition = {
+      startedAtMs: nowMs - 3207,
+      durationSec: 8,
+      targetTitle: 'Nackidei',
+      isLiveTarget: false,
+    };
+    await panel.updateComplete;
+    const label = mixBtn.textContent?.trim() ?? '';
+    expect(label).toBe('🌊 5s');
+    expect(label).not.toContain('.');
+
     panel.remove();
   });
 });

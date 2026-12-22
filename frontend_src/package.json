@@ -1,6 +1,6 @@
 {
   "name": "ha-ma-dj-panel",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Traktor-inspired DJ Desk sidebar panel for Home Assistant and Music Assistant DJ Mode.",
   "type": "module",
   "private": true,

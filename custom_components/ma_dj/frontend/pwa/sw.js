@@ -1,4 +1,4 @@
-const CACHE_NAME = "ma-dj-pwa-v0.5.1";
+const CACHE_NAME = "ma-dj-pwa-v0.5.2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

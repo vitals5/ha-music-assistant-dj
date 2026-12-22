@@ -1171,7 +1171,7 @@ export class MaDjPanel extends LitElement {
             ? t.mixer.stickyHardCutBadge
             : t.mixer.stickyAutoBadge;
     const stickyMixLabel = manualCd.active
-      ? `${this._activeTransition?.isLiveTarget ? '📡' : '🌊'} ${manualCd.remainingSec}s`
+      ? `${this._activeTransition?.isLiveTarget ? '📡' : '🌊'} ${Math.ceil(manualCd.remainingSec)}s`
       : this._transitionPending
         ? '⏳ …'
         : this._transitionAcceptedLock
