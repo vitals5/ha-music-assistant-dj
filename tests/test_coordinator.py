@@ -684,3 +684,128 @@ async def test_stage_next_progressive_set_builder_and_resets(hass: Any) -> None:
         assert coordinator.build_state_snapshot()["staged_count"] == 0
     finally:
         await coordinator.async_stop()
+
+
+async def test_active_transition_pins_deck_b_until_target_genuinely_plays(hass: Any) -> None:
+    """Deck B stays pinned to Song B across optimistic T=0 jump and Song A bounce."""
+    item_a = _sample_track_item("qa", 0, "spotify://track/a", "Song A", 124.0)
+    item_b = _sample_track_item("qb", 1, "spotify://track/b", "Song B", 126.0)
+    item_c = _sample_track_item("qc", 2, "spotify://track/c", "Song C", 128.0)
+    item_d = _sample_track_item("qd", 3, "spotify://track/d", "Song D", 130.0)
+
+    def _queue(idx: int, cur: dict[str, Any], nxt: dict[str, Any] | None, state: str = "playing") -> dict[str, Any]:
+        return {
+            "queue_id": "living",
+            "display_name": "Living Room",
+            "available": True,
+            "active": True,
+            "flow_mode": True,
+            "crossfade_available": True,
+            "crossfade_enabled": True,
+            "state": state,
+            "current_index": idx,
+            "elapsed_time": 10.0,
+            "elapsed_time_last_updated": time.time(),
+            "current_item": cur,
+            "next_item": nxt,
+        }
+
+    fake = _RealMoveMaClient(
+        queues=[_queue(0, item_a, item_b)],
+        players=[{"player_id": "living", "type": "player", "volume_level": 50, "volume_muted": False}],
+        queue_items={"living": [item_a, item_b, item_c, item_d]},
+        core_config={
+            "values": {
+                "dj_mode_enabled": True,
+                "crossfade_on_skip": True,
+                "crossfade_duration": 8,
+                "dj_transition_preset": "standard",
+                "dj_adaptive_transitions": False,
+            }
+        },
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", default_player="living", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        res = await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qb", source_item_id="qa"
+        )
+        assert res == {"status": "accepted", "ok": True}
+
+        # 1. Immediate optimistic jump from MA (_record_flow_skip sets current=B, next=C)
+        fake.emit_event("queue_updated", object_id="living", data=_queue(1, item_b, item_c))
+        await asyncio.sleep(0.05)
+        snap1 = coordinator.build_state_snapshot()
+        assert snap1["active_transition"] is not None
+        assert snap1["active_transition"]["target_item_id"] == "qb"
+        assert snap1["deck_b_default"]["queue_item_id"] == "qb"
+
+        # 2. MA bounces back to Song A while speaker drains buffered audio — even past duration!
+        fake.emit_event("queue_updated", object_id="living", data=_queue(0, item_a, item_b))
+        await asyncio.sleep(0.05)
+        assert coordinator._active_transition is not None
+        coordinator._active_transition["started_at"] = time.time() - 12.0
+        snap2 = coordinator.build_state_snapshot()
+        assert snap2["active_transition"] is not None
+        assert snap2["deck_b_default"]["queue_item_id"] == "qb"
+
+        # 3. Speaker genuinely crosses into Song B after bounce -> unlock & advance to Song C
+        fake.emit_event("queue_updated", object_id="living", data=_queue(1, item_b, item_c))
+        await asyncio.sleep(0.05)
+        snap3 = coordinator.build_state_snapshot()
+        assert snap3["active_transition"] is None
+        assert snap3["deck_b_default"]["queue_item_id"] == "qc"
+
+        # 4. Non-bouncing player clears once wall_elapsed >= duration
+        res2 = await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qc", source_item_id="qb"
+        )
+        assert res2["status"] == "accepted"
+        fake.emit_event("queue_updated", object_id="living", data=_queue(2, item_c, item_d))
+        await asyncio.sleep(0.05)
+        assert coordinator.build_state_snapshot()["deck_b_default"]["queue_item_id"] == "qc"
+        assert coordinator._active_transition is not None
+        coordinator._active_transition["started_at"] = time.time() - 9.0
+        snap4 = coordinator.build_state_snapshot()
+        assert snap4["active_transition"] is None
+        assert snap4["deck_b_default"]["queue_item_id"] == "qd"
+
+        # 5. External skip to a 3rd track, idle/stop, hard cut, and load_deck_b all clear pin
+        await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qd", source_item_id="qc"
+        )
+        assert coordinator._active_transition is not None
+        fake.emit_event("queue_updated", object_id="living", data=_queue(0, item_a, item_b))
+        await asyncio.sleep(0.05)
+        assert coordinator.build_state_snapshot()["active_transition"] is None
+
+        await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qb", source_item_id="qa"
+        )
+        assert coordinator._active_transition is not None
+        fake.emit_event("queue_updated", object_id="living", data=_queue(0, item_a, item_b, state="idle"))
+        await asyncio.sleep(0.05)
+        assert coordinator.build_state_snapshot()["active_transition"] is None
+
+        fake.emit_event("queue_updated", object_id="living", data=_queue(0, item_a, item_b, state="playing"))
+        await asyncio.sleep(0.05)
+        await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qb", source_item_id="qa"
+        )
+        assert coordinator._active_transition is not None
+        await coordinator.async_queue_action("load_deck_b", queue_id="living", queue_item_id="qc")
+        assert coordinator.build_state_snapshot()["active_transition"] is None
+
+        await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qb", source_item_id="qa"
+        )
+        assert coordinator._active_transition is not None
+        hc = await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qb", source_item_id="qa", hard_cut=True
+        )
+        assert hc["status"] == "hard_cut"
+        assert coordinator.build_state_snapshot()["active_transition"] is None
+    finally:
+        await coordinator.async_stop()

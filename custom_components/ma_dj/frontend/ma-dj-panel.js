@@ -45,10 +45,10 @@ const Ri = (e) => new yi(typeof e == "string" ? e : e + "", void 0, yt), be = (e
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const { is: Fi, defineProperty: Ui, getOwnPropertyDescriptor: Oi, getOwnPropertyNames: zi, getOwnPropertySymbols: Hi, getPrototypeOf: Wi } = Object, Oe = globalThis, It = Oe.trustedTypes, Qi = It ? It.emptyScript : "", Vi = Oe.reactiveElementPolyfillSupport, Te = (e, t) => e, Ne = { toAttribute(e, t) {
+const { is: Fi, defineProperty: Ui, getOwnPropertyDescriptor: Oi, getOwnPropertyNames: zi, getOwnPropertySymbols: Hi, getPrototypeOf: Qi } = Object, Oe = globalThis, It = Oe.trustedTypes, Wi = It ? It.emptyScript : "", Vi = Oe.reactiveElementPolyfillSupport, Te = (e, t) => e, Ne = { toAttribute(e, t) {
   switch (t) {
     case Boolean:
-      e = e ? Qi : null;
+      e = e ? Wi : null;
       break;
     case Object:
     case Array:
@@ -104,7 +104,7 @@ let fe = class extends HTMLElement {
   }
   static _$Ei() {
     if (this.hasOwnProperty(Te("elementProperties"))) return;
-    const t = Wi(this);
+    const t = Qi(this);
     t.finalize(), t.l !== void 0 && (this.l = [...t.l]), this.elementProperties = new Map(t.elementProperties);
   }
   static finalize() {
@@ -1456,9 +1456,12 @@ function X(e) {
 }
 function Le(e, t) {
   if (!e) return null;
+  const i = e.active_transition?.target_item_id ?? null;
+  if (i && (!t || t === i) && e.deck_b_default?.queue_item_id === i)
+    return e.deck_b_default;
   if (t) {
-    const i = e.queue_items.find((r) => r.queue_item_id === t);
-    if (i) return i;
+    const r = e.queue_items.find((s) => s.queue_item_id === t);
+    if (r) return r;
     if (e.deck_b_default?.queue_item_id === t)
       return e.deck_b_default;
   }
@@ -2056,7 +2059,7 @@ var kr = Object.defineProperty, xr = Object.getOwnPropertyDescriptor, K = (e, t,
     (a = e[n]) && (s = (r ? a(t, i, s) : a(s)) || s);
   return r && s && kr(t, i, s), s;
 };
-let W = class extends G {
+let Q = class extends G {
   constructor() {
     super(...arguments), this.lang = "de", this.deck = null, this.imageUrl = null, this.crossfadeDuration = 8, this.nowMs = Date.now(), this._seekDragging = !1, this._seekPreviewSec = null, this._brokenImageUrl = null;
   }
@@ -2196,7 +2199,7 @@ let W = class extends G {
     `;
   }
 };
-W.styles = [
+Q.styles = [
   ve,
   be`
       :host {
@@ -2534,34 +2537,34 @@ W.styles = [
 ];
 K([
   v({ type: String })
-], W.prototype, "lang", 2);
+], Q.prototype, "lang", 2);
 K([
   v({ type: Object })
-], W.prototype, "deck", 2);
+], Q.prototype, "deck", 2);
 K([
   v({ type: String })
-], W.prototype, "imageUrl", 2);
+], Q.prototype, "imageUrl", 2);
 K([
   v({ type: Number })
-], W.prototype, "crossfadeDuration", 2);
+], Q.prototype, "crossfadeDuration", 2);
 K([
   v({ type: Number })
-], W.prototype, "nowMs", 2);
+], Q.prototype, "nowMs", 2);
 K([
   w()
-], W.prototype, "_seekDragging", 2);
+], Q.prototype, "_seekDragging", 2);
 K([
   w()
-], W.prototype, "_seekPreviewSec", 2);
+], Q.prototype, "_seekPreviewSec", 2);
 K([
   w()
-], W.prototype, "_brokenImageUrl", 2);
+], Q.prototype, "_brokenImageUrl", 2);
 K([
   _e(".phase-bar")
-], W.prototype, "_phaseBarEl", 2);
-W = K([
+], Q.prototype, "_phaseBarEl", 2);
+Q = K([
   me("ma-dj-deck-live")
-], W);
+], Q);
 var $r = Object.defineProperty, Sr = Object.getOwnPropertyDescriptor, U = (e, t, i, r) => {
   for (var s = r > 1 ? void 0 : r ? Sr(t, i) : t, n = e.length - 1, a; n >= 0; n--)
     (a = e[n]) && (s = (r ? a(t, i, s) : a(s)) || s);
@@ -6069,16 +6072,16 @@ const Ht = Ir(vt);
 function Lr(e) {
   return e && e.__esModule && Object.prototype.hasOwnProperty.call(e, "default") ? e.default : e;
 }
-var he = {}, Ke, Wt;
+var he = {}, Ke, Qt;
 function Dr() {
-  return Wt || (Wt = 1, Ke = function() {
+  return Qt || (Qt = 1, Ke = function() {
     return typeof Promise == "function" && Promise.prototype && Promise.prototype.then;
   }), Ke;
 }
-var Je = {}, ie = {}, Qt;
+var Je = {}, ie = {}, Wt;
 function le() {
-  if (Qt) return ie;
-  Qt = 1;
+  if (Wt) return ie;
+  Wt = 1;
   let e;
   const t = [
     0,
@@ -6880,7 +6883,7 @@ function de() {
   })(at)), at;
 }
 var ai;
-function Wr() {
+function Qr() {
   return ai || (ai = 1, (function(e) {
     const t = le(), i = ji(), r = At(), s = de(), n = Bi(), a = 7973, o = t.getBCHDigit(a);
     function l(f, g, k) {
@@ -6946,7 +6949,7 @@ function Wr() {
   })(nt)), nt;
 }
 var lt = {}, oi;
-function Qr() {
+function Wr() {
   if (oi) return lt;
   oi = 1;
   const e = le(), t = 1335, i = 21522, r = e.getBCHDigit(t);
@@ -7305,7 +7308,7 @@ var fi;
 function Xr() {
   if (fi) return Je;
   fi = 1;
-  const e = le(), t = At(), i = qr(), r = Rr(), s = Nr(), n = Fr(), a = Ur(), o = ji(), l = Hr(), d = Wr(), p = Qr(), h = de(), f = Zr();
+  const e = le(), t = At(), i = qr(), r = Rr(), s = Nr(), n = Fr(), a = Ur(), o = ji(), l = Hr(), d = Qr(), p = Wr(), h = de(), f = Zr();
   function g($, E) {
     const A = $.size, x = n.getPositions(E);
     for (let j = 0; j < x.length; j++) {
@@ -7378,21 +7381,21 @@ function Xr() {
     const x = e.getSymbolTotalCodewords(E), j = o.getTotalCodewordsCount(E, A), P = x - j, y = o.getBlocksCount(E, A), S = x % y, M = y - S, te = Math.floor(x / y), we = Math.floor(P / y), Li = we + 1, Pt = te - we, Di = new l(Pt);
     let He = 0;
     const Be = new Array(y), Ct = new Array(y);
-    let We = 0;
+    let Qe = 0;
     const qi = new Uint8Array($.buffer);
     for (let ce = 0; ce < y; ce++) {
       const Ve = ce < M ? we : Li;
-      Be[ce] = qi.slice(He, He + Ve), Ct[ce] = Di.encode(Be[ce]), He += Ve, We = Math.max(We, Ve);
+      Be[ce] = qi.slice(He, He + Ve), Ct[ce] = Di.encode(Be[ce]), He += Ve, Qe = Math.max(Qe, Ve);
     }
-    const Qe = new Uint8Array(x);
+    const We = new Uint8Array(x);
     let Et = 0, Y, Z;
-    for (Y = 0; Y < We; Y++)
+    for (Y = 0; Y < Qe; Y++)
       for (Z = 0; Z < y; Z++)
-        Y < Be[Z].length && (Qe[Et++] = Be[Z][Y]);
+        Y < Be[Z].length && (We[Et++] = Be[Z][Y]);
     for (Y = 0; Y < Pt; Y++)
       for (Z = 0; Z < y; Z++)
-        Qe[Et++] = Ct[Z][Y];
-    return Qe;
+        We[Et++] = Ct[Z][Y];
+    return We;
   }
   function F($, E, A, x) {
     let j;
@@ -7598,7 +7601,7 @@ var as = Object.defineProperty, os = Object.getOwnPropertyDescriptor, J = (e, t,
     (a = e[n]) && (s = (r ? a(t, i, s) : a(s)) || s);
   return r && s && as(t, i, s), s;
 };
-let Q = class extends G {
+let W = class extends G {
   constructor() {
     super(...arguments), this.lang = "de", this.haOrigin = "", this.pwaContext = null, this.initialTab = "session", this._tab = "session", this._copied = !1, this._fullscreenQr = !1, this._showInstallHelp = !1;
   }
@@ -7995,7 +7998,7 @@ let Q = class extends G {
     `;
   }
 };
-Q.styles = [
+W.styles = [
   ve,
   be`
       :host {
@@ -8390,34 +8393,34 @@ Q.styles = [
 ];
 J([
   v({ type: String })
-], Q.prototype, "lang", 2);
+], W.prototype, "lang", 2);
 J([
   v({ type: Object })
-], Q.prototype, "guest", 2);
+], W.prototype, "guest", 2);
 J([
   v({ type: String })
-], Q.prototype, "haOrigin", 2);
+], W.prototype, "haOrigin", 2);
 J([
   v({ type: Object })
-], Q.prototype, "pwaContext", 2);
+], W.prototype, "pwaContext", 2);
 J([
   v({ type: String })
-], Q.prototype, "initialTab", 2);
+], W.prototype, "initialTab", 2);
 J([
   w()
-], Q.prototype, "_tab", 2);
+], W.prototype, "_tab", 2);
 J([
   w()
-], Q.prototype, "_copied", 2);
+], W.prototype, "_copied", 2);
 J([
   w()
-], Q.prototype, "_fullscreenQr", 2);
+], W.prototype, "_fullscreenQr", 2);
 J([
   w()
-], Q.prototype, "_showInstallHelp", 2);
-Q = J([
+], W.prototype, "_showInstallHelp", 2);
+W = J([
   me("ma-dj-guest-modal")
-], Q);
+], W);
 var ls = Object.defineProperty, ds = Object.getOwnPropertyDescriptor, R = (e, t, i, r) => {
   for (var s = r > 1 ? void 0 : r ? ds(t, i) : t, n = e.length - 1, a; n >= 0; n--)
     (a = e[n]) && (s = (r ? a(t, i, s) : a(s)) || s);
@@ -8449,7 +8452,10 @@ let D = class extends G {
   connectedCallback() {
     super.connectedCallback(), this._tickInterval = window.setInterval(() => {
       const e = Date.now();
-      this._nowMs = e, this._activeTransition && e > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1e3 + 2500 && (this._activeTransition = null);
+      if (this._nowMs = e, this._activeTransition) {
+        const t = this._state?.active_transition ? 45e3 : 2500;
+        e > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1e3 + t && (this._activeTransition = null);
+      }
     }, 250), window.addEventListener("online", this._onWakeResume), document.addEventListener("visibilitychange", this._onWakeResume), this._ensureSubscribed();
   }
   disconnectedCallback() {
@@ -8501,11 +8507,22 @@ let D = class extends G {
         this._unsubState = await this.hass.connection.subscribeMessage(
           (e) => {
             this._state = e, this._wsError = null;
-            const t = this._manualDeckBId, i = e.selected_deck_b_id ?? null;
-            i !== t && (this._manualDeckBId = i, this._cuePosition = null), this._manualDeckBId && e.deck_a?.queue_item_id === this._manualDeckBId && (this._manualDeckBId = null, this._cuePosition = null);
-            const r = e.guest?.guest_deck_b_notice;
-            r && r.id && r.id !== this._seenGuestDeckBNoticeId && (this._seenGuestDeckBNoticeId = r.id, r.queue_item_id && !e.guest?.deck_b_locked && (this._manualDeckBId = r.queue_item_id, this._cuePosition = null), this._guestDeckBToast = I(this._lang).guestHost.guestLoadedDeckBToast(
-              r.title || "Track"
+            const t = e.active_transition;
+            if (t && t.target_item_id) {
+              const n = this._activeTransition?.targetQueueItemId === t.target_item_id ? this._activeTransition.startedAtMs : Math.round(t.started_at * 1e3);
+              this._activeTransition = {
+                targetQueueItemId: t.target_item_id,
+                targetTitle: t.target_title || "",
+                startedAtMs: n,
+                durationSec: t.duration,
+                isLiveTarget: !!t.is_live_target
+              };
+            } else "active_transition" in e && e.active_transition === null && (this._activeTransition = null);
+            const i = this._manualDeckBId, r = e.selected_deck_b_id ?? null;
+            r !== i && (this._manualDeckBId = r, this._cuePosition = null), this._manualDeckBId && e.deck_a?.queue_item_id === this._manualDeckBId && (this._manualDeckBId = null, this._cuePosition = null);
+            const s = e.guest?.guest_deck_b_notice;
+            s && s.id && s.id !== this._seenGuestDeckBNoticeId && (this._seenGuestDeckBNoticeId = s.id, s.queue_item_id && !e.guest?.deck_b_locked && (this._manualDeckBId = s.queue_item_id, this._cuePosition = null), this._guestDeckBToast = I(this._lang).guestHost.guestLoadedDeckBToast(
+              s.title || "Track"
             ), this._guestToastTimer !== null && window.clearTimeout(this._guestToastTimer), this._guestToastTimer = window.setTimeout(() => {
               this._guestDeckBToast = null, this._guestToastTimer = null;
             }, 6e3));
@@ -8697,7 +8714,7 @@ let D = class extends G {
   }
   async _onLoadDeckB(e) {
     const t = this._state?.selected_queue_id, i = e.detail.queue_item_id;
-    if (this._manualDeckBId = i, this._cuePosition = null, this._clearTransitionFeedback(), !t || !this.hass?.callWS) return;
+    if (this._activeTransition && i !== this._activeTransition.targetQueueItemId && (this._activeTransition = null), this._manualDeckBId = i, this._cuePosition = null, this._clearTransitionFeedback(), !t || !this.hass?.callWS) return;
     const r = I(this._lang).queue;
     try {
       await this.hass.callWS({

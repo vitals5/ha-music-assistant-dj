@@ -131,11 +131,11 @@ export class MaDjPanel extends LitElement {
     this._tickInterval = window.setInterval(() => {
       const now = Date.now();
       this._nowMs = now;
-      if (
-        this._activeTransition &&
-        now > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1000 + 2500
-      ) {
-        this._activeTransition = null;
+      if (this._activeTransition) {
+        const ceilingMs = this._state?.active_transition ? 45000 : 2500;
+        if (now > this._activeTransition.startedAtMs + this._activeTransition.durationSec * 1000 + ceilingMs) {
+          this._activeTransition = null;
+        }
       }
     }, 250);
     window.addEventListener('online', this._onWakeResume);
@@ -286,6 +286,22 @@ export class MaDjPanel extends LitElement {
         (snapshot) => {
           this._state = snapshot;
           this._wsError = null;
+          const serverTransition = snapshot.active_transition;
+          if (serverTransition && serverTransition.target_item_id) {
+            const keepStartedAt =
+              this._activeTransition?.targetQueueItemId === serverTransition.target_item_id
+                ? this._activeTransition.startedAtMs
+                : Math.round(serverTransition.started_at * 1000);
+            this._activeTransition = {
+              targetQueueItemId: serverTransition.target_item_id,
+              targetTitle: serverTransition.target_title || '',
+              startedAtMs: keepStartedAt,
+              durationSec: serverTransition.duration,
+              isLiveTarget: Boolean(serverTransition.is_live_target),
+            };
+          } else if ('active_transition' in snapshot && snapshot.active_transition === null) {
+            this._activeTransition = null;
+          }
           const prevDeckBId = this._manualDeckBId;
           const serverDeckBId = snapshot.selected_deck_b_id ?? null;
           if (serverDeckBId !== prevDeckBId) {
@@ -624,6 +640,9 @@ export class MaDjPanel extends LitElement {
   private async _onLoadDeckB(ev: CustomEvent<MaDjQueueItem>): Promise<void> {
     const queueId = this._state?.selected_queue_id;
     const queueItemId = ev.detail.queue_item_id;
+    if (this._activeTransition && queueItemId !== this._activeTransition.targetQueueItemId) {
+      this._activeTransition = null;
+    }
     this._manualDeckBId = queueItemId;
     this._cuePosition = null;
     this._clearTransitionFeedback();

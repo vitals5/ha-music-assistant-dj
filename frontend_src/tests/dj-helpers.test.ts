@@ -318,6 +318,24 @@ describe('playback timing, seekability, and Deck B state helpers', () => {
     expect(resolveDeckBTrack(state, null)?.queue_item_id).toBe('q1');
     expect(resolveDeckBTrack(state, 'q2')?.queue_item_id).toBe('q2');
     expect(resolveDeckBTrack(state, 'missing')?.queue_item_id).toBe('q1');
+
+    // During an active server-tracked flow transition, Deck B stays pinned to deck_b_default
+    // even when queue_items[0] has already advanced to Song C.
+    const pinnedState: MaDjState = {
+      ...state,
+      deck_b_default: t1,
+      queue_items: [t2],
+      active_transition: {
+        source_item_id: 'q0',
+        target_item_id: 'q1',
+        target_title: 'Next',
+        started_at: 1000,
+        duration: 8,
+      },
+    };
+    expect(resolveDeckBTrack(pinnedState, null)?.queue_item_id).toBe('q1');
+    expect(resolveDeckBTrack(pinnedState, 'q1')?.queue_item_id).toBe('q1');
+    expect(resolveDeckBTrack(pinnedState, 'q2')?.queue_item_id).toBe('q2');
   });
 });
 

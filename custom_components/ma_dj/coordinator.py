@@ -469,6 +469,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._dj_config: dict[str, Any] = dict(DEFAULT_DJ_CONFIG)
         self._selected_queue_id: str | None = self.default_player
         self._selected_deck_b_item_id: str | None = None
+        self._active_transition: dict[str, Any] | None = None
+        self._transition_watchdog_task: asyncio.Task[None] | None = None
         self._staged_item_ids: dict[str, list[str]] = {}
         self._last_guest_time_push: float = 0.0
 
@@ -534,10 +536,94 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
             if cleaned not in upcoming_ids:
                 cleaned = None
+        if (
+            cleaned is not None
+            and self._active_transition is not None
+            and cleaned != self._active_transition["target_item_id"]
+        ):
+            self._clear_active_transition()
         changed = cleaned != self._selected_deck_b_item_id
         self._selected_deck_b_item_id = cleaned
         if emit and changed:
             self._emit_state()
+
+    def _clear_active_transition(self) -> bool:
+        """Clear any active flow transition pin and cancel its watchdog task."""
+        had_transition = self._active_transition is not None
+        self._active_transition = None
+        task = self._transition_watchdog_task
+        if task is not None:
+            self._transition_watchdog_task = None
+            if task is not asyncio.current_task() and not task.done():
+                task.cancel()
+        return had_transition
+
+    def _start_transition_watchdog(self, initial_delay: float) -> None:
+        """Schedule background reconciliation so Deck B unlocks when the transition finishes."""
+        existing = self._transition_watchdog_task
+        if existing is not None and existing is not asyncio.current_task() and not existing.done():
+            existing.cancel()
+
+        async def _watchdog() -> None:
+            try:
+                await asyncio.sleep(max(0.2, initial_delay))
+                while self._active_transition is not None and not self._stopping:
+                    if self._reconcile_active_transition():
+                        self._emit_state()
+                        return
+                    await asyncio.sleep(2.0)
+            except asyncio.CancelledError:
+                return
+            finally:
+                if self._transition_watchdog_task is asyncio.current_task():
+                    self._transition_watchdog_task = None
+
+        self._transition_watchdog_task = asyncio.create_task(_watchdog())
+
+    def _reconcile_active_transition(self) -> bool:
+        """Return True and clear active transition once Deck B should advance to Song C."""
+        tr = self._active_transition
+        if tr is None:
+            return False
+        if tr["queue_id"] != self._selected_queue_id:
+            self._clear_active_transition()
+            return True
+        queue = self._queues.get(tr["queue_id"])
+        if queue is None:
+            self._clear_active_transition()
+            return True
+        queue_state = _enum_str(_get_field(queue, "state"), "idle").lower()
+        if queue_state in ("idle", "off"):
+            self._clear_active_transition()
+            return True
+
+        cur_item = _get_field(queue, "current_item")
+        if cur_item is None:
+            cur_idx = _get_field(queue, "current_index")
+            if isinstance(cur_idx, int):
+                cur_item = self._get_queue_item_at(tr["queue_id"], cur_idx)
+        cur_item_id = str(_get_field(cur_item, "queue_item_id") or "") or None
+
+        wall_elapsed = time.time() - float(tr["started_at"])
+        duration = float(tr["duration"])
+        if wall_elapsed >= duration + 45.0:
+            self._clear_active_transition()
+            return True
+        if cur_item_id == tr["source_item_id"]:
+            tr["saw_source_after_accept"] = True
+            return False
+        if cur_item_id == tr["target_item_id"]:
+            if tr["saw_source_after_accept"] and wall_elapsed >= min(1.5, duration * 0.5):
+                self._clear_active_transition()
+                return True
+            if not tr["saw_source_after_accept"] and wall_elapsed >= duration:
+                self._clear_active_transition()
+                return True
+            return False
+        if cur_item_id and cur_item_id not in (tr["source_item_id"], tr["target_item_id"]):
+            self._clear_active_transition()
+            return True
+        return False
 
     def _emit_state(self, *, time_only: bool = False) -> dict[str, Any]:
         """Build state snapshot, update HA coordinator entities, and notify WS/SSE clients."""
@@ -586,6 +672,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_stop(self) -> None:
         """Disconnect cleanly and cancel background tasks."""
         self._stopping = True
+        self._clear_active_transition()
         if self._listener_task is not None:
             self._listener_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -1265,12 +1352,14 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def build_state_snapshot(self) -> dict[str, Any]:
         """Build a JSON-serializable state snapshot for HA entities and the DJ Desk UI."""
+        self._reconcile_active_transition()
         players = self.get_eligible_players()
         queue = self._queues.get(self._selected_queue_id) if self._selected_queue_id else None
         config = dict(self._dj_config)
 
         deck_a: dict[str, Any] | None = None
         deck_b_default: dict[str, Any] | None = None
+        active_transition_payload: dict[str, Any] | None = None
         upcoming_items: list[dict[str, Any]] = []
 
         if queue is not None:
@@ -1378,6 +1467,61 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         crossfade_on_skip=crossfade_on_skip,
                     )
 
+            if (
+                self._active_transition is not None
+                and self._active_transition["queue_id"] == self._selected_queue_id
+            ):
+                tr = self._active_transition
+                target_id = str(tr["target_item_id"])
+                pinned_target = next(
+                    (
+                        it
+                        for it in upcoming_items
+                        if str(it.get("queue_item_id") or "") == target_id
+                    ),
+                    None,
+                )
+                if pinned_target is None:
+                    raw_target = next(
+                        (
+                            it
+                            for it in raw_items
+                            if str(_get_field(it, "queue_item_id") or "") == target_id
+                        ),
+                        None,
+                    )
+                    if raw_target is not None:
+                        abs_target_idx = self._queue_abs_index(
+                            self._selected_queue_id or "", target_id
+                        )
+                        pinned_target = self._serialize_track_item(
+                            raw_target, index=abs_target_idx
+                        )
+                    elif tr.get("target_item") is not None:
+                        pinned_target = dict(tr["target_item"])
+                    if pinned_target is not None:
+                        self._apply_capabilities(
+                            pinned_target,
+                            deck_a=deck_a,
+                            dj_enabled=dj_enabled,
+                            live_transitions=live_transitions,
+                            crossfade_enabled=crossfade_enabled,
+                            crossfade_on_skip=crossfade_on_skip,
+                        )
+                        pinned_target["vote_count"] = self.guest_manager.get_vote_count(target_id)
+                        pinned_target["pinned"] = self.guest_manager.is_pinned(target_id)
+                if pinned_target is not None:
+                    deck_b_default = pinned_target
+                active_transition_payload = {
+                    "source_item_id": tr["source_item_id"],
+                    "target_item_id": target_id,
+                    "target_title": (pinned_target or tr.get("target_item") or {}).get("title")
+                    or "",
+                    "started_at": tr["started_at"],
+                    "duration": tr["duration"],
+                    "is_live_target": bool(tr["is_live_target"]),
+                }
+
         staged_count = (
             self._compute_set_positions(self._selected_queue_id, upcoming_items)
             if self._selected_queue_id
@@ -1408,6 +1552,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "config": config,
             "deck_a": deck_a,
             "deck_b_default": deck_b_default,
+            "active_transition": active_transition_payload,
             "queue_items": upcoming_items,
             "guest": self.guest_manager.build_admin_snapshot(),
         }
@@ -1530,11 +1675,27 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     break
         source_is_live = _is_item_live(source_item) if source_item is not None else False
 
+        target_raw: Any = None
         target_is_live = False
         for candidate in raw_items:
             if str(_get_field(candidate, "queue_item_id")) == str(queue_item_id):
+                target_raw = candidate
                 target_is_live = _is_item_live(candidate)
                 break
+        if target_raw is None:
+            next_item = _get_field(queue, "next_item")
+            if next_item is not None and str(_get_field(next_item, "queue_item_id")) == str(
+                queue_item_id
+            ):
+                target_raw = next_item
+                target_is_live = _is_item_live(next_item)
+        target_snapshot = (
+            self._serialize_track_item(
+                target_raw, index=self._queue_abs_index(queue_id, str(queue_item_id))
+            )
+            if target_raw is not None
+            else None
+        )
         int_seek = (
             0
             if target_is_live
@@ -1550,6 +1711,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if int_seek > 0 and not target_is_live:
                 play_kwargs["seek_position"] = int_seek
             await client.send_command("player_queues/play_index", **play_kwargs)
+            self._clear_active_transition()
             self._selected_deck_b_item_id = None
             await self._refresh_all_state()
             self._emit_state()
@@ -1576,6 +1738,26 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else "not_ready"
         )
         if status == "accepted":
+            adaptive = bool(self._dj_config.get(CONF_DJ_ADAPTIVE_TRANSITIONS, False))
+            preset = str(self._dj_config.get(CONF_DJ_TRANSITION_PRESET, "standard"))
+            cf_dur = float(self._dj_config.get(CONF_CROSSFADE_DURATION, 8))
+            involves_live = source_is_live or target_is_live
+            effective_duration = (
+                2.0
+                if (not adaptive and preset == "quick_cut")
+                else (min(cf_dur, 6.0) if involves_live else cf_dur)
+            )
+            self._active_transition = {
+                "queue_id": queue_id,
+                "source_item_id": str(resolved_source_id),
+                "target_item_id": str(queue_item_id),
+                "target_item": target_snapshot,
+                "started_at": time.time(),
+                "duration": effective_duration,
+                "is_live_target": target_is_live,
+                "saw_source_after_accept": False,
+            }
+            self._start_transition_watchdog(effective_duration + 0.3)
             self._selected_deck_b_item_id = None
             self._emit_state()
             return {"status": "accepted", "ok": True}
@@ -1653,6 +1835,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not queue_id:
                 raise ValueError("queue_id is required for clear")
             await client.send_command("player_queues/clear", queue_id=queue_id)
+            self._clear_active_transition()
             self._selected_deck_b_item_id = None
             self._staged_item_ids[queue_id] = []
             self._queue_items[queue_id] = []
@@ -2279,6 +2462,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_select_queue(self, queue_id: str) -> None:
         """Switch the active target player/queue shown in DJ Desk."""
         self._selected_queue_id = queue_id
+        self._clear_active_transition()
         self._selected_deck_b_item_id = None
         await self._refresh_queue_items(queue_id)
         self._emit_state()

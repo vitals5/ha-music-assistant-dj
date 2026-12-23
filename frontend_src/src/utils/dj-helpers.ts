@@ -347,6 +347,14 @@ export function resolveDeckBTrack(
   manualQueueItemId: string | null,
 ): MaDjQueueItem | null {
   if (!state) return null;
+  const activeTargetId = state.active_transition?.target_item_id ?? null;
+  if (
+    activeTargetId &&
+    (!manualQueueItemId || manualQueueItemId === activeTargetId) &&
+    state.deck_b_default?.queue_item_id === activeTargetId
+  ) {
+    return state.deck_b_default;
+  }
   if (manualQueueItemId) {
     const match = state.queue_items.find((item) => item.queue_item_id === manualQueueItemId);
     if (match) return match;

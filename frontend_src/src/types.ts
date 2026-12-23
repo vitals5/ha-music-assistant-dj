@@ -283,6 +283,15 @@ export interface PwaContext {
   logoutOAuth?: () => Promise<void>;
 }
 
+export interface MaDjServerActiveTransition {
+  source_item_id: string;
+  target_item_id: string;
+  target_title: string;
+  started_at: number;
+  duration: number;
+  is_live_target?: boolean;
+}
+
 export interface MaDjState {
   connected: boolean;
   reconnecting: boolean;
@@ -302,6 +311,7 @@ export interface MaDjState {
   config: MaDjConfig;
   deck_a: MaDjDeckA | null;
   deck_b_default: MaDjQueueItem | null;
+  active_transition?: MaDjServerActiveTransition | null;
   queue_items: MaDjQueueItem[];
   guest?: GuestAdminState;
 }
