@@ -528,7 +528,7 @@ export class MaDjMixerCenter extends LitElement {
     this._optimisticVolTimer = window.setTimeout(() => {
       this._optimisticVolume = null;
       this._optimisticVolTimer = null;
-    }, 1500);
+    }, 3000);
     this.dispatchEvent(
       new CustomEvent('volume-change', {
         detail: { volume_level: next },
@@ -556,8 +556,11 @@ export class MaDjMixerCenter extends LitElement {
     this._optimisticVolume = next;
     if (this._optimisticVolTimer !== null) {
       window.clearTimeout(this._optimisticVolTimer);
-      this._optimisticVolTimer = null;
     }
+    // Safety timer prevents permanent lock if a mobile touch drag ends without `change`.
+    this._optimisticVolTimer = window.setTimeout(() => {
+      this._clearOptimisticVolume();
+    }, 4000);
   }
 
   private _onVolumeChange(ev: Event): void {
@@ -566,8 +569,9 @@ export class MaDjMixerCenter extends LitElement {
 
   private _onVolumeStep(delta: number): void {
     if (!this.player) return;
-    const currentVol = this._optimisticVolume ?? this.player.volume_level ?? 0;
-    this._setVolumeLevel(currentVol + delta);
+    const baseVol = this._optimisticVolume ?? this.player.volume_level;
+    if (baseVol === null || baseVol === undefined || !Number.isFinite(baseVol)) return;
+    this._setVolumeLevel(baseVol + delta);
   }
 
   private _onMuteToggle(): void {
@@ -584,7 +588,9 @@ export class MaDjMixerCenter extends LitElement {
   render() {
     const t = getStrings(this.lang).mixer;
     const cfg = this.config;
-    const displayVol = clampVolumeLevel(this._optimisticVolume ?? this.player?.volume_level ?? 0);
+    const rawVol = this._optimisticVolume ?? this.player?.volume_level;
+    const hasKnownVol = rawVol !== null && rawVol !== undefined && Number.isFinite(rawVol);
+    const displayVol = hasKnownVol ? clampVolumeLevel(rawVol) : null;
     const muted = this.player?.volume_muted ?? false;
     const adaptive = cfg.dj_adaptive_transitions;
     const autoPreset = adaptive ? this.bpmCompat?.recommendedPreset ?? null : null;
@@ -872,7 +878,8 @@ export class MaDjMixerCenter extends LitElement {
                 min="0"
                 max="100"
                 step="1"
-                .value=${String(displayVol)}
+                .value=${String(displayVol ?? 0)}
+                ?disabled=${!this.player || displayVol === null}
                 @input=${this._onVolumeInput}
                 @change=${this._onVolumeChange}
                 aria-label=${t.masterVolumeAriaLabel}
@@ -883,16 +890,16 @@ export class MaDjMixerCenter extends LitElement {
                 <button
                   type="button"
                   class="vol-step-btn"
-                  ?disabled=${!this.player || displayVol <= 0}
+                  ?disabled=${!this.player || displayVol === null || displayVol <= 0}
                   title=${t.volumeDownLabel}
                   aria-label=${t.volumeDownLabel}
                   @click=${() => this._onVolumeStep(-1)}
                 >−</button>
-                <span class="vol-value">${displayVol}%</span>
+                <span class="vol-value">${displayVol !== null ? `${displayVol}%` : '--%'}</span>
                 <button
                   type="button"
                   class="vol-step-btn"
-                  ?disabled=${!this.player || displayVol >= 100}
+                  ?disabled=${!this.player || displayVol === null || displayVol >= 100}
                   title=${t.volumeUpLabel}
                   aria-label=${t.volumeUpLabel}
                   @click=${() => this._onVolumeStep(1)}
@@ -900,6 +907,7 @@ export class MaDjMixerCenter extends LitElement {
               </div>
               <button
                 class="mute-btn ${muted ? 'muted' : ''}"
+                ?disabled=${!this.player}
                 title=${muted ? t.unmuteTitle : t.muteTitle}
                 @click=${this._onMuteToggle}
               >

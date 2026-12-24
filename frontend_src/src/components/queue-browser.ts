@@ -358,20 +358,47 @@ export class MaDjQueueBrowser extends LitElement {
       }
 
       .queue-toast {
-        padding: 7px 12px;
+        position: fixed;
+        left: 50%;
+        bottom: max(18px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+        transform: translateX(-50%);
+        z-index: 60;
+        pointer-events: none;
+        max-width: min(520px, calc(100vw - 24px));
+        width: max-content;
+        padding: 10px 16px;
+        border-radius: 10px;
         font-size: 12px;
         font-weight: 700;
-        border-bottom: 1px solid var(--dj-border);
+        line-height: 1.35;
+        text-align: center;
+        background: rgba(15, 20, 29, 0.94);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        border: 1px solid var(--dj-border-strong);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+        animation: queue-toast-in 0.16s ease-out;
       }
 
       .queue-toast.ok {
-        background: rgba(52, 199, 89, 0.14);
-        color: #7ee29a;
+        border-color: rgba(48, 209, 88, 0.55);
+        color: #8ff0a4;
       }
 
       .queue-toast.error {
-        background: rgba(255, 59, 48, 0.16);
-        color: #ff9f9a;
+        border-color: rgba(255, 59, 48, 0.6);
+        color: #ff9c97;
+      }
+
+      @keyframes queue-toast-in {
+        from {
+          opacity: 0;
+          transform: translate(-50%, 8px);
+        }
+        to {
+          opacity: 1;
+          transform: translate(-50%, 0);
+        }
       }
 
       .clear-confirm-bar {
@@ -642,6 +669,7 @@ export class MaDjQueueBrowser extends LitElement {
   @property({ type: String }) radioProviderId: string | null = null;
   @property({ type: Boolean }) loadingSearch = false;
   @property({ type: Object }) signedImages: Record<string, string> = {};
+  @property({ type: String }) proxyBaseUrl = '';
   @property({ type: Boolean }) guestModeEnabled = false;
   @property({ type: Boolean }) hasDeckA = false;
   @property({ type: Boolean }) hasQueueSelected = false;
@@ -678,10 +706,20 @@ export class MaDjQueueBrowser extends LitElement {
     super.disconnectedCallback();
   }
 
+  updated(changed: Map<string, unknown>): void {
+    if (changed.has('proxyBaseUrl') && this._brokenImages.size > 0) {
+      this._brokenImages = new Set();
+    }
+  }
+
   private _img(url: string | null): string | null {
     if (!url) return null;
-    const candidate = this.signedImages[url] ?? url;
-    if (!isSafeMediaUrl(candidate) || this._brokenImages.has(candidate)) {
+    let candidate = this.signedImages[url] ?? url;
+    if (!isSafeMediaUrl(candidate)) return null;
+    if (candidate.startsWith('/api/ma_dj/') && this.proxyBaseUrl) {
+      candidate = `${this.proxyBaseUrl.replace(/\/+$/, '')}${candidate}`;
+    }
+    if (this._brokenImages.has(candidate)) {
       return null;
     }
     return candidate;
@@ -1823,17 +1861,17 @@ export class MaDjQueueBrowser extends LitElement {
               `
             : nothing}
         </div>
-        ${this.queueFeedback
-          ? html`
-              <div class="queue-toast ${this.queueFeedback.kind}" role="status">
-                ${this.queueFeedback.message}
-              </div>
-            `
-          : nothing}
         <div class="tab-body">
           ${this._activeTab === 'queue' ? this._renderQueueTab() : this._renderSearchTab()}
         </div>
       </section>
+      ${this.queueFeedback
+        ? html`
+            <div class="queue-toast ${this.queueFeedback.kind}" role="status" aria-live="polite">
+              ${this.queueFeedback.message}
+            </div>
+          `
+        : nothing}
     `;
   }
 }

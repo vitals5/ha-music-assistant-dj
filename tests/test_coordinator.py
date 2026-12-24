@@ -809,3 +809,229 @@ async def test_active_transition_pins_deck_b_until_target_genuinely_plays(hass: 
         assert coordinator.build_state_snapshot()["active_transition"] is None
     finally:
         await coordinator.async_stop()
+
+
+async def test_active_transition_countdown_survives_stale_source_and_early_target(hass: Any) -> None:
+    """Accepting transition while cached current_item is still Song A must not clear at 1.5s."""
+    item_a = _sample_track_item("qa", 0, "spotify://track/a", "Song A", 124.0)
+    item_b = _sample_track_item("qb", 1, "spotify://track/b", "Song B", 126.0)
+    item_c = _sample_track_item("qc", 2, "spotify://track/c", "Song C", 128.0)
+
+    def _queue(idx: int, cur: dict[str, Any], nxt: dict[str, Any] | None) -> dict[str, Any]:
+        return {
+            "queue_id": "living",
+            "display_name": "Living Room",
+            "available": True,
+            "active": True,
+            "flow_mode": True,
+            "crossfade_available": True,
+            "crossfade_enabled": True,
+            "state": "playing",
+            "current_index": idx,
+            "elapsed_time": 10.0,
+            "elapsed_time_last_updated": time.time(),
+            "current_item": cur,
+            "next_item": nxt,
+        }
+
+    fake = _RealMoveMaClient(
+        queues=[_queue(0, item_a, item_b)],
+        players=[{"player_id": "living", "type": "player", "volume_level": 50, "volume_muted": False}],
+        queue_items={"living": [item_a, item_b, item_c]},
+        core_config={
+            "values": {
+                "dj_mode_enabled": True,
+                "crossfade_on_skip": True,
+                "crossfade_duration": 8,
+            }
+        },
+    )
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", default_player="living", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        res = await coordinator.async_trigger_transition(
+            queue_id="living", queue_item_id="qb", source_item_id="qa"
+        )
+        assert res == {"status": "accepted", "ok": True}
+        # MA sends optimistic jump to qb; at 2.0s (well under 8s duration), countdown must stay active!
+        fake.emit_event("queue_updated", object_id="living", data=_queue(1, item_b, item_c))
+        await asyncio.sleep(0.05)
+        assert coordinator._active_transition is not None
+        coordinator._active_transition["started_at"] = time.time() - 2.0
+        snap = coordinator.build_state_snapshot()
+        assert snap["active_transition"] is not None
+        assert snap["active_transition"]["elapsed"] >= 1.9
+        # Only once elapsed >= duration does it clear.
+        coordinator._active_transition["started_at"] = time.time() - 8.5
+        assert coordinator.build_state_snapshot()["active_transition"] is None
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_queue_cover_hydration_and_valid_proxy_size(hass: Any) -> None:
+    """Covers use allowed size=160, prefer proxy_id/thumb, and hydrate even with inline metadata."""
+    from urllib.parse import parse_qs, urlparse
+
+    from custom_components.ma_dj.coordinator import _build_proxy_image_url
+
+    track_with_album_meta = {
+        "queue_item_id": "t1",
+        "name": "Local MP3",
+        "duration": None,
+        "media_type": "track",
+        "media_item": {
+            "uri": "filesystem_local://track/1",
+            "name": "Local MP3",
+            "media_type": "track",
+            "provider": "filesystem_local--1",
+            "item_id": "1",
+            "audio_metadata": {"bpm": 122.0},
+            "album": {
+                "metadata": {
+                    "images": [
+                        {"type": "fanart", "path": "/bg.jpg"},
+                        {"type": "thumb", "proxy_id": "abc123def456"},
+                    ]
+                }
+            },
+        },
+    }
+    url = _build_proxy_image_url(track_with_album_meta, "http://ma.local:8095", size=160)
+    assert url is not None
+    b64 = parse_qs(urlparse(url).query)["b64"][0]
+    import base64
+
+    decoded = base64.urlsafe_b64decode(b64 + "=" * (-len(b64) % 4)).decode("utf-8")
+    assert decoded == "http://ma.local:8095/imageproxy/abc123def456?size=160"
+
+    # Unloaded local track without duration is NOT classified as live, yet not seekable.
+    from custom_components.ma_dj.coordinator import _is_item_live, _is_item_seekable
+
+    assert _is_item_live(track_with_album_meta) is False
+    assert _is_item_seekable(track_with_album_meta) is False
+
+    # Browse/playlists/search must request size=160, never invalid size=128.
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living Room",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "crossfade_enabled": True,
+                "state": "playing",
+                "current_index": 0,
+            }
+        ],
+        queue_items={
+            "living": [
+                {
+                    "queue_item_id": "t_no_img",
+                    "name": "No Inline Cover",
+                    "duration": None,
+                    "media_type": "track",
+                    "media_item": {
+                        "uri": "filesystem_local://track/noimg",
+                        "name": "No Inline Cover",
+                        "media_type": "track",
+                        "provider": "filesystem_local--1",
+                        "item_id": "noimg",
+                        "audio_metadata": {"bpm": 124.0},
+                    },
+                }
+            ]
+        },
+    )
+    orig_send = fake.send_command
+
+    async def _send(cmd: str, **kwargs: Any) -> Any:
+        if cmd == "music/tracks/get" and kwargs.get("item_id") == "noimg":
+            return {
+                "uri": "filesystem_local://track/noimg",
+                "image": {"proxy_id": "hydrated999"},
+                "audio_metadata": {"bpm": 124.0},
+            }
+        if cmd == "music/playlists/library_items":
+            return [
+                {
+                    "uri": "library://playlist/1",
+                    "name": "Mixes",
+                    "provider": "library",
+                    "item_id": "1",
+                    "image": {"proxy_id": "plproxy1"},
+                }
+            ]
+        return await orig_send(cmd, **kwargs)
+
+    fake.send_command = _send  # type: ignore[method-assign]
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", default_player="living", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        await asyncio.sleep(0.05)
+        snap = coordinator.build_state_snapshot()
+        assert snap["deck_a"]["image_url"] is not None
+        pl_res = await coordinator.async_queue_action("playlists")
+        pl_url = pl_res["playlists"][0]["image_url"]
+        pl_b64 = parse_qs(urlparse(pl_url).query)["b64"][0]
+        pl_decoded = base64.urlsafe_b64decode(pl_b64 + "=" * (-len(pl_b64) % 4)).decode("utf-8")
+        assert "size=160" in pl_decoded
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_volume_preserves_last_known_ignores_bool_and_optimistically_updates(hass: Any) -> None:
+    """Transient None/bool volume never shows 0; async_set_volume updates immediately and reconciles."""
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living Room",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "crossfade_enabled": True,
+                "state": "playing",
+                "current_index": 0,
+            }
+        ],
+        players=[{"player_id": "living", "type": "player", "volume_level": 42, "volume_muted": False}],
+        queue_items={"living": []},
+    )
+    orig_send = fake.send_command
+
+    async def _send(cmd: str, **kwargs: Any) -> Any:
+        if cmd == "players/get":
+            return {"player_id": "living", "type": "player", "volume_level": 60, "volume_muted": False}
+        return await orig_send(cmd, **kwargs)
+
+    fake.send_command = _send  # type: ignore[method-assign]
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", default_player="living", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        assert coordinator.get_eligible_players()[0]["volume_level"] == 42
+        # Transient None on available player preserves 42.
+        fake.emit_event(
+            "player_updated",
+            object_id="living",
+            data={"player_id": "living", "type": "player", "volume_level": None, "volume_muted": False},
+        )
+        assert coordinator.get_eligible_players()[0]["volume_level"] == 42
+        # Bool must be ignored rather than coerced to 1.
+        fake.emit_event(
+            "player_updated",
+            object_id="living",
+            data={"player_id": "living", "type": "player", "volume_level": True, "volume_muted": False},
+        )
+        assert coordinator.get_eligible_players()[0]["volume_level"] == 42
+
+        await coordinator.async_set_volume("living", volume_level=60)
+        assert coordinator.get_eligible_players()[0]["volume_level"] == 60
+    finally:
+        await coordinator.async_stop()

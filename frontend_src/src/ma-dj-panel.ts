@@ -117,6 +117,7 @@ export class MaDjPanel extends LitElement {
   private _subscribing = false;
   private _signingImages = new Set<string>();
   private _previewSignSeq = 0;
+  private _activeDeckBItemId: string | null = null;
   private _seenGuestDeckBNoticeId: string | null = null;
   private _guestToastTimer: number | null = null;
   private _queueFeedbackTimer: number | null = null;
@@ -288,10 +289,15 @@ export class MaDjPanel extends LitElement {
           this._wsError = null;
           const serverTransition = snapshot.active_transition;
           if (serverTransition && serverTransition.target_item_id) {
+            const adoptedStartedAt =
+              typeof serverTransition.elapsed === 'number' &&
+              Number.isFinite(serverTransition.elapsed)
+                ? Date.now() - Math.round(Math.max(0, serverTransition.elapsed) * 1000)
+                : Math.round(serverTransition.started_at * 1000);
             const keepStartedAt =
               this._activeTransition?.targetQueueItemId === serverTransition.target_item_id
                 ? this._activeTransition.startedAtMs
-                : Math.round(serverTransition.started_at * 1000);
+                : adoptedStartedAt;
             this._activeTransition = {
               targetQueueItemId: serverTransition.target_item_id,
               targetTitle: serverTransition.target_title || '',
@@ -334,6 +340,12 @@ export class MaDjPanel extends LitElement {
               this._guestDeckBToast = null;
               this._guestToastTimer = null;
             }, 6000);
+          }
+          const nextDeckBId =
+            resolveDeckBTrack(snapshot, this._manualDeckBId)?.queue_item_id ?? null;
+          if (nextDeckBId !== this._activeDeckBItemId) {
+            this._activeDeckBItemId = nextDeckBId;
+            this._cuePosition = null;
           }
         },
         { type: 'ma_dj/subscribe_state' },
@@ -521,6 +533,7 @@ export class MaDjPanel extends LitElement {
     const queueId = (ev.target as HTMLSelectElement).value;
     if (!queueId || !this.hass?.callWS) return;
     this._manualDeckBId = null;
+    this._activeDeckBItemId = null;
     this._cuePosition = null;
     this._activeTransition = null;
     this._clearTransitionFeedback();
@@ -644,6 +657,7 @@ export class MaDjPanel extends LitElement {
       this._activeTransition = null;
     }
     this._manualDeckBId = queueItemId;
+    this._activeDeckBItemId = queueItemId;
     this._cuePosition = null;
     this._clearTransitionFeedback();
     if (!queueId || !this.hass?.callWS) return;
@@ -736,6 +750,7 @@ export class MaDjPanel extends LitElement {
     if (!queueId || !this.hass?.callWS) return;
     if (this._manualDeckBId === ev.detail.queue_item_id) {
       this._manualDeckBId = null;
+      this._activeDeckBItemId = null;
       this._cuePosition = null;
     }
     await this.hass.callWS({
@@ -960,6 +975,7 @@ export class MaDjPanel extends LitElement {
     if (!queueId || !this.hass?.callWS) return;
     this._deckCue?.stopPreview();
     this._manualDeckBId = null;
+    this._activeDeckBItemId = null;
     this._cuePosition = null;
     this._activeTransition = null;
     this._clearTransitionFeedback();
@@ -1083,6 +1099,7 @@ export class MaDjPanel extends LitElement {
       });
       if (res?.queue_item_id) {
         this._manualDeckBId = res.queue_item_id;
+        this._activeDeckBItemId = res.queue_item_id;
       }
       this._showQueueFeedback({
         kind: 'ok',
@@ -1231,6 +1248,10 @@ export class MaDjPanel extends LitElement {
         signedImageMap[raw] = this._prefixProxyUrl(entry.url);
       }
     }
+    const proxyBaseUrl =
+      this.pwaContext?.mode === 'hosted' && this.pwaContext.haBaseUrl
+        ? this.pwaContext.haBaseUrl.replace(/\/+$/, '')
+        : '';
     const guest = st?.guest ?? null;
     const guestInboxCount = guest?.inbox?.length ?? 0;
     const isStandalonePwa = this.hasAttribute('standalone-pwa');
@@ -1553,6 +1574,7 @@ export class MaDjPanel extends LitElement {
           .radioProviderId=${this._radioProviderId}
           .loadingSearch=${this._loadingSearch}
           .signedImages=${signedImageMap}
+          .proxyBaseUrl=${proxyBaseUrl}
           .guestModeEnabled=${Boolean(guest?.enabled)}
           .hasDeckA=${Boolean(deckA)}
           .hasQueueSelected=${Boolean(st?.selected_queue_id)}

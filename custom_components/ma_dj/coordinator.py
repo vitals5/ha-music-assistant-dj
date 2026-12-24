@@ -338,14 +338,28 @@ def _extract_stream_title(item: Any) -> str | None:
 
 
 def _is_item_live(item: Any) -> bool:
-    """Return True for internet radio, realtime streams, and unknown-length sources."""
+    """Return True for internet radio, realtime streams, and unknown-length non-track sources."""
     if item is None:
         return False
-    if _extract_media_type(item) in NON_SEEKABLE_MEDIA_TYPES:
+    media_type = _extract_media_type(item)
+    if media_type in NON_SEEKABLE_MEDIA_TYPES:
         return True
     streamdetails = _get_field(item, "streamdetails")
     if bool(_get_field(streamdetails, "is_realtime", False)):
         return True
+    if media_type == "track":
+        if streamdetails is None:
+            return False
+        stream_type = _enum_str(_get_field(streamdetails, "stream_type")).lower()
+        provider, _ = _extract_provider_item_id(item)
+        media_item = _get_field(item, "media_item")
+        uri = str(_get_field(media_item, "uri") or _get_field(item, "uri") or "").lower()
+        if (
+            stream_type == "local_file"
+            or (provider and provider.lower().startswith("filesystem"))
+            or uri.startswith("filesystem")
+        ):
+            return False
     media_item = _get_field(item, "media_item")
     duration = _float_or_none(
         _get_field(item, "duration")
@@ -381,54 +395,87 @@ def _is_item_seekable(item: Any) -> bool:
     if item is None or _is_item_live(item):
         return False
     streamdetails = _get_field(item, "streamdetails")
-    return _get_field(streamdetails, "allow_seek", True) is not False
+    if _get_field(streamdetails, "allow_seek", True) is False:
+        return False
+    media_item = _get_field(item, "media_item")
+    duration = _float_or_none(
+        _get_field(item, "duration")
+        or _get_field(media_item, "duration")
+        or _get_field(streamdetails, "duration")
+    )
+    return duration is not None and duration > 0
+
+
+def _pick_best_image(images: Any) -> Any | None:
+    """Prefer a thumb image carrying `proxy_id`, then any `proxy_id`, then thumb, then first."""
+    if not images:
+        return None
+    best_thumb_proxy = None
+    best_proxy = None
+    best_thumb = None
+    first = None
+    for img in images:
+        if img is None:
+            continue
+        if first is None:
+            first = img
+        has_proxy = bool(_get_field(img, "proxy_id"))
+        img_type = _enum_str(_get_field(img, "type")).lower()
+        if has_proxy and img_type == "thumb" and best_thumb_proxy is None:
+            best_thumb_proxy = img
+        elif has_proxy and best_proxy is None:
+            best_proxy = img
+        elif img_type == "thumb" and best_thumb is None:
+            best_thumb = img
+    return best_thumb_proxy or best_proxy or best_thumb or first
 
 
 def _build_proxy_image_url(item: Any, ma_url: str, size: int = 256) -> str | None:
     """Construct a local HA-proxied image URL for MA-hosted images."""
     media_item = _get_field(item, "media_item")
-    image = _get_field(item, "image") or _get_field(media_item, "image")
-    if image is None and media_item is not None:
-        album = _get_field(media_item, "album")
-        image = _get_field(album, "image")
-    if image is None and media_item is not None:
-        meta = _get_field(media_item, "metadata")
-        images = _get_field(meta, "images") or []
-        if images:
-            image = images[0]
-    if image is None:
-        return None
-
-    path = _get_field(image, "path")
-    proxy_id = _get_field(image, "proxy_id")
-    provider = _get_field(image, "provider")
-    remotely_accessible = bool(_get_field(image, "remotely_accessible", False))
-
-    raw_url: str | None = None
-    if proxy_id:
-        raw_url = f"{ma_url}/imageproxy/{quote(str(proxy_id), safe='')}?size={size}"
-    elif path:
-        path_str = str(path)
-        if remotely_accessible and path_str.startswith(("http://", "https://")):
-            return path_str
-        if path_str.startswith("/"):
-            raw_url = f"{ma_url}{path_str}"
-        elif provider:
-            encoded = quote(quote(path_str, safe=""), safe="")
-            raw_url = f"{ma_url}/imageproxy?path={encoded}&provider={quote(str(provider), safe='')}&size={size}"
-        elif path_str.startswith(("http://", "https://")):
-            raw_url = path_str
-
-    if not raw_url:
-        return None
+    album = _get_field(media_item, "album") if media_item is not None else None
+    candidates = [
+        _get_field(item, "image"),
+        _get_field(media_item, "image"),
+        _get_field(album, "image"),
+        _pick_best_image(_get_field(_get_field(media_item, "metadata"), "images")),
+        _pick_best_image(_get_field(_get_field(album, "metadata"), "images")),
+        _pick_best_image(_get_field(_get_field(item, "metadata"), "images")),
+    ]
 
     base = urlparse(ma_url)
-    target = urlparse(raw_url)
-    if target.scheme == base.scheme and (target.hostname or "").lower() == (base.hostname or "").lower():
-        # Use unpadded base64url so HA's async_sign_path / yarl never alters encoded characters.
-        b64 = base64.urlsafe_b64encode(raw_url.encode("utf-8")).decode("ascii").rstrip("=")
-        return f"{IMAGE_PROXY_URL}?b64={b64}"
-    return raw_url
+    for image in candidates:
+        if image is None:
+            continue
+        path = _get_field(image, "path")
+        proxy_id = _get_field(image, "proxy_id")
+        provider = _get_field(image, "provider")
+        remotely_accessible = bool(_get_field(image, "remotely_accessible", False))
+
+        raw_url: str | None = None
+        if proxy_id:
+            raw_url = f"{ma_url}/imageproxy/{quote(str(proxy_id), safe='')}?size={size}"
+        elif path:
+            path_str = str(path)
+            if remotely_accessible and path_str.startswith(("http://", "https://")):
+                return path_str
+            if path_str.startswith("/"):
+                raw_url = f"{ma_url}{path_str}"
+            elif provider:
+                encoded = quote(quote(path_str, safe=""), safe="")
+                raw_url = f"{ma_url}/imageproxy?path={encoded}&provider={quote(str(provider), safe='')}&size={size}"
+            elif path_str.startswith(("http://", "https://")):
+                raw_url = path_str
+
+        if not raw_url:
+            continue
+        target = urlparse(raw_url)
+        if target.scheme == base.scheme and (target.hostname or "").lower() == (base.hostname or "").lower():
+            # Use unpadded base64url so HA's async_sign_path / yarl never alters encoded characters.
+            b64 = base64.urlsafe_b64encode(raw_url.encode("utf-8")).decode("ascii").rstrip("=")
+            return f"{IMAGE_PROXY_URL}?b64={b64}"
+        return raw_url
+    return None
 
 
 class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -463,6 +510,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Cached MA state
         self._players: dict[str, Any] = {}
+        self._last_known_volume: dict[str, int] = {}
+        self._volume_refresh_tasks: dict[str, asyncio.Task[None]] = {}
         self._queues: dict[str, Any] = {}
         self._queue_items: dict[str, list[Any]] = {}
         self._queue_items_offset: dict[str, int] = {}
@@ -610,13 +659,9 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._clear_active_transition()
             return True
         if cur_item_id == tr["source_item_id"]:
-            tr["saw_source_after_accept"] = True
             return False
         if cur_item_id == tr["target_item_id"]:
-            if tr["saw_source_after_accept"] and wall_elapsed >= min(1.5, duration * 0.5):
-                self._clear_active_transition()
-                return True
-            if not tr["saw_source_after_accept"] and wall_elapsed >= duration:
+            if wall_elapsed >= duration:
                 self._clear_active_transition()
                 return True
             return False
@@ -673,6 +718,12 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Disconnect cleanly and cancel background tasks."""
         self._stopping = True
         self._clear_active_transition()
+        for task in list(self._volume_refresh_tasks.values()):
+            if not task.done():
+                task.cancel()
+        if self._volume_refresh_tasks:
+            await asyncio.gather(*self._volume_refresh_tasks.values(), return_exceptions=True)
+            self._volume_refresh_tasks.clear()
         if self._listener_task is not None:
             self._listener_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -1008,7 +1059,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for extra in (_get_field(queue, "current_item"), _get_field(queue, "next_item")):
                 if extra is not None:
                     window.append(extra)
-            window.extend(items[:20])
+            rel_start = max(0, cur_idx - base_offset) if isinstance(cur_idx, int) else 0
+            window.extend(items[rel_start : rel_start + 60])
             self._schedule_metadata_fetches(window)
             cur_item = _get_field(queue, "current_item")
             cur_item_id = str(_get_field(cur_item, "queue_item_id") or "") or None
@@ -1149,18 +1201,29 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._item_ref_cache[uri] = (provider, item_id)
             inline_meta = _get_field(media_item, "audio_metadata")
             inline_img = _build_proxy_image_url(item, self.ma_url)
+            cached = self._audio_meta_cache.get(uri)
             if inline_meta is not None:
+                existing_img = inline_img or (cached.get("image_url") if cached else None)
+                already_fetched = bool(cached and cached.get("fetched"))
                 self._audio_meta_cache[uri] = {
                     "bpm": _float_or_none(_get_field(inline_meta, "bpm")),
                     "musical_key": _get_field(inline_meta, "musical_key"),
                     "camelot_key": _get_field(inline_meta, "camelot_key"),
                     "energy_level": _get_field(inline_meta, "energy_level"),
-                    "image_url": inline_img,
+                    "image_url": existing_img,
+                    "fetched": already_fetched,
                 }
+                if existing_img or already_fetched:
+                    continue
+            elif uri in self._audio_meta_cache:
                 continue
-            if uri in self._audio_meta_cache or uri in self._audio_meta_inflight:
+            if uri in self._audio_meta_inflight:
                 continue
-            if not _is_item_seekable(item):
+            media_type = _extract_media_type(item)
+            streamdetails = _get_field(item, "streamdetails")
+            if media_type in NON_SEEKABLE_MEDIA_TYPES or bool(
+                _get_field(streamdetails, "is_realtime", False)
+            ):
                 continue
             if provider and item_id:
                 self._audio_meta_inflight.add(uri)
@@ -1185,18 +1248,32 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._item_ref_cache[uri] = concrete[0]
                 meta = _get_field(track, "audio_metadata")
                 img_url = _build_proxy_image_url(track, self.ma_url)
+                prev = self._audio_meta_cache.get(uri, {})
                 self._audio_meta_cache[uri] = {
-                    "bpm": _float_or_none(_get_field(meta, "bpm")),
-                    "musical_key": _get_field(meta, "musical_key"),
-                    "camelot_key": _get_field(meta, "camelot_key"),
-                    "energy_level": _get_field(meta, "energy_level"),
-                    "image_url": img_url,
+                    "bpm": _float_or_none(_get_field(meta, "bpm"))
+                    if meta is not None
+                    else prev.get("bpm"),
+                    "musical_key": _get_field(meta, "musical_key")
+                    if meta is not None
+                    else prev.get("musical_key"),
+                    "camelot_key": _get_field(meta, "camelot_key")
+                    if meta is not None
+                    else prev.get("camelot_key"),
+                    "energy_level": _get_field(meta, "energy_level")
+                    if meta is not None
+                    else prev.get("energy_level"),
+                    "image_url": img_url or prev.get("image_url"),
+                    "fetched": True,
                 }
                 if self._audio_meta_cache[uri].get("bpm") is not None or img_url:
                     self._emit_state()
         except Exception as err:
             _LOGGER.debug("Audio metadata lookup failed for %s: %s", uri, err)
-            self._audio_meta_cache[uri] = {}
+            prev = self._audio_meta_cache.get(uri)
+            if prev:
+                prev["fetched"] = True
+            else:
+                self._audio_meta_cache[uri] = {"fetched": True}
         finally:
             self._audio_meta_inflight.discard(uri)
 
@@ -1222,6 +1299,15 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if is_group and _get_field(player, "group_volume_muted") is not None
                 else _get_field(player, "volume_muted")
             )
+            parsed_vol = (
+                max(0, min(100, round(float(volume_level))))
+                if isinstance(volume_level, (int, float)) and not isinstance(volume_level, bool)
+                else None
+            )
+            if parsed_vol is not None:
+                self._last_known_volume[queue_id] = parsed_vol
+            elif available:
+                parsed_vol = self._last_known_volume.get(queue_id)
             result.append(
                 {
                     "queue_id": queue_id,
@@ -1237,7 +1323,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "shuffle_enabled": bool(_get_field(queue, "shuffle_enabled", False)),
                     "repeat_mode": _enum_str(_get_field(queue, "repeat_mode"), "off").lower(),
                     "is_dynamic": bool(_get_field(queue, "is_dynamic", False)),
-                    "volume_level": int(volume_level) if isinstance(volume_level, (int, float)) else None,
+                    "volume_level": parsed_vol,
                     "volume_muted": bool(volume_muted) if volume_muted is not None else False,
                     "is_group": is_group,
                 }
@@ -1518,6 +1604,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "target_title": (pinned_target or tr.get("target_item") or {}).get("title")
                     or "",
                     "started_at": tr["started_at"],
+                    "elapsed": round(max(0.0, time.time() - float(tr["started_at"])), 3),
                     "duration": tr["duration"],
                     "is_live_target": bool(tr["is_live_target"]),
                 }
@@ -1755,7 +1842,6 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "started_at": time.time(),
                 "duration": effective_duration,
                 "is_live_target": target_is_live,
-                "saw_source_after_accept": False,
             }
             self._start_transition_watchdog(effective_duration + 0.3)
             self._selected_deck_b_item_id = None
@@ -2269,7 +2355,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             "provider": prov_str,
                             "item_id": iid_str,
                             "is_playable": bool(_get_field(entry, "is_playable", False)),
-                            "image_url": _build_proxy_image_url(entry, self.ma_url, size=128),
+                            "image_url": _build_proxy_image_url(entry, self.ma_url, size=160),
                         }
                     )
                 elif entry_type in ("track", "radio", "playlist", "album", ""):
@@ -2288,7 +2374,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "name": str(_get_field(pl, "name", "")),
                         "provider": provider or str(_get_field(pl, "provider", "")),
                         "item_id": item_id or str(_get_field(pl, "item_id", "")),
-                        "image_url": _build_proxy_image_url(pl, self.ma_url, size=128),
+                        "image_url": _build_proxy_image_url(pl, self.ma_url, size=160),
                     }
                 )
             return {"playlists": playlists}
@@ -2399,7 +2485,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "artist": artist,
             "album": album,
             "duration": None if is_container else _float_or_none(_get_field(track, "duration")),
-            "image_url": _build_proxy_image_url(track, self.ma_url, size=128),
+            "image_url": _build_proxy_image_url(track, self.ma_url, size=160),
             "bpm": None if is_container else bpm,
             "provider": provider,
             "provider_name": provider_name,
@@ -2410,26 +2496,74 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "is_container": is_container,
         }
 
+    def _schedule_player_volume_refresh(self, player_id: str, delay: float = 0.8) -> None:
+        """Schedule a debounced `players/get` read to reconcile final hardware volume."""
+        prev = self._volume_refresh_tasks.pop(player_id, None)
+        if prev is not None and not prev.done():
+            prev.cancel()
+
+        async def _refresh() -> None:
+            try:
+                await asyncio.sleep(delay)
+                if self._stopping or self._client is None:
+                    return
+                updated = await self._client.send_command("players/get", player_id=player_id)
+                if updated is not None:
+                    self._players[player_id] = updated
+                    self._emit_state()
+            except asyncio.CancelledError:
+                return
+            except Exception as err:
+                _LOGGER.debug("Volume verification refresh failed for %s: %s", player_id, err)
+            finally:
+                if self._volume_refresh_tasks.get(player_id) is asyncio.current_task():
+                    self._volume_refresh_tasks.pop(player_id, None)
+
+        self._volume_refresh_tasks[player_id] = asyncio.create_task(_refresh())
+
     async def async_set_volume(
         self,
         player_id: str,
         volume_level: int | None = None,
         volume_muted: bool | None = None,
     ) -> None:
-        """Adjust player or group volume / mute."""
+        """Adjust player or group volume / mute and reconcile with the speaker."""
         client = self._require_client()
         player = self._players.get(player_id)
         p_type = _enum_str(_get_field(player, "type")).lower()
         is_group = p_type == "group" or bool(_get_field(player, "group_members"))
+        mutated = False
 
         if volume_level is not None:
-            level = max(0, min(100, int(volume_level)))
+            level = max(0, min(100, round(float(volume_level))))
             cmd = "players/cmd/group_volume" if is_group else "players/cmd/volume_set"
             await client.send_command(cmd, player_id=player_id, volume_level=level)
+            self._last_known_volume[player_id] = level
+            if player is not None:
+                vol_field = "group_volume" if is_group else "volume_level"
+                if isinstance(player, dict):
+                    player[vol_field] = level
+                else:
+                    with contextlib.suppress(Exception):
+                        setattr(player, vol_field, level)
+            mutated = True
 
         if volume_muted is not None:
+            muted_bool = bool(volume_muted)
             cmd = "players/cmd/group_volume_mute" if is_group else "players/cmd/volume_mute"
-            await client.send_command(cmd, player_id=player_id, muted=bool(volume_muted))
+            await client.send_command(cmd, player_id=player_id, muted=muted_bool)
+            if player is not None:
+                mute_field = "group_volume_muted" if is_group else "volume_muted"
+                if isinstance(player, dict):
+                    player[mute_field] = muted_bool
+                else:
+                    with contextlib.suppress(Exception):
+                        setattr(player, mute_field, muted_bool)
+            mutated = True
+
+        if mutated:
+            self._emit_state()
+            self._schedule_player_volume_refresh(player_id)
 
     async def async_set_queue_crossfade(self, queue_id: str, enabled: bool) -> None:
         """Toggle crossfade on the specified queue."""
@@ -2464,6 +2598,11 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._selected_queue_id = queue_id
         self._clear_active_transition()
         self._selected_deck_b_item_id = None
+        if self._client is not None:
+            with contextlib.suppress(Exception):
+                player = await self._client.send_command("players/get", player_id=queue_id)
+                if player is not None:
+                    self._players[queue_id] = player
         await self._refresh_queue_items(queue_id)
         self._emit_state()
 

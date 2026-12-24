@@ -288,6 +288,7 @@ export interface MaDjServerActiveTransition {
   target_item_id: string;
   target_title: string;
   started_at: number;
+  elapsed?: number;
   duration: number;
   is_live_target?: boolean;
 }

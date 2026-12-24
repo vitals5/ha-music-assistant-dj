@@ -75,6 +75,195 @@ describe('live radio deck B UI', () => {
     el.remove();
   });
 
+  it('prefixes backend-signed queue cover URLs on hosted PWA and renders toast as overlay', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.proxyBaseUrl = 'https://ha.example.com';
+    el.queueItems = [
+      makeRadioItem({
+        queue_item_id: 'q1',
+        title: 'Cover Track',
+        is_live: false,
+        media_type: 'track',
+        image_url: '/api/ma_dj/image?b64=abc&authSig=sig123',
+      }),
+      makeRadioItem({
+        queue_item_id: 'q2',
+        title: 'Unsigned Cover',
+        is_live: false,
+        media_type: 'track',
+        image_url: '/api/ma_dj/image?b64=unsigned',
+      }),
+    ];
+    el.queueFeedback = { kind: 'ok', message: 'Eingereiht' };
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const root = el.shadowRoot!;
+    const imgs = root.querySelectorAll<HTMLImageElement>('img');
+    expect(imgs.length).toBe(1);
+    expect(imgs[0].getAttribute('src')).toBe(
+      'https://ha.example.com/api/ma_dj/image?b64=abc&authSig=sig123',
+    );
+    const toast = root.querySelector('.queue-toast');
+    const card = root.querySelector('.browser-card');
+    expect(toast).not.toBeNull();
+    expect(card?.contains(toast)).toBe(false);
+    el.remove();
+  });
+
+  it('shows --% and disables volume controls when volume_level is null, and clears drag lock', async () => {
+    vi.useFakeTimers();
+    try {
+      const el = document.createElement('ma-dj-mixer-center') as MaDjMixerCenter;
+      el.lang = 'de';
+      el.config = {
+        dj_mode_enabled: true,
+        flow_master_limiter: false,
+        crossfade_on_skip: true,
+        crossfade_duration: 8,
+        dj_transition_preset: 'standard',
+        dj_adaptive_transitions: false,
+        dj_bpm_sync: false,
+        dj_intro_skip_mode: 'off',
+        dj_intro_skip_max_seconds: 20,
+        dj_outro_trim_mode: 'off',
+        dj_live_transitions: false,
+      };
+      el.player = {
+        queue_id: 'living',
+        player_id: 'living',
+        display_name: 'Living',
+        available: true,
+        active: true,
+        state: 'playing',
+        flow_mode: true,
+        crossfade_available: true,
+        crossfade_enabled: true,
+        smart_fades_active: false,
+        volume_level: null,
+        volume_muted: false,
+        is_group: false,
+      };
+      const events: Array<unknown> = [];
+      el.addEventListener('volume-change', (ev: Event) => {
+        events.push((ev as CustomEvent).detail);
+      });
+      document.body.appendChild(el);
+      await el.updateComplete;
+
+      const root = el.shadowRoot!;
+      expect(root.querySelector('.vol-value')?.textContent).toBe('--%');
+      const stepBtns = root.querySelectorAll<HTMLButtonElement>('.vol-step-btn');
+      expect(stepBtns[0].disabled).toBe(true);
+      expect(stepBtns[1].disabled).toBe(true);
+      stepBtns[1].click();
+      expect(events).toEqual([]);
+
+      // When volume becomes known, abandoned _onVolumeInput drag clears via safety timer.
+      el.player = { ...el.player, volume_level: 35 };
+      await el.updateComplete;
+      const slider = root.querySelector<HTMLInputElement>('.fader-vertical')!;
+      slider.value = '77';
+      slider.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+      expect(root.querySelector('.vol-value')?.textContent).toBe('77%');
+
+      vi.advanceTimersByTime(4100);
+      await el.updateComplete;
+      expect(root.querySelector('.vol-value')?.textContent).toBe('35%');
+      el.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resets cue position on automatic Deck B change and honors server transition elapsed', async () => {
+    const el = document.createElement('ma-dj-panel') as MaDjPanel;
+    let listener: ((snap: unknown) => void) | null = null;
+    el.hass = {
+      language: 'de',
+      connection: {
+        subscribeMessage: vi.fn(async (cb: (snap: unknown) => void) => {
+          listener = cb;
+          return () => {};
+        }),
+      },
+      callWS: vi.fn(async () => ({})),
+    } as never;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    expect(listener).not.toBeNull();
+
+    const baseSnap = {
+      connected: true,
+      reconnecting: false,
+      reconnect_attempt: 0,
+      last_error: null,
+      selected_queue_id: 'living',
+      selected_deck_b_id: null,
+      players: [],
+      config: {
+        dj_mode_enabled: true,
+        flow_master_limiter: false,
+        crossfade_on_skip: true,
+        crossfade_duration: 8,
+        dj_transition_preset: 'standard',
+        dj_adaptive_transitions: false,
+        dj_bpm_sync: false,
+        dj_intro_skip_mode: 'off',
+        dj_intro_skip_max_seconds: 20,
+        dj_outro_trim_mode: 'off',
+        dj_live_transitions: false,
+      },
+      deck_a: {
+        ...makeRadioItem({ queue_item_id: 'qa', is_live: false, media_type: 'track', duration: 200 }),
+        state: 'playing',
+        elapsed_time: 10,
+        elapsed_time_last_updated: Date.now() / 1000,
+        playback_speed: 1,
+        seek_offset: 0,
+        intro_skipped: false,
+        outro_armed: false,
+        flow_active: true,
+      },
+      deck_b_default: makeRadioItem({ queue_item_id: 'qb', is_live: false, media_type: 'track', is_seekable: true, duration: 200 }),
+      queue_items: [makeRadioItem({ queue_item_id: 'qb', is_live: false, media_type: 'track', is_seekable: true, duration: 200 })],
+      active_transition: null,
+    };
+    listener!(baseSnap);
+    await el.updateComplete;
+
+    // Simulate user setting a cue point on Song B.
+    const deckCue = el.shadowRoot!.querySelector('ma-dj-deck-cue')!;
+    deckCue.dispatchEvent(new CustomEvent('cue-change', { detail: 42, bubbles: true, composed: true }));
+    await el.updateComplete;
+    expect((el as unknown as { _cuePosition: number | null })._cuePosition).toBe(42);
+
+    // Automatic track advance moves deck_b_default from qb -> qc without selected_deck_b_id changing.
+    listener!({
+      ...baseSnap,
+      deck_b_default: makeRadioItem({ queue_item_id: 'qc', is_live: false, media_type: 'track', is_seekable: true, duration: 200 }),
+      queue_items: [makeRadioItem({ queue_item_id: 'qc', is_live: false, media_type: 'track', is_seekable: true, duration: 200 })],
+      active_transition: {
+        source_item_id: 'qb',
+        target_item_id: 'qc',
+        target_title: 'Song C',
+        started_at: 1, // deliberately skewed clock
+        elapsed: 2.5,
+        duration: 8,
+      },
+    });
+    await el.updateComplete;
+    expect((el as unknown as { _cuePosition: number | null })._cuePosition).toBeNull();
+    const tr = (el as unknown as { _activeTransition: { startedAtMs: number } | null })._activeTransition;
+    expect(tr).not.toBeNull();
+    const ageMs = Date.now() - tr!.startedAtMs;
+    expect(ageMs).toBeGreaterThanOrEqual(2400);
+    expect(ageMs).toBeLessThan(4000);
+    el.remove();
+  });
+
   it('stops active live audio element cleanly via stopPreview()', async () => {
     const el = document.createElement('ma-dj-deck-cue') as MaDjDeckCue;
     el.lang = 'de';
