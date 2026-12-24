@@ -16,6 +16,10 @@
 
 Standalone, Home-Assistant-Marketplace-compatible integration for the DJ Mode backend in the Music Assistant fork ([`vitals5/server`](https://github.com/vitals5/server), branch `build/ha-dj-mode`). Registers a Traktor-inspired 2-deck sidebar panel (**DJ Desk**), a zero-config installable **Standalone PWA** ([`https://ma-dj.vs-net.uk/`](https://ma-dj.vs-net.uk/)), and a strictly isolated **QR-Code Guest Mode** (`/guest`) — 100% local, zero external CDNs, no Music Assistant credentials in the browser.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/vitals5/ha-music-assistant-dj/main/docs/screenshots/desktop-overview.png" alt="Music Assistant DJ Desk – Desktop Overview" width="100%" />
+</p>
+
 ---
 
 ## Table of Contents
