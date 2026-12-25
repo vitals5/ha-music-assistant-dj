@@ -1184,3 +1184,248 @@ describe('unified Deck B and progressive set builder UI', () => {
     panel.remove();
   });
 });
+
+describe('playlist search in DJ Desk (ytmusic_free and all providers)', () => {
+  it('shows playlist search bar, filters out radio providers, searches playlists, enqueues, and returns to library', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.providers = [
+      {
+        instance_id: 'ytmusic_free--1',
+        domain: 'ytmusic_free',
+        name: 'YouTube Music (Free)',
+        supports_search: true,
+        supports_browse: true,
+        is_radio_provider: false,
+        is_streaming: true,
+      },
+      {
+        instance_id: 'radiobrowser--1',
+        domain: 'radiobrowser',
+        name: 'RadioBrowser',
+        supports_search: true,
+        supports_browse: true,
+        is_radio_provider: true,
+        is_streaming: true,
+      },
+    ];
+    el.playlists = [
+      {
+        uri: 'library://playlist/lib1',
+        name: 'Library Favorites',
+        provider: 'library',
+        item_id: 'lib1',
+        image_url: null,
+      },
+    ];
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    // Open Search & Sources -> Playlists mode
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-btn'))[1].click();
+    await el.updateComplete;
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.mode-pill'))
+      .find((b) => b.textContent?.includes('Playlists'))!
+      .click();
+    await el.updateComplete;
+
+    const searchInput = el.shadowRoot!.querySelector<HTMLInputElement>('input[type="search"]')!;
+    expect(searchInput).not.toBeNull();
+    expect(searchInput.placeholder).toContain('Playlist suchen');
+
+    const provLabels = Array.from(
+      el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.provider-chip'),
+    ).map((b) => b.textContent?.trim());
+    expect(provLabels).toContain('YouTube Music (Free)');
+    expect(provLabels).not.toContain('RadioBrowser');
+
+    const quickLabels = Array.from(
+      el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.radio-quick-bar .playlist-chip'),
+    ).map((b) => b.textContent?.trim());
+    expect(quickLabels).toContain('⭐ Meine Playlists');
+    expect(el.shadowRoot!.textContent).toContain('Library Favorites');
+
+    const searchEvents: SearchRequestDetail[] = [];
+    const enqueueEvents: EnqueueContainerDetail[] = [];
+    el.addEventListener('search-tracks', (ev) => {
+      searchEvents.push((ev as CustomEvent<SearchRequestDetail>).detail);
+    });
+    el.addEventListener('enqueue-container', (ev) => {
+      enqueueEvents.push((ev as CustomEvent<EnqueueContainerDetail>).detail);
+    });
+
+    // Filter to YouTube Music (Free) and submit playlist search
+    Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.provider-chip'))
+      .find((b) => b.textContent?.includes('YouTube Music (Free)'))!
+      .click();
+    await el.updateComplete;
+
+    searchInput.value = '90s party';
+    searchInput.dispatchEvent(new Event('input'));
+    el.shadowRoot!.querySelector<HTMLButtonElement>('.search-btn')!.click();
+    await el.updateComplete;
+
+    expect(searchEvents).toEqual([
+      { query: '90s party', mediaTypes: ['playlist'], providers: ['ytmusic_free--1'] },
+    ]);
+
+    el.searchResults = [
+      {
+        uri: 'ytmusic_free--1://playlist/VLPL123',
+        title: '90s Party - Top Hits',
+        artist: 'YouTube Music',
+        album: null,
+        duration: null,
+        image_url: null,
+        bpm: null,
+        provider: 'ytmusic_free--1',
+        provider_name: 'YouTube Music (Free)',
+        item_id: 'VLPL123',
+        media_type: 'playlist',
+        is_seekable: false,
+        is_container: true,
+      },
+    ];
+    await el.updateComplete;
+
+    const resultRow = el.shadowRoot!.querySelector('.track-list .track-row')!;
+    expect(resultRow.textContent).toContain('90s Party - Top Hits');
+    expect(resultRow.textContent).toContain('YouTube Music (Free)');
+    const resultButtons = Array.from(resultRow.querySelectorAll<HTMLButtonElement>('button'));
+    expect(resultButtons.map((b) => b.textContent?.trim())).toEqual([
+      '+ Warteschlange',
+      '↑ Als Nächstes',
+      'Öffnen →',
+    ]);
+    resultButtons[0].click();
+    expect(enqueueEvents).toEqual([
+      {
+        uri: 'ytmusic_free--1://playlist/VLPL123',
+        label: '90s Party - Top Hits',
+        option: 'add',
+      },
+    ]);
+
+    // Clicking "⭐ Meine Playlists" returns to library playlists view
+    Array.from(
+      el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.radio-quick-bar .playlist-chip'),
+    )
+      .find((b) => b.textContent?.includes('Meine Playlists'))!
+      .click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.textContent).toContain('Library Favorites');
+
+    el.remove();
+  });
+
+  it('restores searched playlists when navigating back from an opened playlist in ma-dj-panel', async () => {
+    const playlistItem = {
+      uri: 'ytmusic_free--1://playlist/VLPL123',
+      title: '90s Party - Top Hits',
+      artist: 'YouTube Music',
+      album: null,
+      duration: null,
+      image_url: null,
+      bpm: null,
+      provider: 'ytmusic_free--1',
+      provider_name: 'YouTube Music (Free)',
+      item_id: 'VLPL123',
+      media_type: 'playlist',
+      is_seekable: false,
+      is_container: true,
+    };
+    const trackItem = {
+      uri: 'ytmusic_free--1://track/t1',
+      title: 'Rhythm Is A Dancer',
+      artist: 'Snap!',
+      album: null,
+      duration: 220,
+      image_url: null,
+      bpm: null,
+      provider: 'ytmusic_free--1',
+      item_id: 't1',
+      media_type: 'track',
+      is_seekable: true,
+    };
+    const callWS = vi.fn(async (msg: Record<string, unknown>) => {
+      if (msg.action === 'search') {
+        return { tracks: [playlistItem] };
+      }
+      if (msg.action === 'playlist_tracks') {
+        return { tracks: [trackItem] };
+      }
+      return {};
+    });
+
+    const panel = document.createElement('ma-dj-panel') as MaDjPanel;
+    panel.hass = {
+      language: 'de',
+      callWS: callWS as unknown as <T = unknown>(msg: Record<string, unknown>) => Promise<T>,
+      connection: {
+        subscribeMessage: async (cb: (msg: never) => void) => {
+          cb({
+            connected: true,
+            reconnecting: false,
+            reconnect_attempt: 0,
+            last_error: null,
+            selected_queue_id: 'living',
+            players: [],
+            providers: [],
+            config: {
+              dj_mode_enabled: true,
+              flow_master_limiter: false,
+              crossfade_on_skip: true,
+              crossfade_duration: 8,
+              dj_transition_preset: 'standard',
+              dj_adaptive_transitions: false,
+              dj_bpm_sync: false,
+              dj_intro_skip_mode: 'off',
+              dj_intro_skip_max_seconds: 20,
+              dj_outro_trim_mode: 'off',
+              dj_live_transitions: false,
+            },
+            deck_a: null,
+            deck_b_default: null,
+            queue_items: [],
+          } as never);
+          return () => {};
+        },
+      },
+    };
+    document.body.appendChild(panel);
+    await panel.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+
+    const browser = panel.shadowRoot!.querySelector('ma-dj-queue-browser') as MaDjQueueBrowser;
+    browser.dispatchEvent(
+      new CustomEvent<SearchRequestDetail>('search-tracks', {
+        detail: { query: '90s party', mediaTypes: ['playlist'], providers: ['ytmusic_free--1'] },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    await panel.updateComplete;
+    expect(browser.searchResults).toEqual([playlistItem]);
+
+    browser.dispatchEvent(
+      new CustomEvent('select-playlist', {
+        detail: playlistItem,
+        bubbles: true,
+        composed: true,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    await panel.updateComplete;
+    expect(browser.searchResults).toEqual([trackItem]);
+    expect(browser.browseBreadcrumbs).toHaveLength(1);
+
+    browser.dispatchEvent(new CustomEvent('browse-back', { bubbles: true, composed: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    await panel.updateComplete;
+    expect(browser.browseBreadcrumbs).toHaveLength(0);
+    expect(browser.searchResults).toEqual([playlistItem]);
+
+    panel.remove();
+  });
+});

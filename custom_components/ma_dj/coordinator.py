@@ -211,25 +211,26 @@ def downsample_waveform(samples: list[float] | None, bins: int = WAVEFORM_DEFAUL
 def _split_title_artist(item: Any) -> tuple[str, str, str | None]:
     """Extract `(title, artist, album)` from a QueueItem or MediaItem."""
     media_item = _get_field(item, "media_item")
+    target = media_item if media_item is not None else item
     raw_name = str(_get_field(item, "name", "") or "")
     title = str(_get_field(media_item, "name", "") or "") or raw_name
     artist = ""
     album: str | None = None
 
-    if media_item is not None:
-        artists = _get_field(media_item, "artists") or []
+    if target is not None:
+        artists = _get_field(target, "artists") or []
         if isinstance(artists, (list, tuple)):
             names = [str(_get_field(a, "name", "")) for a in artists if _get_field(a, "name")]
             artist = ", ".join(names)
         if not artist:
-            artist = str(_get_field(media_item, "artist_str", "") or "")
-        alb = _get_field(media_item, "album")
+            artist = str(_get_field(target, "artist_str", "") or "")
+        alb = _get_field(target, "album")
         if alb is not None:
             alb_name = _get_field(alb, "name")
             if alb_name:
                 album = str(alb_name)
 
-    if not artist and " - " in raw_name:
+    if not artist and " - " in raw_name and _extract_media_type(item) == "track":
         parts = raw_name.split(" - ", 1)
         artist, parsed_title = parts[0].strip(), parts[1].strip()
         if not _get_field(media_item, "name"):

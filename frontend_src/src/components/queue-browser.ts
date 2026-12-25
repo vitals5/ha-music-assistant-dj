@@ -684,6 +684,7 @@ export class MaDjQueueBrowser extends LitElement {
   @state() private _searchMode: 'all' | 'tracks' | 'radio' | 'playlists' | 'browse' = 'all';
   @state() private _selectedProvider = '';
   @state() private _radioSubView: 'search' | 'library' | 'popular' | 'genres' = 'search';
+  @state() private _playlistSubView: 'library' | 'search' = 'library';
   @state() private _genreFilter = '';
   @state() private _activeGenreTag: string | null = null;
   @state() private _query = '';
@@ -741,6 +742,7 @@ export class MaDjQueueBrowser extends LitElement {
   }
 
   private _getSearchMediaTypes(): SearchRequestDetail['mediaTypes'] {
+    if (this._searchMode === 'playlists') return ['playlist'];
     if (this._searchMode === 'radio') return ['radio'];
     if (this._searchMode === 'tracks') return ['track', 'playlist', 'album'];
     return ['track', 'radio', 'playlist', 'album'];
@@ -756,7 +758,7 @@ export class MaDjQueueBrowser extends LitElement {
     if (this._searchMode === 'radio') {
       return this.providers.filter((p) => p.is_radio_provider);
     }
-    if (this._searchMode === 'tracks') {
+    if (this._searchMode === 'tracks' || this._searchMode === 'playlists') {
       return this.providers.filter((p) => !p.is_radio_provider);
     }
     return this.providers;
@@ -788,9 +790,24 @@ export class MaDjQueueBrowser extends LitElement {
     this._searchMode = mode;
     this._activePlaylistId = null;
     if (mode === 'playlists') {
-      this.dispatchEvent(new CustomEvent('browse-reset', { bubbles: true, composed: true }));
+      if (
+        this._selectedProvider &&
+        this._selectedProvider !== 'library' &&
+        this.providers.some(
+          (p) => p.instance_id === this._selectedProvider && p.is_radio_provider,
+        )
+      ) {
+        this._selectedProvider = '';
+      }
       if (this.playlists.length === 0) {
         this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
+      }
+      if (this._query.trim()) {
+        this._playlistSubView = 'search';
+        this._emitSearch();
+      } else {
+        this._playlistSubView = 'library';
+        this.dispatchEvent(new CustomEvent('browse-reset', { bubbles: true, composed: true }));
       }
       return;
     }
@@ -841,6 +858,8 @@ export class MaDjQueueBrowser extends LitElement {
   private _onSelectProviderFilter(providerId: string): void {
     this._selectedProvider = providerId;
     if (this._query.trim()) {
+      this._radioSubView = 'search';
+      this._playlistSubView = 'search';
       this._emitSearch();
     }
   }
@@ -848,7 +867,23 @@ export class MaDjQueueBrowser extends LitElement {
   private _onSearchSubmit(ev: Event): void {
     ev.preventDefault();
     this._radioSubView = 'search';
+    this._playlistSubView = 'search';
     this._emitSearch();
+  }
+
+  private _onPlaylistSubView(view: 'library' | 'search'): void {
+    this._playlistSubView = view;
+    if (view === 'library') {
+      this._activePlaylistId = null;
+      this.dispatchEvent(new CustomEvent('browse-reset', { bubbles: true, composed: true }));
+      if (this.playlists.length === 0) {
+        this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
+      }
+      return;
+    }
+    if (this._query.trim()) {
+      this._emitSearch();
+    }
   }
 
   private _onBrowseSelectedProvider(prov: MaDjProvider): void {
@@ -1294,7 +1329,10 @@ export class MaDjQueueBrowser extends LitElement {
   private _renderSearchTab() {
     const t = getStrings(this.lang).queue;
     const showSearchBar =
-      this._searchMode === 'all' || this._searchMode === 'tracks' || this._searchMode === 'radio';
+      this._searchMode === 'all' ||
+      this._searchMode === 'tracks' ||
+      this._searchMode === 'radio' ||
+      this._searchMode === 'playlists';
     const visibleProviders = this._getVisibleProviders();
     const showProviderStrip =
       showSearchBar && (visibleProviders.length > 0 || this._searchMode !== 'radio');
@@ -1312,7 +1350,9 @@ export class MaDjQueueBrowser extends LitElement {
       : this.radioGenres;
     const showFolders = this._searchMode === 'browse' && this.browseFolders.length > 0;
     const isTopLevelPlaylists =
-      this._searchMode === 'playlists' && this.browseBreadcrumbs.length === 0;
+      this._searchMode === 'playlists' &&
+      this._playlistSubView === 'library' &&
+      this.browseBreadcrumbs.length === 0;
     const currentCrumb =
       this.browseBreadcrumbs.length > 0
         ? this.browseBreadcrumbs[this.browseBreadcrumbs.length - 1]
@@ -1341,9 +1381,11 @@ export class MaDjQueueBrowser extends LitElement {
     const emptyHint =
       this._searchMode === 'radio'
         ? t.emptyRadioHint
-        : this._searchMode === 'browse'
-          ? t.emptyBrowseHint
-          : t.emptySearchHint;
+        : this._searchMode === 'playlists'
+          ? t.emptyPlaylistSearchHint
+          : this._searchMode === 'browse'
+            ? t.emptyBrowseHint
+            : t.emptySearchHint;
 
     return html`
       <div class="mode-pills" role="tablist">
@@ -1379,10 +1421,20 @@ export class MaDjQueueBrowser extends LitElement {
             <div class="search-bar" role="search">
               <input
                 type="search"
-                placeholder=${t.searchPlaceholder}
+                placeholder=${this._searchMode === 'playlists'
+                  ? t.playlistSearchPlaceholder
+                  : t.searchPlaceholder}
                 .value=${this._query}
                 @input=${(ev: Event) => {
                   this._query = (ev.target as HTMLInputElement).value;
+                  if (
+                    this._searchMode === 'playlists' &&
+                    !this._query.trim() &&
+                    this._playlistSubView === 'search' &&
+                    this.browseBreadcrumbs.length === 0
+                  ) {
+                    this._playlistSubView = 'library';
+                  }
                 }}
                 @keydown=${(ev: KeyboardEvent) => {
                   if (ev.key === 'Enter') {
@@ -1484,6 +1536,30 @@ export class MaDjQueueBrowser extends LitElement {
                   `
                 : html`<div class="empty-hint">${t.noGenresAvailable}</div>`
               : nothing}
+          `
+        : nothing}
+
+      ${this._searchMode === 'playlists'
+        ? html`
+            <div class="radio-quick-bar">
+              <button
+                type="button"
+                class="playlist-chip ${this._playlistSubView === 'library' &&
+                this.browseBreadcrumbs.length === 0
+                  ? 'active'
+                  : ''}"
+                @click=${() => this._onPlaylistSubView('library')}
+              >${t.playlistsLibrary}</button>
+              ${this._playlistSubView === 'search' || this._query.trim().length > 0
+                ? html`
+                    <button
+                      type="button"
+                      class="playlist-chip ${this._playlistSubView === 'search' ? 'active' : ''}"
+                      @click=${() => this._onPlaylistSubView('search')}
+                    >${t.playlistsSearchResults}</button>
+                  `
+                : nothing}
+            </div>
           `
         : nothing}
 
@@ -1672,6 +1748,30 @@ export class MaDjQueueBrowser extends LitElement {
                   </div>
                 `;
               })}
+            </div>
+          `
+        : nothing}
+
+      ${this._searchMode === 'playlists'
+        ? html`
+            <div class="radio-quick-bar">
+              <button
+                type="button"
+                class="playlist-chip ${this._playlistSubView === 'library' &&
+                this.browseBreadcrumbs.length === 0
+                  ? 'active'
+                  : ''}"
+                @click=${() => this._onPlaylistSubView('library')}
+              >${t.playlistsLibrary}</button>
+              ${this._playlistSubView === 'search' || this._query.trim().length > 0
+                ? html`
+                    <button
+                      type="button"
+                      class="playlist-chip ${this._playlistSubView === 'search' ? 'active' : ''}"
+                      @click=${() => this._onPlaylistSubView('search')}
+                    >${t.playlistsSearchResults}</button>
+                  `
+                : nothing}
             </div>
           `
         : nothing}

@@ -121,6 +121,7 @@ export class MaDjPanel extends LitElement {
   private _seenGuestDeckBNoticeId: string | null = null;
   private _guestToastTimer: number | null = null;
   private _queueFeedbackTimer: number | null = null;
+  private _savedSearchResults: MaDjSearchTrack[] | null = null;
 
   private get _lang(): DjLanguage {
     const navLang = typeof navigator !== 'undefined' ? navigator.language : undefined;
@@ -770,6 +771,7 @@ export class MaDjPanel extends LitElement {
     const providers = typeof rawDetail === 'string' ? [] : rawDetail.providers;
     this._browseFolders = [];
     this._browseBreadcrumbs = [];
+    this._savedSearchResults = null;
     this._loadingSearch = true;
     try {
       const msg: Record<string, unknown> = {
@@ -794,6 +796,7 @@ export class MaDjPanel extends LitElement {
     if (!this.hass?.callWS) return;
     this._browseFolders = [];
     this._browseBreadcrumbs = [];
+    this._savedSearchResults = null;
     this._loadingSearch = true;
     try {
       const res = await this.hass.callWS<{
@@ -865,6 +868,7 @@ export class MaDjPanel extends LitElement {
         isPlayable: Boolean(isPlayable),
       };
       if (reset) {
+        this._savedSearchResults = null;
         this._browseBreadcrumbs = [crumb];
       } else {
         this._browseBreadcrumbs = [...this._browseBreadcrumbs, crumb];
@@ -879,10 +883,19 @@ export class MaDjPanel extends LitElement {
     this._browseFolders = [];
     this._browseBreadcrumbs = [];
     this._searchResults = [];
+    this._savedSearchResults = null;
   }
 
   private async _onBrowseBack(): Promise<void> {
     if (this._browseBreadcrumbs.length <= 1) {
+      if (this._savedSearchResults !== null) {
+        this._searchResults = this._savedSearchResults;
+        this._savedSearchResults = null;
+        this._browseFolders = [];
+        this._browseBreadcrumbs = [];
+        this._signVisibleImages();
+        return;
+      }
       this._onBrowseReset();
       return;
     }
@@ -934,6 +947,9 @@ export class MaDjPanel extends LitElement {
         uri: item.uri,
         isPlayable: true,
       };
+      if (fromContainer && this._browseBreadcrumbs.length === 0 && this._searchResults.length > 0) {
+        this._savedSearchResults = [...this._searchResults];
+      }
       if (fromContainer) {
         this._browseBreadcrumbs = [...this._browseBreadcrumbs, crumb];
       } else {
@@ -959,6 +975,9 @@ export class MaDjPanel extends LitElement {
         provider: album.provider,
       });
       this._browseFolders = [];
+      if (this._browseBreadcrumbs.length === 0 && this._searchResults.length > 0) {
+        this._savedSearchResults = [...this._searchResults];
+      }
       this._browseBreadcrumbs = [
         ...this._browseBreadcrumbs,
         { label: album.title, path: album.uri, uri: album.uri, isPlayable: true },

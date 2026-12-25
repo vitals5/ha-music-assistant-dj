@@ -10,6 +10,7 @@ from unittest.mock import patch
 from custom_components.ma_dj.coordinator import (
     MaDjCoordinator,
     _extract_provider_item_id,
+    _split_title_artist,
     downsample_waveform,
 )
 from tests.conftest import FakeMaClient
@@ -1033,5 +1034,114 @@ async def test_volume_preserves_last_known_ignores_bool_and_optimistically_updat
 
         await coordinator.async_set_volume("living", volume_level=60)
         assert coordinator.get_eligible_players()[0]["volume_level"] == 60
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_playlist_search_preserves_title_reads_direct_artists_and_enqueues(hass: Any) -> None:
+    """Playlist search filters by provider, keeps full ' - ' titles, and enqueues whole playlists."""
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living Room",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "crossfade_enabled": True,
+                "state": "playing",
+                "current_index": 0,
+            }
+        ],
+        players=[{"player_id": "living", "type": "player", "volume_level": 50, "volume_muted": False}],
+        queue_items={"living": []},
+    )
+    orig_send = fake.send_command
+    sent_commands: list[tuple[str, dict[str, Any]]] = []
+
+    async def _send(cmd: str, **kwargs: Any) -> Any:
+        sent_commands.append((cmd, kwargs))
+        if cmd == "providers":
+            return [
+                {
+                    "instance_id": "ytmusic_free--1",
+                    "domain": "ytmusic_free",
+                    "name": "YouTube Music (Free)",
+                    "type": "music",
+                    "supported_features": ["search", "browse"],
+                    "available": True,
+                    "is_streaming_provider": True,
+                }
+            ]
+        if cmd == "music/search":
+            return {
+                "playlists": [
+                    {
+                        "uri": "ytmusic_free--1://playlist/VLPL123",
+                        "name": "90s Party - Top Hits",
+                        "provider": "ytmusic_free--1",
+                        "item_id": "VLPL123",
+                        "media_type": "playlist",
+                        "owner": "YouTube Music",
+                    }
+                ]
+            }
+        if cmd == "player_queues/play_media":
+            return None
+        return await orig_send(cmd, **kwargs)
+
+    fake.send_command = _send  # type: ignore[method-assign]
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", default_player="living", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        title, artist, album = _split_title_artist(
+            {
+                "name": "Rhythm Is A Dancer",
+                "media_type": "track",
+                "artists": [{"name": "Snap!"}],
+                "album": {"name": "The Madman's Return"},
+            }
+        )
+        assert (title, artist, album) == ("Rhythm Is A Dancer", "Snap!", "The Madman's Return")
+
+        res = await coordinator.async_queue_action(
+            "search",
+            query="90s party",
+            media_types=["playlist"],
+            providers=["ytmusic_free--1"],
+        )
+        assert len(res["tracks"]) == 1
+        pl = res["tracks"][0]
+        assert pl["title"] == "90s Party - Top Hits"
+        assert pl["artist"] == "YouTube Music"
+        assert pl["media_type"] == "playlist"
+        assert pl["is_container"] is True
+        assert pl["provider_name"] == "YouTube Music (Free)"
+
+        search_calls = [kw for cmd, kw in sent_commands if cmd == "music/search"]
+        assert search_calls == [
+            {
+                "search_query": "90s party",
+                "media_types": ["playlist"],
+                "limit": 25,
+                "providers": ["ytmusic_free--1"],
+            }
+        ]
+
+        await coordinator.async_queue_action(
+            "add",
+            queue_id="living",
+            uri="ytmusic_free--1://playlist/VLPL123",
+        )
+        play_calls = [kw for cmd, kw in sent_commands if cmd == "player_queues/play_media"]
+        assert play_calls == [
+            {
+                "queue_id": "living",
+                "media": "ytmusic_free--1://playlist/VLPL123",
+                "option": "add",
+            }
+        ]
     finally:
         await coordinator.async_stop()

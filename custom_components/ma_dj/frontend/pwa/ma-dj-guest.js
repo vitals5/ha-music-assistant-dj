@@ -45,7 +45,7 @@ const be = (e) => new ce(typeof e == "string" ? e : e + "", void 0, z), pe = (e,
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const { is: ve, defineProperty: ke, getOwnPropertyDescriptor: _e, getOwnPropertyNames: we, getOwnPropertySymbols: ye, getPrototypeOf: xe } = Object, I = globalThis, K = I.trustedTypes, Ae = K ? K.emptyScript : "", Se = I.reactiveElementPolyfillSupport, C = (e, t) => e, N = { toAttribute(e, t) {
+const { is: ve, defineProperty: ke, getOwnPropertyDescriptor: ye, getOwnPropertyNames: _e, getOwnPropertySymbols: we, getPrototypeOf: xe } = Object, I = globalThis, K = I.trustedTypes, Ae = K ? K.emptyScript : "", Se = I.reactiveElementPolyfillSupport, C = (e, t) => e, N = { toAttribute(e, t) {
   switch (t) {
     case Boolean:
       e = e ? Ae : null;
@@ -89,7 +89,7 @@ let A = class extends HTMLElement {
     }
   }
   static getPropertyDescriptor(t, i, r) {
-    const { get: s, set: a } = _e(this.prototype, t) ?? { get() {
+    const { get: s, set: a } = ye(this.prototype, t) ?? { get() {
       return this[i];
     }, set(n) {
       this[i] = n;
@@ -110,7 +110,7 @@ let A = class extends HTMLElement {
   static finalize() {
     if (this.hasOwnProperty(C("finalized"))) return;
     if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(C("properties"))) {
-      const i = this.properties, r = [...we(i), ...ye(i)];
+      const i = this.properties, r = [..._e(i), ...we(i)];
       for (const s of r) this.createProperty(s, i[s]);
     }
     const t = this[Symbol.metadata];
@@ -262,9 +262,9 @@ A.elementStyles = [], A.shadowRootOptions = { mode: "open" }, A[C("elementProper
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const q = globalThis, J = (e) => e, M = q.trustedTypes, Y = M ? M.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ue = "$lit$", k = `lit$${Math.random().toFixed(9).slice(2)}$`, he = "?" + k, $e = `<${he}>`, y = document, j = () => y.createComment(""), B = (e) => e === null || typeof e != "object" && typeof e != "function", Q = Array.isArray, Te = (e) => Q(e) || typeof e?.[Symbol.iterator] == "function", H = `[ 	
-\f\r]`, T = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, X = /-->/g, ee = />/g, _ = RegExp(`>|${H}(?:([^\\s"'>=/]+)(${H}*=${H}*(?:[^ 	
-\f\r"'\`<>=]|("|')|))|$)`, "g"), te = /'/g, ie = /"/g, ge = /^(?:script|style|textarea|title)$/i, Ce = (e) => (t, ...i) => ({ _$litType$: e, strings: t, values: i }), c = Ce(1), S = Symbol.for("lit-noChange"), l = Symbol.for("lit-nothing"), re = /* @__PURE__ */ new WeakMap(), w = y.createTreeWalker(y, 129);
+const q = globalThis, J = (e) => e, M = q.trustedTypes, Y = M ? M.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ue = "$lit$", k = `lit$${Math.random().toFixed(9).slice(2)}$`, he = "?" + k, $e = `<${he}>`, w = document, B = () => w.createComment(""), j = (e) => e === null || typeof e != "object" && typeof e != "function", Q = Array.isArray, Te = (e) => Q(e) || typeof e?.[Symbol.iterator] == "function", H = `[ 	
+\f\r]`, T = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, X = /-->/g, ee = />/g, y = RegExp(`>|${H}(?:([^\\s"'>=/]+)(${H}*=${H}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`, "g"), te = /'/g, ie = /"/g, ge = /^(?:script|style|textarea|title)$/i, Ce = (e) => (t, ...i) => ({ _$litType$: e, strings: t, values: i }), c = Ce(1), S = Symbol.for("lit-noChange"), l = Symbol.for("lit-nothing"), re = /* @__PURE__ */ new WeakMap(), _ = w.createTreeWalker(w, 129);
 function fe(e, t) {
   if (!Q(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
   return Y !== void 0 ? Y.createHTML(t) : t;
@@ -275,8 +275,8 @@ const Pe = (e, t) => {
   for (let d = 0; d < i; d++) {
     const o = e[d];
     let p, g, u = -1, m = 0;
-    for (; m < o.length && (n.lastIndex = m, g = n.exec(o), g !== null); ) m = n.lastIndex, n === T ? g[1] === "!--" ? n = X : g[1] !== void 0 ? n = ee : g[2] !== void 0 ? (ge.test(g[2]) && (s = RegExp("</" + g[2], "g")), n = _) : g[3] !== void 0 && (n = _) : n === _ ? g[0] === ">" ? (n = s ?? T, u = -1) : g[1] === void 0 ? u = -2 : (u = n.lastIndex - g[2].length, p = g[1], n = g[3] === void 0 ? _ : g[3] === '"' ? ie : te) : n === ie || n === te ? n = _ : n === X || n === ee ? n = T : (n = _, s = void 0);
-    const v = n === _ && e[d + 1].startsWith("/>") ? " " : "";
+    for (; m < o.length && (n.lastIndex = m, g = n.exec(o), g !== null); ) m = n.lastIndex, n === T ? g[1] === "!--" ? n = X : g[1] !== void 0 ? n = ee : g[2] !== void 0 ? (ge.test(g[2]) && (s = RegExp("</" + g[2], "g")), n = y) : g[3] !== void 0 && (n = y) : n === y ? g[0] === ">" ? (n = s ?? T, u = -1) : g[1] === void 0 ? u = -2 : (u = n.lastIndex - g[2].length, p = g[1], n = g[3] === void 0 ? y : g[3] === '"' ? ie : te) : n === ie || n === te ? n = y : n === X || n === ee ? n = T : (n = y, s = void 0);
+    const v = n === y && e[d + 1].startsWith("/>") ? " " : "";
     a += n === T ? o + $e : u >= 0 ? (r.push(p), o.slice(0, u) + ue + o.slice(u) + k + v) : o + k + (u === -2 ? d : v);
   }
   return [fe(e, a + (e[i] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
@@ -287,22 +287,22 @@ class E {
     this.parts = [];
     let a = 0, n = 0;
     const d = t.length - 1, o = this.parts, [p, g] = Pe(t, i);
-    if (this.el = E.createElement(p, r), w.currentNode = this.el.content, i === 2 || i === 3) {
+    if (this.el = E.createElement(p, r), _.currentNode = this.el.content, i === 2 || i === 3) {
       const u = this.el.content.firstChild;
       u.replaceWith(...u.childNodes);
     }
-    for (; (s = w.nextNode()) !== null && o.length < d; ) {
+    for (; (s = _.nextNode()) !== null && o.length < d; ) {
       if (s.nodeType === 1) {
         if (s.hasAttributes()) for (const u of s.getAttributeNames()) if (u.endsWith(ue)) {
           const m = g[n++], v = s.getAttribute(u).split(k), L = /([.?@])?(.*)/.exec(m);
-          o.push({ type: 1, index: a, name: L[2], strings: v, ctor: L[1] === "." ? Be : L[1] === "?" ? Ee : L[1] === "@" ? De : O }), s.removeAttribute(u);
+          o.push({ type: 1, index: a, name: L[2], strings: v, ctor: L[1] === "." ? je : L[1] === "?" ? Ee : L[1] === "@" ? De : O }), s.removeAttribute(u);
         } else u.startsWith(k) && (o.push({ type: 6, index: a }), s.removeAttribute(u));
         if (ge.test(s.tagName)) {
           const u = s.textContent.split(k), m = u.length - 1;
           if (m > 0) {
             s.textContent = M ? M.emptyScript : "";
-            for (let v = 0; v < m; v++) s.append(u[v], j()), w.nextNode(), o.push({ type: 2, index: ++a });
-            s.append(u[m], j());
+            for (let v = 0; v < m; v++) s.append(u[v], B()), _.nextNode(), o.push({ type: 2, index: ++a });
+            s.append(u[m], B());
           }
         }
       } else if (s.nodeType === 8) if (s.data === he) o.push({ type: 2, index: a });
@@ -314,17 +314,17 @@ class E {
     }
   }
   static createElement(t, i) {
-    const r = y.createElement("template");
+    const r = w.createElement("template");
     return r.innerHTML = t, r;
   }
 }
 function $(e, t, i = e, r) {
   if (t === S) return t;
   let s = r !== void 0 ? i._$Co?.[r] : i._$Cl;
-  const a = B(t) ? void 0 : t._$litDirective$;
+  const a = j(t) ? void 0 : t._$litDirective$;
   return s?.constructor !== a && (s?._$AO?.(!1), a === void 0 ? s = void 0 : (s = new a(e), s._$AT(e, i, r)), r !== void 0 ? (i._$Co ??= [])[r] = s : i._$Cl = s), s !== void 0 && (t = $(e, s._$AS(e, t.values), s, r)), t;
 }
-class je {
+class Be {
   constructor(t, i) {
     this._$AV = [], this._$AN = void 0, this._$AD = t, this._$AM = i;
   }
@@ -335,17 +335,17 @@ class je {
     return this._$AM._$AU;
   }
   u(t) {
-    const { el: { content: i }, parts: r } = this._$AD, s = (t?.creationScope ?? y).importNode(i, !0);
-    w.currentNode = s;
-    let a = w.nextNode(), n = 0, d = 0, o = r[0];
+    const { el: { content: i }, parts: r } = this._$AD, s = (t?.creationScope ?? w).importNode(i, !0);
+    _.currentNode = s;
+    let a = _.nextNode(), n = 0, d = 0, o = r[0];
     for (; o !== void 0; ) {
       if (n === o.index) {
         let p;
         o.type === 2 ? p = new D(a, a.nextSibling, this, t) : o.type === 1 ? p = new o.ctor(a, o.name, o.strings, this, t) : o.type === 6 && (p = new Le(a, this, t)), this._$AV.push(p), o = r[++d];
       }
-      n !== o?.index && (a = w.nextNode(), n++);
+      n !== o?.index && (a = _.nextNode(), n++);
     }
-    return w.currentNode = y, s;
+    return _.currentNode = w, s;
   }
   p(t) {
     let i = 0;
@@ -371,7 +371,7 @@ class D {
     return this._$AB;
   }
   _$AI(t, i = this) {
-    t = $(this, t, i), B(t) ? t === l || t == null || t === "" ? (this._$AH !== l && this._$AR(), this._$AH = l) : t !== this._$AH && t !== S && this._(t) : t._$litType$ !== void 0 ? this.$(t) : t.nodeType !== void 0 ? this.T(t) : Te(t) ? this.k(t) : this._(t);
+    t = $(this, t, i), j(t) ? t === l || t == null || t === "" ? (this._$AH !== l && this._$AR(), this._$AH = l) : t !== this._$AH && t !== S && this._(t) : t._$litType$ !== void 0 ? this.$(t) : t.nodeType !== void 0 ? this.T(t) : Te(t) ? this.k(t) : this._(t);
   }
   O(t) {
     return this._$AA.parentNode.insertBefore(t, this._$AB);
@@ -380,13 +380,13 @@ class D {
     this._$AH !== t && (this._$AR(), this._$AH = this.O(t));
   }
   _(t) {
-    this._$AH !== l && B(this._$AH) ? this._$AA.nextSibling.data = t : this.T(y.createTextNode(t)), this._$AH = t;
+    this._$AH !== l && j(this._$AH) ? this._$AA.nextSibling.data = t : this.T(w.createTextNode(t)), this._$AH = t;
   }
   $(t) {
     const { values: i, _$litType$: r } = t, s = typeof r == "number" ? this._$AC(t) : (r.el === void 0 && (r.el = E.createElement(fe(r.h, r.h[0]), this.options)), r);
     if (this._$AH?._$AD === s) this._$AH.p(i);
     else {
-      const a = new je(s, this), n = a.u(this.options);
+      const a = new Be(s, this), n = a.u(this.options);
       a.p(i), this.T(n), this._$AH = a;
     }
   }
@@ -398,7 +398,7 @@ class D {
     Q(this._$AH) || (this._$AH = [], this._$AR());
     const i = this._$AH;
     let r, s = 0;
-    for (const a of t) s === i.length ? i.push(r = new D(this.O(j()), this.O(j()), this, this.options)) : r = i[s], r._$AI(a), s++;
+    for (const a of t) s === i.length ? i.push(r = new D(this.O(B()), this.O(B()), this, this.options)) : r = i[s], r._$AI(a), s++;
     s < i.length && (this._$AR(r && r._$AB.nextSibling, s), i.length = s);
   }
   _$AR(t = this._$AA.nextSibling, i) {
@@ -424,11 +424,11 @@ class O {
   _$AI(t, i = this, r, s) {
     const a = this.strings;
     let n = !1;
-    if (a === void 0) t = $(this, t, i, 0), n = !B(t) || t !== this._$AH && t !== S, n && (this._$AH = t);
+    if (a === void 0) t = $(this, t, i, 0), n = !j(t) || t !== this._$AH && t !== S, n && (this._$AH = t);
     else {
       const d = t;
       let o, p;
-      for (t = a[0], o = 0; o < a.length - 1; o++) p = $(this, d[r + o], i, o), p === S && (p = this._$AH[o]), n ||= !B(p) || p !== this._$AH[o], p === l ? t = l : t !== l && (t += (p ?? "") + a[o + 1]), this._$AH[o] = p;
+      for (t = a[0], o = 0; o < a.length - 1; o++) p = $(this, d[r + o], i, o), p === S && (p = this._$AH[o]), n ||= !j(p) || p !== this._$AH[o], p === l ? t = l : t !== l && (t += (p ?? "") + a[o + 1]), this._$AH[o] = p;
     }
     n && !s && this.j(t);
   }
@@ -436,7 +436,7 @@ class O {
     t === l ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, t ?? "");
   }
 }
-class Be extends O {
+class je extends O {
   constructor() {
     super(...arguments), this.type = 3;
   }
@@ -483,7 +483,7 @@ const Ne = (e, t, i) => {
   let s = r._$litPart$;
   if (s === void 0) {
     const a = i?.renderBefore ?? null;
-    r._$litPart$ = s = new D(t.insertBefore(j(), a), a, void 0, i ?? {});
+    r._$litPart$ = s = new D(t.insertBefore(B(), a), a, void 0, i ?? {});
   }
   return s._$AI(e), s;
 };
@@ -734,11 +734,13 @@ const ze = {
     removeTitle: "Aus Warteschlange entfernen",
     removeAriaLabel: "Entfernen",
     searchPlaceholder: "Track, Interpret, Radio oder Genre suchen…",
+    playlistSearchPlaceholder: "Playlist suchen (z. B. YouTube Music, Spotify, Bibliothek)…",
     searching: "Suche…",
     search: "Suchen",
     loadingResults: "Ergebnisse werden geladen…",
     emptySearchHint: "Suche starten, Quelle filtern oder oben eine Playlist bzw. Radio wählen.",
     emptyRadioHint: "Radiosender per Name oder Genre suchen – oder oben „Meine Radios“, „Beliebt“ bzw. „Genres“ wählen.",
+    emptyPlaylistSearchHint: "Keine passenden Playlists gefunden – anderen Suchbegriff oder Quelle wählen.",
     emptyBrowseHint: "Quelle oder Ordner oben auswählen zum Durchsuchen.",
     modeAll: "Alle",
     modeTracks: "🎵 Tracks",
@@ -750,6 +752,8 @@ const ze = {
     radioLibrary: "⭐ Meine Radios",
     radioPopular: "🔥 Beliebt",
     radioGenres: "🏷️ Genres",
+    playlistsLibrary: "⭐ Meine Playlists",
+    playlistsSearchResults: "🔍 Suchergebnisse",
     genreFilterPlaceholder: "Genre filtern (z. B. House, Techno, 80s)…",
     noGenresAvailable: "Keine RadioBrowser-Genres verfügbar (RadioBrowser-Provider in MA prüfen).",
     browseProviderBtn: (e) => `📂 ${e} durchsuchen`,
@@ -1069,11 +1073,13 @@ const ze = {
     removeTitle: "Remove from queue",
     removeAriaLabel: "Remove",
     searchPlaceholder: "Search track, artist, radio, or genre…",
+    playlistSearchPlaceholder: "Search playlists (e.g. YouTube Music, Spotify, library)…",
     searching: "Searching…",
     search: "Search",
     loadingResults: "Loading results…",
     emptySearchHint: "Start a search, filter by source, or choose a playlist or radio above.",
     emptyRadioHint: "Search stations by name or genre – or pick My Radios, Popular, or Genres above.",
+    emptyPlaylistSearchHint: "No matching playlists found – try another search term or source.",
     emptyBrowseHint: "Select a source or folder above to browse.",
     modeAll: "All",
     modeTracks: "🎵 Tracks",
@@ -1085,6 +1091,8 @@ const ze = {
     radioLibrary: "⭐ My Radios",
     radioPopular: "🔥 Popular",
     radioGenres: "🏷️ Genres",
+    playlistsLibrary: "⭐ My Playlists",
+    playlistsSearchResults: "🔍 Search Results",
     genreFilterPlaceholder: "Filter genre (e.g. House, Techno, 80s)…",
     noGenresAvailable: "No RadioBrowser genres available (check RadioBrowser provider in MA).",
     browseProviderBtn: (e) => `📂 Browse ${e}`,

@@ -155,11 +155,13 @@ export interface DjStrings {
     removeTitle: string;
     removeAriaLabel: string;
     searchPlaceholder: string;
+    playlistSearchPlaceholder: string;
     searching: string;
     search: string;
     loadingResults: string;
     emptySearchHint: string;
     emptyRadioHint: string;
+    emptyPlaylistSearchHint: string;
     emptyBrowseHint: string;
     modeAll: string;
     modeTracks: string;
@@ -171,6 +173,8 @@ export interface DjStrings {
     radioLibrary: string;
     radioPopular: string;
     radioGenres: string;
+    playlistsLibrary: string;
+    playlistsSearchResults: string;
     genreFilterPlaceholder: string;
     noGenresAvailable: string;
     browseProviderBtn: (name: string) => string;
@@ -503,12 +507,15 @@ const DE_STRINGS: DjStrings = {
     removeTitle: 'Aus Warteschlange entfernen',
     removeAriaLabel: 'Entfernen',
     searchPlaceholder: 'Track, Interpret, Radio oder Genre suchen…',
+    playlistSearchPlaceholder: 'Playlist suchen (z. B. YouTube Music, Spotify, Bibliothek)…',
     searching: 'Suche…',
     search: 'Suchen',
     loadingResults: 'Ergebnisse werden geladen…',
     emptySearchHint: 'Suche starten, Quelle filtern oder oben eine Playlist bzw. Radio wählen.',
     emptyRadioHint:
       'Radiosender per Name oder Genre suchen – oder oben „Meine Radios“, „Beliebt“ bzw. „Genres“ wählen.',
+    emptyPlaylistSearchHint:
+      'Keine passenden Playlists gefunden – anderen Suchbegriff oder Quelle wählen.',
     emptyBrowseHint: 'Quelle oder Ordner oben auswählen zum Durchsuchen.',
     modeAll: 'Alle',
     modeTracks: '🎵 Tracks',
@@ -520,6 +527,8 @@ const DE_STRINGS: DjStrings = {
     radioLibrary: '⭐ Meine Radios',
     radioPopular: '🔥 Beliebt',
     radioGenres: '🏷️ Genres',
+    playlistsLibrary: '⭐ Meine Playlists',
+    playlistsSearchResults: '🔍 Suchergebnisse',
     genreFilterPlaceholder: 'Genre filtern (z. B. House, Techno, 80s)…',
     noGenresAvailable:
       'Keine RadioBrowser-Genres verfügbar (RadioBrowser-Provider in MA prüfen).',
@@ -859,12 +868,15 @@ const EN_STRINGS: DjStrings = {
     removeTitle: 'Remove from queue',
     removeAriaLabel: 'Remove',
     searchPlaceholder: 'Search track, artist, radio, or genre…',
+    playlistSearchPlaceholder: 'Search playlists (e.g. YouTube Music, Spotify, library)…',
     searching: 'Searching…',
     search: 'Search',
     loadingResults: 'Loading results…',
     emptySearchHint: 'Start a search, filter by source, or choose a playlist or radio above.',
     emptyRadioHint:
       'Search stations by name or genre – or pick My Radios, Popular, or Genres above.',
+    emptyPlaylistSearchHint:
+      'No matching playlists found – try another search term or source.',
     emptyBrowseHint: 'Select a source or folder above to browse.',
     modeAll: 'All',
     modeTracks: '🎵 Tracks',
@@ -876,6 +888,8 @@ const EN_STRINGS: DjStrings = {
     radioLibrary: '⭐ My Radios',
     radioPopular: '🔥 Popular',
     radioGenres: '🏷️ Genres',
+    playlistsLibrary: '⭐ My Playlists',
+    playlistsSearchResults: '🔍 Search Results',
     genreFilterPlaceholder: 'Filter genre (e.g. House, Techno, 80s)…',
     noGenresAvailable:
       'No RadioBrowser genres available (check RadioBrowser provider in MA).',
