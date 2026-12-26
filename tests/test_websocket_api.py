@@ -435,7 +435,7 @@ async def test_ws_clear_queue_and_enqueue_folders_playlists(hass: Any) -> None:
             },
         ]
 
-        # 5. Seed Deck B selection & guest vote, then clear queue
+        # 5. Seed Deck B selection & guest vote, then clear queue while playing (keeps Deck A)
         coordinator._selected_deck_b_item_id = "b"
         coordinator.guest_manager._votes["b"] = ["guest-1"]
         await handler(
@@ -444,12 +444,34 @@ async def test_ws_clear_queue_and_enqueue_folders_playlists(hass: Any) -> None:
             {"id": 54, "type": "ma_dj/queue_action", "action": "clear", "queue_id": "living"},
         )
         clear_calls = [c[1] for c in fake.commands if c[0] == "player_queues/clear"]
-        assert clear_calls == [{"queue_id": "living"}]
+        assert clear_calls == [{"queue_id": "living", "keep_current_item": True}]
+        assert dict(conn.results)[54]["kept_current"] is True
         snap = coordinator.build_state_snapshot()
         assert snap["queue_items"] == []
-        assert snap["deck_a"] is None
+        assert snap["deck_a"] is not None
+        assert snap["deck_a"]["state"] == "playing"
+        assert snap["deck_b_default"] is None
         assert snap["selected_deck_b_id"] is None
         assert coordinator.guest_manager.get_vote_count("b") == 0
+
+        # 6. Clearing while idle performs a full clear including Deck A
+        fake.queues[0]["state"] = "idle"
+        coordinator._queues["living"]["state"] = "idle"
+        await handler(
+            hass,
+            conn,
+            {"id": 55, "type": "ma_dj/queue_action", "action": "clear", "queue_id": "living"},
+        )
+        clear_calls = [c[1] for c in fake.commands if c[0] == "player_queues/clear"]
+        assert clear_calls == [
+            {"queue_id": "living", "keep_current_item": True},
+            {"queue_id": "living"},
+        ]
+        assert dict(conn.results)[55]["kept_current"] is False
+        snap_idle = coordinator.build_state_snapshot()
+        assert snap_idle["queue_items"] == []
+        assert snap_idle["deck_a"] is None
+        assert snap_idle["deck_b_default"] is None
         assert conn.errors == []
     finally:
         await coordinator.async_stop()

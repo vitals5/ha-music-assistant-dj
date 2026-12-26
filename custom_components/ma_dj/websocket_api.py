@@ -314,6 +314,7 @@ async def ws_trigger_transition(
         vol.Optional("uris"): [str],
         vol.Optional("shuffle_enabled"): bool,
         vol.Optional("repeat_mode"): vol.In(REPEAT_MODES),
+        vol.Optional("keep_current_item"): bool,
         vol.Optional("query"): str,
         vol.Optional("search"): str,
         vol.Optional("path"): str,

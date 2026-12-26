@@ -1540,7 +1540,13 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 deck_b_default = upcoming_items[0]
             else:
                 next_item = _get_field(queue, "next_item")
-                if next_item is not None:
+                deck_a_id = str(deck_a["queue_item_id"]) if deck_a is not None else None
+                next_item_id = (
+                    str(_get_field(next_item, "queue_item_id") or "")
+                    if next_item is not None
+                    else ""
+                )
+                if next_item is not None and (not deck_a_id or next_item_id != deck_a_id):
                     deck_b_default = self._serialize_track_item(
                         next_item,
                         index=(current_index + 1) if isinstance(current_index, int) else None,
@@ -1921,16 +1927,45 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if action == "clear":
             if not queue_id:
                 raise ValueError("queue_id is required for clear")
-            await client.send_command("player_queues/clear", queue_id=queue_id)
+            queue = self._queues.get(queue_id)
+            is_playing = _enum_str(_get_field(queue, "state"), "idle").lower() == "playing"
+            keep_current = bool(kwargs.get("keep_current_item", is_playing))
+            kept_current = False
+            if keep_current and is_playing:
+                try:
+                    await client.send_command(
+                        "player_queues/clear",
+                        queue_id=queue_id,
+                        keep_current_item=True,
+                    )
+                    kept_current = True
+                except Exception as err:
+                    _LOGGER.debug(
+                        "player_queues/clear(keep_current_item=True) unsupported for %s (%s); "
+                        "falling back to deleting upcoming items",
+                        queue_id,
+                        err,
+                    )
+                    kept_current = await self._clear_upcoming_via_delete(client, queue_id)
+            if not kept_current:
+                await client.send_command("player_queues/clear", queue_id=queue_id)
             self._clear_active_transition()
             self._selected_deck_b_item_id = None
             self._staged_item_ids[queue_id] = []
-            self._queue_items[queue_id] = []
-            self._queue_items_offset[queue_id] = 0
-            self.guest_manager.cleanup_removed_items(set(), None)
-            await self._refresh_all_state()
+            if kept_current:
+                await self._refresh_all_state()
+                refreshed_q = self._queues.get(queue_id)
+                cur_item = _get_field(refreshed_q, "current_item")
+                cur_id = str(_get_field(cur_item, "queue_item_id") or "").strip()
+                keep_ids = {cur_id} if cur_id else set()
+                self.guest_manager.cleanup_removed_items(keep_ids, None)
+            else:
+                self._queue_items[queue_id] = []
+                self._queue_items_offset[queue_id] = 0
+                self.guest_manager.cleanup_removed_items(set(), None)
+                await self._refresh_all_state()
             self._emit_state()
-            return {"ok": True}
+            return {"ok": True, "kept_current": kept_current}
 
         if action == "clear_set":
             if not queue_id:
@@ -2435,6 +2470,41 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for inst in rb_instances
             if inst.lower() in req_low or "radiobrowser" in req_low
         ]
+
+    async def _clear_upcoming_via_delete(self, client: Any, queue_id: str) -> bool:
+        """Delete upcoming queue items in reverse order on servers without keep_current_item."""
+        queue = self._queues.get(queue_id)
+        with contextlib.suppress(Exception):
+            updated_q = await client.send_command("player_queues/get", queue_id=queue_id)
+            if updated_q is not None:
+                self._queues[queue_id] = updated_q
+                queue = updated_q
+        if _enum_str(_get_field(queue, "state"), "idle").lower() != "playing":
+            return False
+        cur_idx = _get_field(queue, "current_index")
+        last_locked = _get_field(queue, "last_locked_index")
+        candidates = [v for v in (cur_idx, last_locked) if isinstance(v, int)]
+        if not candidates:
+            return False
+        boundary = max(candidates)
+        await self._refresh_queue_items(queue_id)
+        items = list(self._queue_items.get(queue_id, []))
+        base_offset = self._queue_items_offset.get(queue_id, 0)
+        to_delete: list[str] = []
+        for rel_idx in range(len(items) - 1, -1, -1):
+            abs_idx = base_offset + rel_idx
+            if abs_idx > boundary:
+                qid = str(_get_field(items[rel_idx], "queue_item_id") or "").strip()
+                if qid:
+                    to_delete.append(qid)
+        for qid in to_delete:
+            with contextlib.suppress(Exception):
+                await client.send_command(
+                    "player_queues/delete_item",
+                    queue_id=queue_id,
+                    item_id_or_index=qid,
+                )
+        return True
 
     def _find_inserted_item_id(self, queue_id: str, uri: str) -> str | None:
         """Find the queue_item_id of a newly inserted track matching `uri`."""

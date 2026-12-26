@@ -1930,7 +1930,8 @@ export class MaDjQueueBrowser extends LitElement {
   render() {
     const t = getStrings(this.lang).queue;
     const canClearQueue =
-      this._activeTab === 'queue' && (this.queueItems.length > 0 || this.hasDeckA);
+      this._activeTab === 'queue' &&
+      (this.queueItems.length > 0 || (this.hasDeckA && !this.isPlaying));
     return html`
       <section class="browser-card">
         <div class="tabs-bar">

@@ -539,15 +539,32 @@ class FakeMaClient:
             return next((q for q in self.queues if q.get("queue_id") == qid), None)
         if command == "player_queues/clear":
             qid = kwargs["queue_id"]
+            keep_current = bool(kwargs.get("keep_current_item", False))
+            q = next((x for x in self.queues if x.get("queue_id") == qid), None)
+            items = self.queue_items.get(qid, [])
+            cur_idx = q.get("current_index") if q is not None else None
+            if (
+                keep_current
+                and q is not None
+                and str(q.get("state", "idle")).lower() == "playing"
+                and isinstance(cur_idx, int)
+                and 0 <= cur_idx < len(items)
+            ):
+                current_item = items[cur_idx]
+                self.queue_items[qid] = [current_item]
+                q["current_index"] = 0
+                q["current_item"] = current_item
+                q["next_item"] = None
+                q["state"] = "playing"
+                q["items"] = 1
+                return None
             self.queue_items[qid] = []
-            for q in self.queues:
-                if q.get("queue_id") == qid:
-                    q["current_index"] = None
-                    q["current_item"] = None
-                    q["next_item"] = None
-                    q["state"] = "idle"
-                    q["items"] = 0
-                    break
+            if q is not None:
+                q["current_index"] = None
+                q["current_item"] = None
+                q["next_item"] = None
+                q["state"] = "idle"
+                q["items"] = 0
             return None
         if command == "player_queues/play_media":
             qid = kwargs["queue_id"]

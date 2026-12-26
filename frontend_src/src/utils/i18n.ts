@@ -197,6 +197,7 @@ export interface DjStrings {
     clearConfirmYes: string;
     clearConfirmCancel: string;
     queueCleared: string;
+    queueClearedKeepingDeckA: string;
     containerAddQueue: string;
     containerAddQueueTitle: string;
     containerPlayNext: string;
@@ -546,13 +547,14 @@ const DE_STRINGS: DjStrings = {
     pinTitle: 'Position fixieren (Voting sortiert diesen Track nicht um)',
     unpinTitle: 'Fixierung aufheben',
     clearQueue: '🗑 Leeren',
-    clearQueueTitle: 'Komplette Warteschlange leeren',
+    clearQueueTitle: 'Warteschlange und Deck B leeren (Deck A läuft weiter)',
     clearConfirmPlaying:
-      'Warteschlange wirklich leeren? Die aktuelle Wiedergabe auf Deck A wird gestoppt.',
+      'Warteschlange und Deck B leeren? Das aktuelle Lied auf Deck A läuft weiter.',
     clearConfirmIdle: 'Komplette Warteschlange wirklich leeren?',
     clearConfirmYes: 'Ja, leeren',
     clearConfirmCancel: 'Abbrechen',
     queueCleared: 'Warteschlange geleert.',
+    queueClearedKeepingDeckA: 'Warteschlange & Deck B geleert – Deck A läuft weiter.',
     containerAddQueue: '+ Warteschlange',
     containerAddQueueTitle: 'Alle Titel hinten an die Warteschlange anhängen',
     containerPlayNext: '↑ Als Nächstes',
@@ -907,13 +909,14 @@ const EN_STRINGS: DjStrings = {
     pinTitle: 'Pin position (guest votes will not reorder this track)',
     unpinTitle: 'Unpin position',
     clearQueue: '🗑 Clear',
-    clearQueueTitle: 'Clear entire queue',
+    clearQueueTitle: 'Clear queue and Deck B (Deck A keeps playing)',
     clearConfirmPlaying:
-      'Clear the entire queue? Current playback on Deck A will be stopped.',
+      'Clear the queue and Deck B? The current track on Deck A will keep playing.',
     clearConfirmIdle: 'Clear the entire queue?',
     clearConfirmYes: 'Yes, clear',
     clearConfirmCancel: 'Cancel',
     queueCleared: 'Queue cleared.',
+    queueClearedKeepingDeckA: 'Queue & Deck B cleared – Deck A keeps playing.',
     containerAddQueue: '+ Add to Queue',
     containerAddQueueTitle: 'Append all tracks to end of queue',
     containerPlayNext: '↑ Play Next',

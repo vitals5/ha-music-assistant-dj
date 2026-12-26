@@ -789,12 +789,13 @@ const dr = {
     pinTitle: "Position fixieren (Voting sortiert diesen Track nicht um)",
     unpinTitle: "Fixierung aufheben",
     clearQueue: "🗑 Leeren",
-    clearQueueTitle: "Komplette Warteschlange leeren",
-    clearConfirmPlaying: "Warteschlange wirklich leeren? Die aktuelle Wiedergabe auf Deck A wird gestoppt.",
+    clearQueueTitle: "Warteschlange und Deck B leeren (Deck A läuft weiter)",
+    clearConfirmPlaying: "Warteschlange und Deck B leeren? Das aktuelle Lied auf Deck A läuft weiter.",
     clearConfirmIdle: "Komplette Warteschlange wirklich leeren?",
     clearConfirmYes: "Ja, leeren",
     clearConfirmCancel: "Abbrechen",
     queueCleared: "Warteschlange geleert.",
+    queueClearedKeepingDeckA: "Warteschlange & Deck B geleert – Deck A läuft weiter.",
     containerAddQueue: "+ Warteschlange",
     containerAddQueueTitle: "Alle Titel hinten an die Warteschlange anhängen",
     containerPlayNext: "↑ Als Nächstes",
@@ -1128,12 +1129,13 @@ const dr = {
     pinTitle: "Pin position (guest votes will not reorder this track)",
     unpinTitle: "Unpin position",
     clearQueue: "🗑 Clear",
-    clearQueueTitle: "Clear entire queue",
-    clearConfirmPlaying: "Clear the entire queue? Current playback on Deck A will be stopped.",
+    clearQueueTitle: "Clear queue and Deck B (Deck A keeps playing)",
+    clearConfirmPlaying: "Clear the queue and Deck B? The current track on Deck A will keep playing.",
     clearConfirmIdle: "Clear the entire queue?",
     clearConfirmYes: "Yes, clear",
     clearConfirmCancel: "Cancel",
     queueCleared: "Queue cleared.",
+    queueClearedKeepingDeckA: "Queue & Deck B cleared – Deck A keeps playing.",
     containerAddQueue: "+ Add to Queue",
     containerAddQueueTitle: "Append all tracks to end of queue",
     containerPlayNext: "↑ Play Next",
@@ -5317,7 +5319,7 @@ let L = class extends G {
     `;
   }
   render() {
-    const e = D(this.lang).queue, t = this._activeTab === "queue" && (this.queueItems.length > 0 || this.hasDeckA);
+    const e = D(this.lang).queue, t = this._activeTab === "queue" && (this.queueItems.length > 0 || this.hasDeckA && !this.isPlaying);
     return u`
       <section class="browser-card">
         <div class="tabs-bar">
@@ -9043,13 +9045,14 @@ let R = class extends G {
     if (!(!e || !this.hass?.callWS)) {
       this._deckCue?.stopPreview(), this._manualDeckBId = null, this._activeDeckBItemId = null, this._cuePosition = null, this._activeTransition = null, this._clearTransitionFeedback(), this._busyQueueAction = !0;
       try {
-        await this.hass.callWS({
+        const t = await this.hass.callWS({
           type: "ma_dj/queue_action",
           action: "clear",
           queue_id: e
-        }), this._showQueueFeedback({
+        }), i = D(this._lang).queue;
+        this._showQueueFeedback({
           kind: "ok",
-          message: D(this._lang).queue.queueCleared
+          message: t?.kept_current ? i.queueClearedKeepingDeckA : i.queueCleared
         });
       } catch (t) {
         this._showQueueFeedback(

@@ -1145,3 +1145,61 @@ async def test_playlist_search_preserves_title_reads_direct_artists_and_enqueues
         ]
     finally:
         await coordinator.async_stop()
+
+
+async def test_clear_fallback_deletes_upcoming_and_hides_deck_a_as_deck_b(hass: Any) -> None:
+    """Older MA servers fall back to reverse delete_item, and Deck A is never echoed in Deck B."""
+    item_a = _sample_track_item("qa", 0, "spotify://track/a", "Deck A Song")
+    item_b = _sample_track_item("qb", 1, "spotify://track/b", "Deck B Song")
+    item_c = _sample_track_item("qc", 2, "spotify://track/c", "Song C")
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living Room",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "crossfade_enabled": True,
+                "state": "playing",
+                "current_index": 0,
+                "last_locked_index": 0,
+                "current_item": item_a,
+                "next_item": item_a,
+            }
+        ],
+        players=[{"player_id": "living", "type": "player", "volume_level": 50, "volume_muted": False}],
+        queue_items={"living": [item_a, item_b, item_c]},
+    )
+    orig_send = fake.send_command
+    deleted_ids: list[str] = []
+
+    async def _send(cmd: str, **kwargs: Any) -> Any:
+        if cmd == "player_queues/clear" and kwargs.get("keep_current_item"):
+            raise TypeError("unexpected keyword argument 'keep_current_item'")
+        if cmd == "player_queues/delete_item":
+            qid = str(kwargs["item_id_or_index"])
+            deleted_ids.append(qid)
+            fake.queue_items["living"] = [
+                it for it in fake.queue_items["living"] if it["queue_item_id"] != qid
+            ]
+            return None
+        return await orig_send(cmd, **kwargs)
+
+    fake.send_command = _send  # type: ignore[method-assign]
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", default_player="living", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        res = await coordinator.async_queue_action("clear", queue_id="living")
+        assert res == {"ok": True, "kept_current": True}
+        assert deleted_ids == ["qc", "qb"]
+        snap = coordinator.build_state_snapshot()
+        assert snap["deck_a"] is not None
+        assert snap["deck_a"]["queue_item_id"] == "qa"
+        assert snap["queue_items"] == []
+        # Even though fake queue.next_item still points to item_a, Deck B stays empty.
+        assert snap["deck_b_default"] is None
+    finally:
+        await coordinator.async_stop()

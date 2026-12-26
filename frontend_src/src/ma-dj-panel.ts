@@ -1000,14 +1000,15 @@ export class MaDjPanel extends LitElement {
     this._clearTransitionFeedback();
     this._busyQueueAction = true;
     try {
-      await this.hass.callWS({
+      const res = await this.hass.callWS<{ ok?: boolean; kept_current?: boolean }>({
         type: 'ma_dj/queue_action',
         action: 'clear',
         queue_id: queueId,
       });
+      const qStrings = getStrings(this._lang).queue;
       this._showQueueFeedback({
         kind: 'ok',
-        message: getStrings(this._lang).queue.queueCleared,
+        message: res?.kept_current ? qStrings.queueClearedKeepingDeckA : qStrings.queueCleared,
       });
     } catch (err) {
       this._showQueueFeedback(

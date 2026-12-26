@@ -45,7 +45,7 @@ const be = (e) => new ce(typeof e == "string" ? e : e + "", void 0, z), pe = (e,
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const { is: ve, defineProperty: ke, getOwnPropertyDescriptor: ye, getOwnPropertyNames: _e, getOwnPropertySymbols: we, getPrototypeOf: xe } = Object, I = globalThis, K = I.trustedTypes, Ae = K ? K.emptyScript : "", Se = I.reactiveElementPolyfillSupport, C = (e, t) => e, N = { toAttribute(e, t) {
+const { is: ke, defineProperty: ve, getOwnPropertyDescriptor: ye, getOwnPropertyNames: _e, getOwnPropertySymbols: we, getPrototypeOf: xe } = Object, I = globalThis, K = I.trustedTypes, Ae = K ? K.emptyScript : "", Se = I.reactiveElementPolyfillSupport, C = (e, t) => e, N = { toAttribute(e, t) {
   switch (t) {
     case Boolean:
       e = e ? Ae : null;
@@ -73,7 +73,7 @@ const { is: ve, defineProperty: ke, getOwnPropertyDescriptor: ye, getOwnProperty
       }
   }
   return i;
-} }, F = (e, t) => !ve(e, t), Z = { attribute: !0, type: String, converter: N, reflect: !1, useDefault: !1, hasChanged: F };
+} }, F = (e, t) => !ke(e, t), Z = { attribute: !0, type: String, converter: N, reflect: !1, useDefault: !1, hasChanged: F };
 Symbol.metadata ??= Symbol("metadata"), I.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
 let A = class extends HTMLElement {
   static addInitializer(t) {
@@ -85,7 +85,7 @@ let A = class extends HTMLElement {
   static createProperty(t, i = Z) {
     if (i.state && (i.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(t) && ((i = Object.create(i)).wrapped = !0), this.elementProperties.set(t, i), !i.noAccessor) {
       const r = Symbol(), s = this.getPropertyDescriptor(t, r, i);
-      s !== void 0 && ke(this.prototype, t, s);
+      s !== void 0 && ve(this.prototype, t, s);
     }
   }
   static getPropertyDescriptor(t, i, r) {
@@ -262,7 +262,7 @@ A.elementStyles = [], A.shadowRootOptions = { mode: "open" }, A[C("elementProper
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const q = globalThis, J = (e) => e, M = q.trustedTypes, Y = M ? M.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ue = "$lit$", k = `lit$${Math.random().toFixed(9).slice(2)}$`, he = "?" + k, $e = `<${he}>`, w = document, B = () => w.createComment(""), j = (e) => e === null || typeof e != "object" && typeof e != "function", Q = Array.isArray, Te = (e) => Q(e) || typeof e?.[Symbol.iterator] == "function", H = `[ 	
+const q = globalThis, J = (e) => e, M = q.trustedTypes, Y = M ? M.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ue = "$lit$", v = `lit$${Math.random().toFixed(9).slice(2)}$`, he = "?" + v, $e = `<${he}>`, w = document, B = () => w.createComment(""), j = (e) => e === null || typeof e != "object" && typeof e != "function", Q = Array.isArray, Te = (e) => Q(e) || typeof e?.[Symbol.iterator] == "function", H = `[ 	
 \f\r]`, T = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, X = /-->/g, ee = />/g, y = RegExp(`>|${H}(?:([^\\s"'>=/]+)(${H}*=${H}*(?:[^ 	
 \f\r"'\`<>=]|("|')|))|$)`, "g"), te = /'/g, ie = /"/g, ge = /^(?:script|style|textarea|title)$/i, Ce = (e) => (t, ...i) => ({ _$litType$: e, strings: t, values: i }), c = Ce(1), S = Symbol.for("lit-noChange"), l = Symbol.for("lit-nothing"), re = /* @__PURE__ */ new WeakMap(), _ = w.createTreeWalker(w, 129);
 function fe(e, t) {
@@ -276,8 +276,8 @@ const Pe = (e, t) => {
     const o = e[d];
     let p, g, u = -1, m = 0;
     for (; m < o.length && (n.lastIndex = m, g = n.exec(o), g !== null); ) m = n.lastIndex, n === T ? g[1] === "!--" ? n = X : g[1] !== void 0 ? n = ee : g[2] !== void 0 ? (ge.test(g[2]) && (s = RegExp("</" + g[2], "g")), n = y) : g[3] !== void 0 && (n = y) : n === y ? g[0] === ">" ? (n = s ?? T, u = -1) : g[1] === void 0 ? u = -2 : (u = n.lastIndex - g[2].length, p = g[1], n = g[3] === void 0 ? y : g[3] === '"' ? ie : te) : n === ie || n === te ? n = y : n === X || n === ee ? n = T : (n = y, s = void 0);
-    const v = n === y && e[d + 1].startsWith("/>") ? " " : "";
-    a += n === T ? o + $e : u >= 0 ? (r.push(p), o.slice(0, u) + ue + o.slice(u) + k + v) : o + k + (u === -2 ? d : v);
+    const k = n === y && e[d + 1].startsWith("/>") ? " " : "";
+    a += n === T ? o + $e : u >= 0 ? (r.push(p), o.slice(0, u) + ue + o.slice(u) + v + k) : o + v + (u === -2 ? d : k);
   }
   return [fe(e, a + (e[i] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
 };
@@ -294,21 +294,21 @@ class E {
     for (; (s = _.nextNode()) !== null && o.length < d; ) {
       if (s.nodeType === 1) {
         if (s.hasAttributes()) for (const u of s.getAttributeNames()) if (u.endsWith(ue)) {
-          const m = g[n++], v = s.getAttribute(u).split(k), L = /([.?@])?(.*)/.exec(m);
-          o.push({ type: 1, index: a, name: L[2], strings: v, ctor: L[1] === "." ? je : L[1] === "?" ? Ee : L[1] === "@" ? De : O }), s.removeAttribute(u);
-        } else u.startsWith(k) && (o.push({ type: 6, index: a }), s.removeAttribute(u));
+          const m = g[n++], k = s.getAttribute(u).split(v), L = /([.?@])?(.*)/.exec(m);
+          o.push({ type: 1, index: a, name: L[2], strings: k, ctor: L[1] === "." ? je : L[1] === "?" ? Ee : L[1] === "@" ? De : O }), s.removeAttribute(u);
+        } else u.startsWith(v) && (o.push({ type: 6, index: a }), s.removeAttribute(u));
         if (ge.test(s.tagName)) {
-          const u = s.textContent.split(k), m = u.length - 1;
+          const u = s.textContent.split(v), m = u.length - 1;
           if (m > 0) {
             s.textContent = M ? M.emptyScript : "";
-            for (let v = 0; v < m; v++) s.append(u[v], B()), _.nextNode(), o.push({ type: 2, index: ++a });
+            for (let k = 0; k < m; k++) s.append(u[k], B()), _.nextNode(), o.push({ type: 2, index: ++a });
             s.append(u[m], B());
           }
         }
       } else if (s.nodeType === 8) if (s.data === he) o.push({ type: 2, index: a });
       else {
         let u = -1;
-        for (; (u = s.data.indexOf(k, u + 1)) !== -1; ) o.push({ type: 7, index: a }), u += k.length - 1;
+        for (; (u = s.data.indexOf(v, u + 1)) !== -1; ) o.push({ type: 7, index: a }), u += v.length - 1;
       }
       a++;
     }
@@ -770,12 +770,13 @@ const ze = {
     pinTitle: "Position fixieren (Voting sortiert diesen Track nicht um)",
     unpinTitle: "Fixierung aufheben",
     clearQueue: "🗑 Leeren",
-    clearQueueTitle: "Komplette Warteschlange leeren",
-    clearConfirmPlaying: "Warteschlange wirklich leeren? Die aktuelle Wiedergabe auf Deck A wird gestoppt.",
+    clearQueueTitle: "Warteschlange und Deck B leeren (Deck A läuft weiter)",
+    clearConfirmPlaying: "Warteschlange und Deck B leeren? Das aktuelle Lied auf Deck A läuft weiter.",
     clearConfirmIdle: "Komplette Warteschlange wirklich leeren?",
     clearConfirmYes: "Ja, leeren",
     clearConfirmCancel: "Abbrechen",
     queueCleared: "Warteschlange geleert.",
+    queueClearedKeepingDeckA: "Warteschlange & Deck B geleert – Deck A läuft weiter.",
     containerAddQueue: "+ Warteschlange",
     containerAddQueueTitle: "Alle Titel hinten an die Warteschlange anhängen",
     containerPlayNext: "↑ Als Nächstes",
@@ -1109,12 +1110,13 @@ const ze = {
     pinTitle: "Pin position (guest votes will not reorder this track)",
     unpinTitle: "Unpin position",
     clearQueue: "🗑 Clear",
-    clearQueueTitle: "Clear entire queue",
-    clearConfirmPlaying: "Clear the entire queue? Current playback on Deck A will be stopped.",
+    clearQueueTitle: "Clear queue and Deck B (Deck A keeps playing)",
+    clearConfirmPlaying: "Clear the queue and Deck B? The current track on Deck A will keep playing.",
     clearConfirmIdle: "Clear the entire queue?",
     clearConfirmYes: "Yes, clear",
     clearConfirmCancel: "Cancel",
     queueCleared: "Queue cleared.",
+    queueClearedKeepingDeckA: "Queue & Deck B cleared – Deck A keeps playing.",
     containerAddQueue: "+ Add to Queue",
     containerAddQueueTitle: "Append all tracks to end of queue",
     containerPlayNext: "↑ Play Next",

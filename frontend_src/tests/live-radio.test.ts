@@ -533,7 +533,7 @@ describe('clear queue and whole folder/playlist/album enqueue controls', () => {
     await el.updateComplete;
 
     const confirmBar = el.shadowRoot!.querySelector('.clear-confirm-bar')!;
-    expect(confirmBar.textContent).toContain('Wiedergabe auf Deck A wird gestoppt');
+    expect(confirmBar.textContent).toContain('Deck A läuft weiter');
 
     const confirmBtns = Array.from(confirmBar.querySelectorAll<HTMLButtonElement>('button'));
     confirmBtns.find((b) => b.textContent?.includes('Abbrechen'))!.click();
@@ -550,6 +550,14 @@ describe('clear queue and whole folder/playlist/album enqueue controls', () => {
     await el.updateComplete;
     expect(el.shadowRoot!.querySelector('.clear-confirm-bar')).toBeNull();
     expect(cleared).toBe(1);
+
+    // When playing with an empty upcoming queue, hide clear button; show it again when paused/idle.
+    el.queueItems = [];
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.clear-queue-btn')).toBeNull();
+    el.isPlaying = false;
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.clear-queue-btn')).not.toBeNull();
 
     el.remove();
   });
