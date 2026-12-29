@@ -7,8 +7,10 @@ import base64
 import contextlib
 import logging
 import math
+import re
 import time
 from collections.abc import Callable
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import quote, urlparse
 
@@ -39,14 +41,19 @@ from .const import (
     DOMAIN,
     IMAGE_PROXY_URL,
     INTRO_SKIP_OFFSET_THRESHOLD,
+    LIBRARY_FILTER_ALBUM_MAX_PAGES,
+    LIBRARY_FILTER_PAGE_SIZE,
+    LIBRARY_FILTER_TRACK_MAX_PAGES,
     LIVE_PREVIEW_MAX_SECONDS,
     MA_CORE_DOMAIN_PLAYER_QUEUES,
     MAX_CROSSFADE_DURATION,
     MAX_INTRO_SKIP_MAX_SECONDS,
     MAX_PREVIEW_DURATION,
+    MAX_SEARCH_YEAR,
     MIN_CROSSFADE_DURATION,
     MIN_INTRO_SKIP_MAX_SECONDS,
     MIN_PREVIEW_DURATION,
+    MIN_SEARCH_YEAR,
     NON_SEEKABLE_MEDIA_TYPES,
     OUTRO_ARMED_WINDOW_SECONDS,
     QUEUE_MAX_PAGES,
@@ -206,6 +213,118 @@ def downsample_waveform(samples: list[float] | None, bins: int = WAVEFORM_DEFAUL
         peak = max(float(v) for v in window) if window else 0.0
         out.append(round(max(0.0, min(1.0, peak)), 3))
     return out
+
+
+_YEAR_PREFIX_RE = re.compile(r"^\s*(\d{4})\b")
+
+
+def _parse_year_value(raw: Any) -> int | None:
+    """Parse a 4-digit year integer within configured bounds."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    year: int | None = None
+    if isinstance(raw, (datetime, date)):
+        year = raw.year
+    elif isinstance(raw, int):
+        year = raw
+    elif isinstance(raw, str):
+        match = _YEAR_PREFIX_RE.match(raw)
+        if match:
+            year = int(match.group(1))
+    if year is not None and MIN_SEARCH_YEAR <= year <= MAX_SEARCH_YEAR:
+        return year
+    return None
+
+
+def _extract_item_year(item: Any) -> int | None:
+    """Extract a release year from album/track fields or metadata.release_date."""
+    album = _get_field(item, "album")
+    metadata = _get_field(item, "metadata")
+    for candidate in (
+        _get_field(item, "year"),
+        _get_field(album, "year"),
+        _get_field(metadata, "release_date"),
+        _get_field(item, "release_date"),
+    ):
+        year = _parse_year_value(candidate)
+        if year is not None:
+            return year
+    return None
+
+
+def _extract_item_genres(item: Any) -> list[str]:
+    """Extract up to 5 deduplicated non-empty genre labels from item metadata."""
+    metadata = _get_field(item, "metadata")
+    raw_genres = _get_field(metadata, "genres")
+    if not isinstance(raw_genres, (list, tuple, set)):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_genres:
+        label = str(entry or "").strip()
+        low = label.lower()
+        if label and low not in seen:
+            seen.add(low)
+            result.append(label)
+            if len(result) >= 5:
+                break
+    return result
+
+
+def _normalize_year_bounds(year_from: Any, year_to: Any) -> tuple[int | None, int | None]:
+    """Parse and order optional year range bounds."""
+    y_from = _parse_year_value(year_from)
+    y_to = _parse_year_value(year_to)
+    if y_from is not None and y_to is not None and y_from > y_to:
+        return y_to, y_from
+    return y_from, y_to
+
+
+def _year_matches(year: int | None, year_from: int | None, year_to: int | None) -> bool:
+    """Return True when `year` satisfies the optional inclusive year bounds."""
+    if year_from is None and year_to is None:
+        return True
+    if year is None:
+        return False
+    if year_from is not None and year < year_from:
+        return False
+    return not (year_to is not None and year > year_to)
+
+
+def _compose_provider_filter_query(
+    query: str,
+    genre_name: str,
+    year_from: int | None,
+    year_to: int | None,
+) -> str:
+    """Build a free-text search query combining query, genre name, and year/decade."""
+    parts: list[str] = []
+    clean_query = query.strip()
+    if clean_query:
+        parts.append(clean_query)
+    clean_genre = genre_name.strip()
+    if clean_genre and clean_genre.lower() not in clean_query.lower():
+        parts.append(clean_genre)
+    year_term = ""
+    if year_from is not None and year_to is not None:
+        if year_from == year_to:
+            year_term = str(year_from)
+        elif year_from % 10 == 0 and year_to == year_from + 9:
+            if 1950 <= year_from <= 1999:
+                year_term = f"{year_from % 100}s"
+            elif year_from >= 2000:
+                year_term = f"{year_from}s"
+            else:
+                year_term = f"{year_from}-{year_to}"
+        else:
+            year_term = f"{year_from}-{year_to}"
+    elif year_from is not None:
+        year_term = str(year_from)
+    elif year_to is not None:
+        year_term = str(year_to)
+    if year_term and year_term.lower() not in clean_query.lower():
+        parts.append(year_term)
+    return " ".join(parts).strip()
 
 
 def _split_title_artist(item: Any) -> tuple[str, str, str | None]:
@@ -533,6 +652,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._concrete_refs_cache: dict[str, list[tuple[str, str]]] = {}
         self._single_stream_providers: set[str] = set()
         self._music_providers: list[dict[str, Any]] = []
+        self._music_genres_cache: list[dict[str, Any]] = []
         self._live_uris: set[str] = set()
 
         # HA WebSocket subscribers
@@ -2240,7 +2360,21 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         if action == "search":
             query = str(kwargs.get("query", "")).strip()
-            if not query:
+            raw_genre_id = kwargs.get("genre_id")
+            genre_id: int | None = None
+            if isinstance(raw_genre_id, int) and not isinstance(raw_genre_id, bool):
+                genre_id = raw_genre_id
+            elif isinstance(raw_genre_id, str) and raw_genre_id.strip().isdigit():
+                genre_id = int(raw_genre_id.strip())
+            genre_name = str(kwargs.get("genre") or "").strip()
+            year_from, year_to = _normalize_year_bounds(
+                kwargs.get("year_from"), kwargs.get("year_to")
+            )
+            has_genre_filter = genre_id is not None or bool(genre_name)
+            has_year_filter = year_from is not None or year_to is not None
+            has_filters = has_genre_filter or has_year_filter
+
+            if not query and not has_filters:
                 return {"tracks": []}
             limit = int(kwargs.get("limit", 25))
             raw_media_types = kwargs.get("media_types")
@@ -2259,21 +2393,6 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if isinstance(raw_providers, (list, tuple))
                 else []
             )
-            search_kwargs: dict[str, Any] = {
-                "search_query": query,
-                "media_types": req_media_types,
-                "limit": limit,
-            }
-            if req_providers:
-                search_kwargs["providers"] = req_providers
-
-            raw = await client.send_command("music/search", **search_kwargs)
-            tracks = _get_field(raw, "tracks", []) or []
-            radios = _get_field(raw, "radio", None)
-            if radios is None:
-                radios = _get_field(raw, "radios", []) or []
-            playlists_found = _get_field(raw, "playlists", []) or []
-            albums_found = _get_field(raw, "albums", []) or []
 
             combined: list[dict[str, Any]] = []
             seen_uris: set[str] = set()
@@ -2281,24 +2400,148 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             def _append_unique(items_seq: Any) -> None:
                 for entry in items_seq or []:
                     serialized = self._serialize_search_track(entry)
-                    uri_key = serialized["uri"] or f"{serialized['provider']}:{serialized['item_id']}"
+                    uri_key = (
+                        serialized["uri"] or f"{serialized['provider']}:{serialized['item_id']}"
+                    )
                     if uri_key and uri_key in seen_uris:
                         continue
                     if uri_key:
                         seen_uris.add(uri_key)
                     combined.append(serialized)
 
-            _append_unique(tracks)
-            _append_unique(radios)
-            _append_unique(playlists_found)
-            _append_unique(albums_found)
+            if not has_filters:
+                search_kwargs: dict[str, Any] = {
+                    "search_query": query,
+                    "media_types": req_media_types,
+                    "limit": limit,
+                }
+                if req_providers:
+                    search_kwargs["providers"] = req_providers
 
-            # RadioBrowser `search` only matches station names; also query exact genre tag
-            # so searching "house", "techno", "80s", "jazz", etc. finds genre stations too.
-            if "radio" in req_media_types:
+                raw = await client.send_command("music/search", **search_kwargs)
+                tracks = _get_field(raw, "tracks", []) or []
+                radios = _get_field(raw, "radio", None)
+                if radios is None:
+                    radios = _get_field(raw, "radios", []) or []
+                playlists_found = _get_field(raw, "playlists", []) or []
+                albums_found = _get_field(raw, "albums", []) or []
+
+                _append_unique(tracks)
+                _append_unique(radios)
+                _append_unique(playlists_found)
+                _append_unique(albums_found)
+
+                # RadioBrowser `search` only matches station names; also query exact genre tag
+                # so searching "house", "techno", "80s", "jazz", etc. finds genre stations too.
+                if "radio" in req_media_types:
+                    rb_instances = self._find_radiobrowser_instances(req_providers or None)
+                    if rb_instances:
+                        tag_query = query.lower()
+                        with contextlib.suppress(Exception):
+                            tag_items = (
+                                await client.send_command(
+                                    "music/browse",
+                                    path=f"{rb_instances[0]}://category/tag/{tag_query}",
+                                    limit=min(limit, 25),
+                                )
+                                or []
+                            )
+                            radio_tag_hits = [
+                                it
+                                for it in tag_items
+                                if _enum_str(_get_field(it, "media_type")).lower() != "folder"
+                                and str(_get_field(it, "name") or "") != ".."
+                            ]
+                            _append_unique(radio_tag_hits)
+
+                return {"tracks": combined}
+
+            # Filtered search by genre and/or year/decade.
+            resolved_genre_ids: list[int] = []
+            if genre_id is not None:
+                resolved_genre_ids = [genre_id]
+                if not genre_name:
+                    genres_list = self._music_genres_cache or await self._fetch_music_genres(client)
+                    for g in genres_list:
+                        if str(g.get("id")) == str(genre_id):
+                            genre_name = str(g.get("name") or "").strip()
+                            break
+            elif genre_name:
+                genres_list = await self._fetch_music_genres(client)
+                needle = genre_name.lower()
+                exact_ids: list[int] = []
+                partial_ids: list[int] = []
+                for g in genres_list:
+                    g_id_raw = g.get("id")
+                    if not isinstance(g_id_raw, int):
+                        continue
+                    names = [str(g.get("name") or "").strip().lower()]
+                    names.extend(str(a).strip().lower() for a in (g.get("aliases") or []))
+                    if needle in names:
+                        exact_ids.append(g_id_raw)
+                    elif any(needle in candidate for candidate in names if candidate):
+                        partial_ids.append(g_id_raw)
+                resolved_genre_ids = exact_ids or partial_ids
+
+            req_lower = [p.lower() for p in req_providers]
+            library_only_selected = bool(req_providers) and all(p == "library" for p in req_lower)
+            non_radio_concrete = [
+                p
+                for p in req_providers
+                if p.lower() != "library" and not self._is_radio_provider_id(p)
+            ]
+            streaming_selected = [
+                p for p in non_radio_concrete if self._is_streaming_provider_id(p)
+            ]
+            include_library = (
+                (not req_providers) or ("library" in req_lower) or bool(non_radio_concrete)
+            )
+            library_provider_arg = (
+                non_radio_concrete
+                if (non_radio_concrete and "library" not in req_lower)
+                else None
+            )
+
+            # A. Exact library filtering for tracks and albums.
+            if include_library and (not has_genre_filter or bool(resolved_genre_ids)):
+                if "track" in req_media_types:
+                    lib_tracks = await self._fetch_filtered_library_items(
+                        client,
+                        "music/tracks/library_items",
+                        query=query,
+                        genre_ids=resolved_genre_ids,
+                        provider=library_provider_arg,
+                        year_from=year_from,
+                        year_to=year_to,
+                        limit=limit,
+                        max_pages=LIBRARY_FILTER_TRACK_MAX_PAGES,
+                    )
+                    _append_unique(lib_tracks)
+                if "album" in req_media_types and len(combined) < limit:
+                    lib_albums = await self._fetch_filtered_library_items(
+                        client,
+                        "music/albums/library_items",
+                        query=query,
+                        genre_ids=resolved_genre_ids,
+                        provider=library_provider_arg,
+                        year_from=year_from,
+                        year_to=year_to,
+                        limit=limit - len(combined),
+                        max_pages=LIBRARY_FILTER_ALBUM_MAX_PAGES,
+                    )
+                    _append_unique(lib_albums)
+
+            # B. RadioBrowser tag browse when filtering by genre without a year bound.
+            if (
+                "radio" in req_media_types
+                and genre_name
+                and not has_year_filter
+                and not library_only_selected
+            ):
                 rb_instances = self._find_radiobrowser_instances(req_providers or None)
                 if rb_instances:
-                    tag_query = query.lower()
+                    tag_query = genre_name.lower()
+                    query_low = query.lower()
                     with contextlib.suppress(Exception):
                         tag_items = (
                             await client.send_command(
@@ -2308,13 +2551,105 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             )
                             or []
                         )
-                        radio_tag_hits = [
-                            it
-                            for it in tag_items
-                            if _enum_str(_get_field(it, "media_type")).lower() != "folder"
-                            and str(_get_field(it, "name") or "") != ".."
-                        ]
+                        radio_tag_hits = []
+                        for it in tag_items:
+                            if (
+                                _enum_str(_get_field(it, "media_type")).lower() == "folder"
+                                or str(_get_field(it, "name") or "") == ".."
+                            ):
+                                continue
+                            if query_low:
+                                name_low = str(_get_field(it, "name") or "").lower()
+                                genres_low = " ".join(_extract_item_genres(it)).lower()
+                                if query_low not in name_low and query_low not in genres_low:
+                                    continue
+                            radio_tag_hits.append(it)
                         _append_unique(radio_tag_hits)
+
+            # C. External / streaming music search for playlists or additional hits.
+            should_search_external = (
+                library_only_selected and "playlist" in req_media_types
+            ) or (
+                not library_only_selected
+                and (
+                    bool(streaming_selected)
+                    or "playlist" in req_media_types
+                    or (not req_providers and len(combined) < limit)
+                )
+            )
+            if should_search_external:
+                provider_query = _compose_provider_filter_query(
+                    query, genre_name, year_from, year_to
+                )
+                if provider_query:
+                    ext_media_types = [
+                        mt
+                        for mt in req_media_types
+                        if not (has_year_filter and mt == "radio")
+                    ]
+                    if library_only_selected or (
+                        not req_providers
+                        and len(combined) >= limit
+                        and "playlist" in ext_media_types
+                    ):
+                        ext_media_types = ["playlist"]
+
+                    if library_only_selected:
+                        ext_providers = ["library"]
+                    elif req_providers:
+                        ext_providers = [p for p in req_providers if p.lower() != "library"]
+                    else:
+                        ext_providers = [
+                            str(p["instance_id"])
+                            for p in self._music_providers
+                            if p.get("instance_id")
+                            and not p.get("is_radio_provider")
+                            and p.get("is_streaming")
+                            and p.get("supports_search", True)
+                        ]
+                        if self._music_providers and not ext_providers:
+                            ext_media_types = [mt for mt in ext_media_types if mt == "playlist"]
+
+                    skip_external = not ext_media_types or (
+                        bool(req_providers) and not ext_providers
+                    )
+                    if not skip_external:
+                        ext_kwargs: dict[str, Any] = {
+                            "search_query": provider_query,
+                            "media_types": ext_media_types,
+                            "limit": limit,
+                        }
+                        if ext_providers:
+                            ext_kwargs["providers"] = ext_providers
+                        raw_ext = await client.send_command("music/search", **ext_kwargs)
+                        ext_groups = (
+                            _get_field(raw_ext, "tracks", []) or [],
+                            (
+                                _get_field(raw_ext, "radio", None)
+                                if _get_field(raw_ext, "radio", None) is not None
+                                else (_get_field(raw_ext, "radios", []) or [])
+                            ),
+                            _get_field(raw_ext, "playlists", []) or [],
+                            _get_field(raw_ext, "albums", []) or [],
+                        )
+                        cap = max(limit, 50)
+                        for group in ext_groups:
+                            if len(combined) >= cap:
+                                break
+                            filtered_group = []
+                            for entry in group or []:
+                                if has_year_filter:
+                                    item_year = _extract_item_year(entry)
+                                    if item_year is not None and not _year_matches(
+                                        item_year, year_from, year_to
+                                    ):
+                                        continue
+                                filtered_group.append(entry)
+                            before = len(combined)
+                            _append_unique(filtered_group)
+                            if len(combined) > cap and len(combined) > before:
+                                del combined[cap:]
+                                break
 
             return {"tracks": combined}
 
@@ -2354,6 +2689,10 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     continue
                 genres.append({"name": name, "tag": tag, "path": path})
             return {"genres": genres, "provider": rb_id}
+
+        if action == "music_genres":
+            genres = await self._fetch_music_genres(client, force_refresh=True)
+            return {"genres": genres}
 
         if action == "browse":
             path = str(kwargs.get("path") or "root").strip() or "root"
@@ -2452,6 +2791,116 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if prov["instance_id"].lower() == low or prov["domain"].lower() == low:
                 return str(prov["name"])
         return provider_id.split("--", 1)[0].replace("_", " ").title()
+
+    def _is_radio_provider_id(self, provider_id: str) -> bool:
+        """Return True if a provider instance ID or domain belongs to a radio provider."""
+        low = provider_id.lower()
+        for prov in self._music_providers:
+            if prov["instance_id"].lower() == low or prov["domain"].lower() == low:
+                return bool(prov.get("is_radio_provider"))
+        domain = low.split("--", 1)[0]
+        return domain in RADIO_PROVIDER_DOMAINS
+
+    def _is_streaming_provider_id(self, provider_id: str) -> bool:
+        """Return True if a provider instance ID or domain is a streaming provider."""
+        low = provider_id.lower()
+        for prov in self._music_providers:
+            if prov["instance_id"].lower() == low or prov["domain"].lower() == low:
+                return bool(prov.get("is_streaming"))
+        return False
+
+    async def _fetch_music_genres(
+        self, client: Any, *, force_refresh: bool = False
+    ) -> list[dict[str, Any]]:
+        """Fetch and cache non-empty music genres from MA `music/genres/library_items`."""
+        if self._music_genres_cache and not force_refresh:
+            return self._music_genres_cache
+        try:
+            raw = (
+                await client.send_command(
+                    "music/genres/library_items",
+                    hide_empty=True,
+                    content_type="music",
+                    limit=500,
+                )
+                or []
+            )
+        except Exception:
+            raw = (
+                await client.send_command("music/genres/library_items", limit=500)
+                or []
+            )
+        genres: list[dict[str, Any]] = []
+        for entry in raw:
+            content_type = _enum_str(_get_field(entry, "content_type")).lower()
+            if content_type in ("podcast", "audiobook"):
+                continue
+            name = str(_get_field(entry, "name") or "").strip()
+            raw_id = _get_field(entry, "item_id")
+            if not name or raw_id is None or str(raw_id).strip() == "":
+                continue
+            genre_id: int | str
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool):
+                genre_id = raw_id
+            elif isinstance(raw_id, str) and raw_id.strip().isdigit():
+                genre_id = int(raw_id.strip())
+            else:
+                genre_id = str(raw_id).strip()
+            raw_aliases = _get_field(entry, "genre_aliases") or []
+            aliases = (
+                [str(a).strip() for a in raw_aliases if str(a).strip()]
+                if isinstance(raw_aliases, (list, tuple, set))
+                else []
+            )
+            genres.append({"id": genre_id, "name": name, "aliases": aliases})
+        genres.sort(key=lambda item: str(item["name"]).lower())
+        self._music_genres_cache = genres
+        return genres
+
+    async def _fetch_filtered_library_items(
+        self,
+        client: Any,
+        command: str,
+        *,
+        query: str,
+        genre_ids: list[int],
+        provider: list[str] | None,
+        year_from: int | None,
+        year_to: int | None,
+        limit: int,
+        max_pages: int,
+    ) -> list[Any]:
+        """Fetch library tracks or albums filtered by optional query, genre IDs, and year."""
+        has_year = year_from is not None or year_to is not None
+        base_kwargs: dict[str, Any] = {
+            "limit": LIBRARY_FILTER_PAGE_SIZE if has_year else limit
+        }
+        if query:
+            base_kwargs["search"] = query
+        if genre_ids:
+            base_kwargs["genre"] = genre_ids
+        if provider:
+            base_kwargs["provider"] = provider
+
+        if not has_year:
+            raw = await client.send_command(command, **base_kwargs) or []
+            return list(raw)[:limit]
+
+        matched: list[Any] = []
+        for page in range(max_pages):
+            page_kwargs = dict(base_kwargs)
+            page_kwargs["offset"] = page * LIBRARY_FILTER_PAGE_SIZE
+            batch = list(await client.send_command(command, **page_kwargs) or [])
+            if not batch:
+                break
+            for item in batch:
+                if _year_matches(_extract_item_year(item), year_from, year_to):
+                    matched.append(item)
+                    if len(matched) >= limit:
+                        return matched[:limit]
+            if len(batch) < LIBRARY_FILTER_PAGE_SIZE:
+                break
+        return matched[:limit]
 
     def _find_radiobrowser_instances(
         self, provider_filter: list[str] | None = None
@@ -2562,6 +3011,8 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "provider_name": provider_name,
             "item_id": item_id,
             "media_type": media_type,
+            "year": _extract_item_year(track),
+            "genres": _extract_item_genres(track),
             "is_live": is_live,
             "is_seekable": is_seekable,
             "is_container": is_container,

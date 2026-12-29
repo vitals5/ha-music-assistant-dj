@@ -94,6 +94,8 @@ export interface MaDjSearchTrack {
   provider_name?: string | null;
   item_id: string | null;
   media_type?: string;
+  year?: number | null;
+  genres?: string[];
   is_live?: boolean;
   is_seekable: boolean;
   is_container?: boolean;
@@ -144,10 +146,20 @@ export interface MaDjRadioGenre {
   path: string;
 }
 
+export interface MaDjMusicGenre {
+  id: number | string;
+  name: string;
+  aliases?: string[];
+}
+
 export interface SearchRequestDetail {
   query: string;
   mediaTypes: Array<'track' | 'radio' | 'playlist' | 'album'>;
   providers: string[];
+  genreId?: number | string | null;
+  genre?: string | null;
+  yearFrom?: number | null;
+  yearTo?: number | null;
 }
 
 export interface MaDjPlaylist {

@@ -177,6 +177,15 @@ export interface DjStrings {
     playlistsSearchResults: string;
     genreFilterPlaceholder: string;
     noGenresAvailable: string;
+    filterGenreAll: string;
+    filterGenreAria: string;
+    yearFromPlaceholder: string;
+    yearToPlaceholder: string;
+    yearFromAria: string;
+    yearToAria: string;
+    filterReset: string;
+    filterResetTitle: string;
+    decadeLabel: (decade: number) => string;
     browseProviderBtn: (name: string) => string;
     backBtn: string;
     openContainer: string;
@@ -507,12 +516,12 @@ const DE_STRINGS: DjStrings = {
     playNext: '↑ Als Nächstes',
     removeTitle: 'Aus Warteschlange entfernen',
     removeAriaLabel: 'Entfernen',
-    searchPlaceholder: 'Track, Interpret, Radio oder Genre suchen…',
+    searchPlaceholder: 'Track, Interpret, Genre oder Jahr suchen…',
     playlistSearchPlaceholder: 'Playlist suchen (z. B. YouTube Music, Spotify, Bibliothek)…',
     searching: 'Suche…',
     search: 'Suchen',
     loadingResults: 'Ergebnisse werden geladen…',
-    emptySearchHint: 'Suche starten, Quelle filtern oder oben eine Playlist bzw. Radio wählen.',
+    emptySearchHint: 'Suche starten, Genre/Jahr wählen oder oben eine Quelle bzw. Playlist öffnen.',
     emptyRadioHint:
       'Radiosender per Name oder Genre suchen – oder oben „Meine Radios“, „Beliebt“ bzw. „Genres“ wählen.',
     emptyPlaylistSearchHint:
@@ -533,6 +542,15 @@ const DE_STRINGS: DjStrings = {
     genreFilterPlaceholder: 'Genre filtern (z. B. House, Techno, 80s)…',
     noGenresAvailable:
       'Keine RadioBrowser-Genres verfügbar (RadioBrowser-Provider in MA prüfen).',
+    filterGenreAll: 'Alle Genres',
+    filterGenreAria: 'Genre filtern',
+    yearFromPlaceholder: 'Jahr / von',
+    yearToPlaceholder: 'bis',
+    yearFromAria: 'Jahr oder Startjahr',
+    yearToAria: 'Endjahr (optional)',
+    filterReset: '✕ Filter',
+    filterResetTitle: 'Genre- und Jahresfilter zurücksetzen',
+    decadeLabel: (decade) => (decade < 2000 ? `${decade % 100}er` : `${decade}er`),
     browseProviderBtn: (name) => `📂 ${name} durchsuchen`,
     backBtn: '← Zurück',
     openContainer: 'Öffnen →',
@@ -869,12 +887,12 @@ const EN_STRINGS: DjStrings = {
     playNext: '↑ Play Next',
     removeTitle: 'Remove from queue',
     removeAriaLabel: 'Remove',
-    searchPlaceholder: 'Search track, artist, radio, or genre…',
+    searchPlaceholder: 'Search track, artist, genre, or year…',
     playlistSearchPlaceholder: 'Search playlists (e.g. YouTube Music, Spotify, library)…',
     searching: 'Searching…',
     search: 'Search',
     loadingResults: 'Loading results…',
-    emptySearchHint: 'Start a search, filter by source, or choose a playlist or radio above.',
+    emptySearchHint: 'Start a search, pick a genre/year, or open a source or playlist above.',
     emptyRadioHint:
       'Search stations by name or genre – or pick My Radios, Popular, or Genres above.',
     emptyPlaylistSearchHint:
@@ -895,6 +913,15 @@ const EN_STRINGS: DjStrings = {
     genreFilterPlaceholder: 'Filter genre (e.g. House, Techno, 80s)…',
     noGenresAvailable:
       'No RadioBrowser genres available (check RadioBrowser provider in MA).',
+    filterGenreAll: 'All genres',
+    filterGenreAria: 'Filter by genre',
+    yearFromPlaceholder: 'Year / from',
+    yearToPlaceholder: 'to',
+    yearFromAria: 'Year or start year',
+    yearToAria: 'End year (optional)',
+    filterReset: '✕ Clear',
+    filterResetTitle: 'Reset genre and year filters',
+    decadeLabel: (decade) => (decade < 2000 ? `${decade % 100}s` : `${decade}s`),
     browseProviderBtn: (name) => `📂 Browse ${name}`,
     backBtn: '← Back',
     openContainer: 'Open →',

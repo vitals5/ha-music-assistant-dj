@@ -9,6 +9,7 @@ import type {
   MaDjBrowseBreadcrumb,
   MaDjBrowseFolder,
   MaDjConfig,
+  MaDjMusicGenre,
   MaDjPlaylist,
   MaDjQueueItem,
   MaDjRadioGenre,
@@ -95,6 +96,7 @@ export class MaDjPanel extends LitElement {
   @state() private _browseFolders: MaDjBrowseFolder[] = [];
   @state() private _browseBreadcrumbs: MaDjBrowseBreadcrumb[] = [];
   @state() private _radioGenres: MaDjRadioGenre[] = [];
+  @state() private _musicGenres: MaDjMusicGenre[] = [];
   @state() private _radioProviderId: string | null = null;
   @state() private _loadingSearch = false;
   @state() private _busyQueueAction = false;
@@ -769,6 +771,10 @@ export class MaDjPanel extends LitElement {
     const mediaTypes =
       typeof rawDetail === 'string' ? ['track', 'radio'] : rawDetail.mediaTypes;
     const providers = typeof rawDetail === 'string' ? [] : rawDetail.providers;
+    const genreId = typeof rawDetail === 'string' ? null : (rawDetail.genreId ?? null);
+    const genre = typeof rawDetail === 'string' ? null : (rawDetail.genre ?? null);
+    const yearFrom = typeof rawDetail === 'string' ? null : (rawDetail.yearFrom ?? null);
+    const yearTo = typeof rawDetail === 'string' ? null : (rawDetail.yearTo ?? null);
     this._browseFolders = [];
     this._browseBreadcrumbs = [];
     this._savedSearchResults = null;
@@ -784,11 +790,36 @@ export class MaDjPanel extends LitElement {
       if (providers.length > 0) {
         msg.providers = providers;
       }
+      if (genreId !== null && genreId !== '') {
+        msg.genre_id = genreId;
+      }
+      if (genre) {
+        msg.genre = genre;
+      }
+      if (yearFrom !== null) {
+        msg.year_from = yearFrom;
+      }
+      if (yearTo !== null) {
+        msg.year_to = yearTo;
+      }
       const res = await this.hass.callWS<{ tracks?: MaDjSearchTrack[] }>(msg);
       this._searchResults = res?.tracks ?? [];
       this._signVisibleImages();
     } finally {
       this._loadingSearch = false;
+    }
+  }
+
+  private async _onLoadMusicGenres(): Promise<void> {
+    if (!this.hass?.callWS) return;
+    try {
+      const res = await this.hass.callWS<{ genres?: MaDjMusicGenre[] }>({
+        type: 'ma_dj/queue_action',
+        action: 'music_genres',
+      });
+      this._musicGenres = res?.genres ?? [];
+    } catch {
+      this._musicGenres = [];
     }
   }
 
@@ -1591,6 +1622,7 @@ export class MaDjPanel extends LitElement {
           .browseFolders=${this._browseFolders}
           .browseBreadcrumbs=${this._browseBreadcrumbs}
           .radioGenres=${this._radioGenres}
+          .musicGenres=${this._musicGenres}
           .radioProviderId=${this._radioProviderId}
           .loadingSearch=${this._loadingSearch}
           .signedImages=${signedImageMap}
@@ -1618,6 +1650,7 @@ export class MaDjPanel extends LitElement {
           @search-tracks=${this._onSearchTracks}
           @load-library-radios=${this._onLoadLibraryRadios}
           @load-radio-genres=${this._onLoadRadioGenres}
+          @load-music-genres=${this._onLoadMusicGenres}
           @browse-path=${this._onBrowsePath}
           @browse-back=${this._onBrowseBack}
           @browse-reset=${this._onBrowseReset}

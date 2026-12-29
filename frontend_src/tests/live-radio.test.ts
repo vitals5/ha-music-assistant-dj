@@ -1436,4 +1436,105 @@ describe('playlist search in DJ Desk (ytmusic_free and all providers)', () => {
 
     panel.remove();
   });
+
+  it('filters by music genre, year range, decade chip, and renders year badge', async () => {
+    const el = document.createElement('ma-dj-queue-browser') as MaDjQueueBrowser;
+    el.lang = 'de';
+    el.musicGenres = [
+      { id: 7, name: 'House', aliases: ['Deep House'] },
+      { id: 12, name: 'Techno' },
+    ];
+    el.searchResults = [
+      {
+        uri: 'library://track/t94',
+        title: 'Classic Groove',
+        artist: 'DJ A',
+        album: 'Club 94',
+        duration: 240,
+        image_url: null,
+        bpm: 124,
+        provider: 'library',
+        provider_name: 'Library',
+        item_id: 't94',
+        media_type: 'track',
+        year: 1994,
+        genres: ['House'],
+        is_seekable: true,
+      },
+    ];
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const loadedGenres = vi.fn();
+    const searchEvents: SearchRequestDetail[] = [];
+    el.addEventListener('load-music-genres', loadedGenres);
+    el.addEventListener('search-tracks', (ev: Event) => {
+      searchEvents.push((ev as CustomEvent<SearchRequestDetail>).detail);
+    });
+
+    // Switch to search tab
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-btn')[1].click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.year-badge')?.textContent?.trim()).toBe('1994');
+
+    // Selecting a genre dispatches search immediately even with empty query
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('.filter-select')!;
+    select.value = '7';
+    select.dispatchEvent(new Event('change'));
+    await el.updateComplete;
+    expect(searchEvents[searchEvents.length - 1]).toEqual({
+      query: '',
+      mediaTypes: ['track', 'radio', 'playlist', 'album'],
+      providers: [],
+      genreId: 7,
+      genre: 'House',
+    });
+
+    // Clicking the 90er decade chip combines decade bounds with the active genre
+    const chip90 = Array.from(
+      el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.decade-strip .playlist-chip'),
+    ).find((b) => b.textContent?.trim() === '90er')!;
+    chip90.click();
+    await el.updateComplete;
+    expect(searchEvents[searchEvents.length - 1]).toEqual({
+      query: '',
+      mediaTypes: ['track', 'radio', 'playlist', 'album'],
+      providers: [],
+      genreId: 7,
+      genre: 'House',
+      yearFrom: 1990,
+      yearTo: 1999,
+    });
+
+    // Reset button clears genre and year filters
+    const resetBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('.filter-reset-btn')!;
+    resetBtn.click();
+    await el.updateComplete;
+    expect(select.value).toBe('');
+    expect(el.shadowRoot!.querySelector('.filter-reset-btn')).toBeNull();
+
+    // Entering only a single start year submits exact yearFrom == yearTo
+    const yearFromInput = el.shadowRoot!.querySelector<HTMLInputElement>('.year-input')!;
+    yearFromInput.value = '2003';
+    yearFromInput.dispatchEvent(new Event('input'));
+    yearFromInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await el.updateComplete;
+    expect(searchEvents[searchEvents.length - 1]).toEqual({
+      query: '',
+      mediaTypes: ['track', 'radio', 'playlist', 'album'],
+      providers: [],
+      yearFrom: 2003,
+      yearTo: 2003,
+    });
+
+    // Opening search with empty musicGenres requests them
+    el.musicGenres = [];
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-btn')[0].click();
+    await el.updateComplete;
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-btn')[1].click();
+    await el.updateComplete;
+    expect(loadedGenres).toHaveBeenCalledTimes(1);
+
+    el.remove();
+  });
 });

@@ -684,3 +684,90 @@ async def test_ws_load_deck_b_stage_next_and_clear_set(hass: Any) -> None:
         assert conn.errors == []
     finally:
         await coordinator.async_stop()
+
+
+async def test_ws_search_music_genres_and_year_filters(hass: Any) -> None:
+    """WS queue_action supports music_genres and validated genre/year search filters."""
+    import pytest
+    import voluptuous as vol
+
+    coordinator, fake, conn = await _setup_ws(hass)
+    orig_send = fake.send_command
+
+    async def _send(cmd: str, **kwargs: Any) -> Any:
+        fake.commands.append((cmd, kwargs))
+        if cmd == "music/genres/library_items":
+            return [{"item_id": 3, "name": "House", "genre_aliases": []}]
+        if cmd == "music/tracks/library_items":
+            return [
+                {
+                    "uri": "library://track/y1995",
+                    "name": "Classic 95",
+                    "provider": "library",
+                    "item_id": "y1995",
+                    "media_type": "track",
+                    "album": {"name": "Club", "year": 1995},
+                    "metadata": {"genres": ["House"]},
+                }
+            ]
+        return await orig_send(cmd, **kwargs)
+
+    fake.send_command = _send  # type: ignore[method-assign]
+    try:
+        handler = websocket_api._registered_commands["ma_dj/queue_action"]
+        schema = handler._ws_schema
+
+        # Valid payloads pass schema validation.
+        validated = schema(
+            {
+                "type": "ma_dj/queue_action",
+                "action": "search",
+                "query": "",
+                "genre_id": 3,
+                "genre": "House",
+                "year_from": 1990,
+                "year_to": 1999,
+            }
+        )
+        assert validated["genre_id"] == 3
+        assert validated["year_from"] == 1990
+
+        # Out-of-range year is rejected by the WS schema.
+        with pytest.raises(vol.Invalid):
+            schema(
+                {
+                    "type": "ma_dj/queue_action",
+                    "action": "search",
+                    "year_from": 1800,
+                }
+            )
+
+        await handler(
+            hass, conn, {"id": 102, "type": "ma_dj/queue_action", "action": "music_genres"}
+        )
+        assert dict(conn.results)[102]["genres"] == [{"id": 3, "name": "House", "aliases": []}]
+
+        await handler(
+            hass,
+            conn,
+            {
+                "id": 103,
+                "type": "ma_dj/queue_action",
+                "action": "search",
+                "query": "",
+                "genre_id": 3,
+                "year_from": 1995,
+                "year_to": 1995,
+                "media_types": ["track"],
+                "providers": ["library"],
+            },
+        )
+        res = dict(conn.results)[103]
+        assert len(res["tracks"]) == 1
+        assert res["tracks"][0]["uri"] == "library://track/y1995"
+        assert res["tracks"][0]["year"] == 1995
+        assert res["tracks"][0]["genres"] == ["House"]
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()
+

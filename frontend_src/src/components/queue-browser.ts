@@ -6,6 +6,7 @@ import type {
   EnqueueContainerDetail,
   MaDjBrowseBreadcrumb,
   MaDjBrowseFolder,
+  MaDjMusicGenre,
   MaDjPlaylist,
   MaDjProvider,
   MaDjQueueItem,
@@ -647,6 +648,96 @@ export class MaDjQueueBrowser extends LitElement {
         border-color: var(--dj-deck-b);
       }
 
+      .search-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+
+      .filter-select {
+        flex: 1 1 150px;
+        min-width: 120px;
+        max-width: 240px;
+        background: var(--dj-surface-elevated);
+        border: 1px solid var(--dj-border-strong);
+        border-radius: 7px;
+        color: var(--dj-text);
+        padding: 6px 10px;
+        font-size: 12px;
+        outline: none;
+      }
+
+      .filter-select:focus,
+      .year-input:focus {
+        border-color: var(--dj-deck-a);
+      }
+
+      .year-range {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .year-input {
+        width: 82px;
+        min-width: 0;
+        background: var(--dj-surface-elevated);
+        border: 1px solid var(--dj-border-strong);
+        border-radius: 7px;
+        color: var(--dj-text);
+        padding: 6px 8px;
+        font-size: 12px;
+        font-family: var(--dj-mono);
+        outline: none;
+      }
+
+      .year-input.year-to {
+        width: 64px;
+      }
+
+      .year-sep {
+        color: var(--dj-text-muted);
+        font-size: 12px;
+      }
+
+      .filter-reset-btn {
+        padding: 6px 10px;
+        border-radius: 7px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface-elevated);
+        color: var(--dj-text-muted);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .filter-reset-btn:hover {
+        border-color: var(--dj-danger);
+        color: var(--dj-danger);
+      }
+
+      .decade-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-bottom: 8px;
+      }
+
+      .year-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 5px;
+        border-radius: 4px;
+        border: 1px solid var(--dj-border-strong);
+        background: var(--dj-surface);
+        color: var(--dj-text-muted);
+        font-family: var(--dj-mono);
+        font-size: 10px;
+        font-weight: 700;
+      }
+
       .empty-hint {
         padding: 20px;
         text-align: center;
@@ -666,6 +757,7 @@ export class MaDjQueueBrowser extends LitElement {
   @property({ type: Array }) browseFolders: MaDjBrowseFolder[] = [];
   @property({ type: Array }) browseBreadcrumbs: MaDjBrowseBreadcrumb[] = [];
   @property({ type: Array }) radioGenres: MaDjRadioGenre[] = [];
+  @property({ type: Array }) musicGenres: MaDjMusicGenre[] = [];
   @property({ type: String }) radioProviderId: string | null = null;
   @property({ type: Boolean }) loadingSearch = false;
   @property({ type: Object }) signedImages: Record<string, string> = {};
@@ -687,6 +779,9 @@ export class MaDjQueueBrowser extends LitElement {
   @state() private _playlistSubView: 'library' | 'search' = 'library';
   @state() private _genreFilter = '';
   @state() private _activeGenreTag: string | null = null;
+  @state() private _selectedGenreId = '';
+  @state() private _yearFromInput = '';
+  @state() private _yearToInput = '';
   @state() private _query = '';
   @state() private _dragSourceId: string | null = null;
   @state() private _dragSourceIdx = -1;
@@ -736,8 +831,13 @@ export class MaDjQueueBrowser extends LitElement {
   private _switchTab(tab: 'queue' | 'search'): void {
     this._activeTab = tab;
     this._confirmClearQueue = false;
-    if (tab === 'search' && this.playlists.length === 0) {
-      this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
+    if (tab === 'search') {
+      if (this.playlists.length === 0) {
+        this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
+      }
+      if (this.musicGenres.length === 0) {
+        this.dispatchEvent(new CustomEvent('load-music-genres', { bubbles: true, composed: true }));
+      }
     }
   }
 
@@ -772,17 +872,113 @@ export class MaDjQueueBrowser extends LitElement {
     );
   }
 
+  private _parseYearInput(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!/^\d{4}$/.test(trimmed)) return null;
+    const year = Number(trimmed);
+    return year >= 1900 && year <= 2099 ? year : null;
+  }
+
+  private _resolveYearFilter(): { yearFrom: number | null; yearTo: number | null } {
+    const from = this._parseYearInput(this._yearFromInput);
+    const to = this._parseYearInput(this._yearToInput);
+    if (from !== null && to !== null) {
+      return { yearFrom: Math.min(from, to), yearTo: Math.max(from, to) };
+    }
+    if (from !== null) {
+      return { yearFrom: from, yearTo: from };
+    }
+    if (to !== null) {
+      return { yearFrom: null, yearTo: to };
+    }
+    return { yearFrom: null, yearTo: null };
+  }
+
+  private _hasActiveSearchFilters(): boolean {
+    const { yearFrom, yearTo } = this._resolveYearFilter();
+    return Boolean(this._selectedGenreId) || yearFrom !== null || yearTo !== null;
+  }
+
+  private _activeDecade(): number | null {
+    const decades = [1970, 1980, 1990, 2000, 2010, 2020];
+    for (const d of decades) {
+      if (
+        this._yearFromInput.trim() === String(d) &&
+        this._yearToInput.trim() === String(d + 9)
+      ) {
+        return d;
+      }
+    }
+    return null;
+  }
+
   private _emitSearch(): void {
     const query = this._query.trim();
-    if (!query) return;
+    const hasFilters = this._hasActiveSearchFilters();
+    if (!query && !hasFilters) return;
     this._activePlaylistId = null;
     this._activeGenreTag = null;
+    const selectedGenre = this._selectedGenreId
+      ? this.musicGenres.find((g) => String(g.id) === this._selectedGenreId) ?? null
+      : null;
+    const { yearFrom, yearTo } = this._resolveYearFilter();
     const detail: SearchRequestDetail = {
       query,
       mediaTypes: this._getSearchMediaTypes(),
       providers: this._selectedProvider ? [this._selectedProvider] : [],
     };
+    if (selectedGenre) {
+      detail.genreId = selectedGenre.id;
+      detail.genre = selectedGenre.name;
+    }
+    if (yearFrom !== null) {
+      detail.yearFrom = yearFrom;
+    }
+    if (yearTo !== null) {
+      detail.yearTo = yearTo;
+    }
     this.dispatchEvent(new CustomEvent('search-tracks', { detail, bubbles: true, composed: true }));
+  }
+
+  private _onSelectMusicGenre(genreId: string): void {
+    this._selectedGenreId = genreId;
+    if (this._query.trim() || this._hasActiveSearchFilters()) {
+      this._playlistSubView = 'search';
+      this._emitSearch();
+    } else {
+      this._playlistSubView = 'library';
+      this.dispatchEvent(new CustomEvent('browse-reset', { bubbles: true, composed: true }));
+    }
+  }
+
+  private _onToggleDecade(decade: number): void {
+    if (this._activeDecade() === decade) {
+      this._yearFromInput = '';
+      this._yearToInput = '';
+      if (this._query.trim() || this._hasActiveSearchFilters()) {
+        this._emitSearch();
+      } else {
+        this._playlistSubView = 'library';
+        this.dispatchEvent(new CustomEvent('browse-reset', { bubbles: true, composed: true }));
+      }
+      return;
+    }
+    this._yearFromInput = String(decade);
+    this._yearToInput = String(decade + 9);
+    this._playlistSubView = 'search';
+    this._emitSearch();
+  }
+
+  private _onResetSearchFilters(): void {
+    this._selectedGenreId = '';
+    this._yearFromInput = '';
+    this._yearToInput = '';
+    if (this._query.trim()) {
+      this._emitSearch();
+    } else {
+      this._playlistSubView = 'library';
+      this.dispatchEvent(new CustomEvent('browse-reset', { bubbles: true, composed: true }));
+    }
   }
 
   private _switchSearchMode(mode: 'all' | 'tracks' | 'radio' | 'playlists' | 'browse'): void {
@@ -802,7 +998,7 @@ export class MaDjQueueBrowser extends LitElement {
       if (this.playlists.length === 0) {
         this.dispatchEvent(new CustomEvent('load-playlists', { bubbles: true, composed: true }));
       }
-      if (this._query.trim()) {
+      if (this._query.trim() || this._hasActiveSearchFilters()) {
         this._playlistSubView = 'search';
         this._emitSearch();
       } else {
@@ -850,14 +1046,14 @@ export class MaDjQueueBrowser extends LitElement {
     ) {
       this._selectedProvider = '';
     }
-    if (this._query.trim()) {
+    if (this._query.trim() || this._hasActiveSearchFilters()) {
       this._emitSearch();
     }
   }
 
   private _onSelectProviderFilter(providerId: string): void {
     this._selectedProvider = providerId;
-    if (this._query.trim()) {
+    if (this._query.trim() || this._hasActiveSearchFilters()) {
       this._radioSubView = 'search';
       this._playlistSubView = 'search';
       this._emitSearch();
@@ -881,7 +1077,7 @@ export class MaDjQueueBrowser extends LitElement {
       }
       return;
     }
-    if (this._query.trim()) {
+    if (this._query.trim() || this._hasActiveSearchFilters()) {
       this._emitSearch();
     }
   }
@@ -1430,6 +1626,7 @@ export class MaDjQueueBrowser extends LitElement {
                   if (
                     this._searchMode === 'playlists' &&
                     !this._query.trim() &&
+                    !this._hasActiveSearchFilters() &&
                     this._playlistSubView === 'search' &&
                     this.browseBreadcrumbs.length === 0
                   ) {
@@ -1446,6 +1643,95 @@ export class MaDjQueueBrowser extends LitElement {
               <button class="search-btn" type="button" @click=${this._onSearchSubmit}>
                 ${this.loadingSearch ? t.searching : t.search}
               </button>
+            </div>
+          `
+        : nothing}
+
+      ${this._searchMode === 'all' ||
+      this._searchMode === 'tracks' ||
+      this._searchMode === 'playlists'
+        ? html`
+            <div class="search-filters">
+              ${html`
+                <select
+                  class="filter-select"
+                  aria-label=${t.filterGenreAria}
+                  .value=${this._selectedGenreId}
+                  @change=${(ev: Event) =>
+                    this._onSelectMusicGenre((ev.target as HTMLSelectElement).value)}
+                >
+                  <option value="">${t.filterGenreAll}</option>
+                  ${this.musicGenres.map(
+                    (genre) => html`
+                      <option value=${String(genre.id)} ?selected=${this._selectedGenreId === String(genre.id)}>
+                        ${genre.name}
+                      </option>
+                    `,
+                  )}
+                </select>
+              `}
+              <div class="year-range">
+                <input
+                  type="number"
+                  class="year-input"
+                  min="1900"
+                  max="2099"
+                  step="1"
+                  placeholder=${t.yearFromPlaceholder}
+                  aria-label=${t.yearFromAria}
+                  .value=${this._yearFromInput}
+                  @input=${(ev: Event) => {
+                    this._yearFromInput = (ev.target as HTMLInputElement).value;
+                  }}
+                  @keydown=${(ev: KeyboardEvent) => {
+                    if (ev.key === 'Enter') {
+                      ev.preventDefault();
+                      this._onSearchSubmit(ev);
+                    }
+                  }}
+                />
+                <span class="year-sep">–</span>
+                <input
+                  type="number"
+                  class="year-input year-to"
+                  min="1900"
+                  max="2099"
+                  step="1"
+                  placeholder=${t.yearToPlaceholder}
+                  aria-label=${t.yearToAria}
+                  .value=${this._yearToInput}
+                  @input=${(ev: Event) => {
+                    this._yearToInput = (ev.target as HTMLInputElement).value;
+                  }}
+                  @keydown=${(ev: KeyboardEvent) => {
+                    if (ev.key === 'Enter') {
+                      ev.preventDefault();
+                      this._onSearchSubmit(ev);
+                    }
+                  }}
+                />
+              </div>
+              ${this._hasActiveSearchFilters()
+                ? html`
+                    <button
+                      type="button"
+                      class="filter-reset-btn"
+                      title=${t.filterResetTitle}
+                      @click=${this._onResetSearchFilters}
+                    >${t.filterReset}</button>
+                  `
+                : nothing}
+            </div>
+            <div class="decade-strip">
+              ${[1970, 1980, 1990, 2000, 2010, 2020].map(
+                (decade) => html`
+                  <button
+                    type="button"
+                    class="playlist-chip ${this._activeDecade() === decade ? 'active' : ''}"
+                    @click=${() => this._onToggleDecade(decade)}
+                  >${t.decadeLabel(decade)}</button>
+                `,
+              )}
             </div>
           `
         : nothing}
@@ -1550,7 +1836,9 @@ export class MaDjQueueBrowser extends LitElement {
                   : ''}"
                 @click=${() => this._onPlaylistSubView('library')}
               >${t.playlistsLibrary}</button>
-              ${this._playlistSubView === 'search' || this._query.trim().length > 0
+              ${this._playlistSubView === 'search' ||
+              this._query.trim().length > 0 ||
+              this._hasActiveSearchFilters()
                 ? html`
                     <button
                       type="button"
@@ -1752,30 +2040,6 @@ export class MaDjQueueBrowser extends LitElement {
           `
         : nothing}
 
-      ${this._searchMode === 'playlists'
-        ? html`
-            <div class="radio-quick-bar">
-              <button
-                type="button"
-                class="playlist-chip ${this._playlistSubView === 'library' &&
-                this.browseBreadcrumbs.length === 0
-                  ? 'active'
-                  : ''}"
-                @click=${() => this._onPlaylistSubView('library')}
-              >${t.playlistsLibrary}</button>
-              ${this._playlistSubView === 'search' || this._query.trim().length > 0
-                ? html`
-                    <button
-                      type="button"
-                      class="playlist-chip ${this._playlistSubView === 'search' ? 'active' : ''}"
-                      @click=${() => this._onPlaylistSubView('search')}
-                    >${t.playlistsSearchResults}</button>
-                  `
-                : nothing}
-            </div>
-          `
-        : nothing}
-
       ${isTopLevelPlaylists
         ? nothing
         : this.searchResults.length === 0 && !showFolders
@@ -1817,12 +2081,20 @@ export class MaDjQueueBrowser extends LitElement {
                         </div>
                         <div class="row-meta">
                           ${isContainer
-                            ? html`<span class="pill" style="padding:2px 6px;font-size:10px;">
-                                ${track.media_type === 'album' ? t.albumBadge : t.playlistBadge}
-                              </span>`
+                            ? html`
+                                ${track.year
+                                  ? html`<span class="year-badge">${track.year}</span>`
+                                  : nothing}
+                                <span class="pill" style="padding:2px 6px;font-size:10px;">
+                                  ${track.media_type === 'album' ? t.albumBadge : t.playlistBadge}
+                                </span>
+                              `
                             : track.is_live || track.media_type === 'radio'
                               ? html`<span class="pill on-air" style="padding:2px 6px;font-size:10px;">LIVE</span>`
                               : html`
+                                  ${track.year
+                                    ? html`<span class="year-badge">${track.year}</span>`
+                                    : nothing}
                                   ${track.bpm ? html`<span class="row-bpm">${formatBpm(track.bpm)}</span>` : nothing}
                                   <span>${formatMediaTime(track.duration)}</span>
                                 `}

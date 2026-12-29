@@ -149,6 +149,11 @@ DEFAULT_PREVIEW_DURATION: Final = 30
 MIN_PREVIEW_DURATION: Final = 5
 MAX_PREVIEW_DURATION: Final = 45
 LIVE_PREVIEW_MAX_SECONDS: Final = 600
+MIN_SEARCH_YEAR: Final = 1900
+MAX_SEARCH_YEAR: Final = 2100
+LIBRARY_FILTER_PAGE_SIZE: Final = 500
+LIBRARY_FILTER_TRACK_MAX_PAGES: Final = 12
+LIBRARY_FILTER_ALBUM_MAX_PAGES: Final = 6
 
 # Non-seekable media types
 NON_SEEKABLE_MEDIA_TYPES: Final[frozenset[str]] = frozenset({"radio", "audio_source"})
@@ -193,6 +198,7 @@ QUEUE_ACTIONS: Final[tuple[str, ...]] = (
     "album_tracks",
     "radios",
     "radio_genres",
+    "music_genres",
     "browse",
 )
 SEARCH_MEDIA_TYPES: Final[tuple[str, ...]] = ("track", "radio", "playlist", "album")

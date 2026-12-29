@@ -30,8 +30,10 @@ from .const import (
     GUEST_REQUEST_ACTIONS,
     MAX_CROSSFADE_DURATION,
     MAX_INTRO_SKIP_MAX_SECONDS,
+    MAX_SEARCH_YEAR,
     MIN_CROSSFADE_DURATION,
     MIN_INTRO_SKIP_MAX_SECONDS,
+    MIN_SEARCH_YEAR,
     QUEUE_ACTIONS,
     REPEAT_MODES,
     SEARCH_MEDIA_TYPES,
@@ -320,6 +322,14 @@ async def ws_trigger_transition(
         vol.Optional("path"): str,
         vol.Optional("media_types"): [vol.In(SEARCH_MEDIA_TYPES)],
         vol.Optional("providers"): [str],
+        vol.Optional("genre_id"): vol.Any(None, vol.Coerce(int), str),
+        vol.Optional("genre"): vol.Any(None, str),
+        vol.Optional("year_from"): vol.Any(
+            None, vol.All(vol.Coerce(int), vol.Range(min=MIN_SEARCH_YEAR, max=MAX_SEARCH_YEAR))
+        ),
+        vol.Optional("year_to"): vol.Any(
+            None, vol.All(vol.Coerce(int), vol.Range(min=MIN_SEARCH_YEAR, max=MAX_SEARCH_YEAR))
+        ),
         vol.Optional("limit"): vol.All(vol.Coerce(int), vol.Range(min=1, max=150)),
         vol.Optional("item_id"): str,
         vol.Optional("provider"): str,

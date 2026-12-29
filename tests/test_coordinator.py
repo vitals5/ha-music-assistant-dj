@@ -1203,3 +1203,240 @@ async def test_clear_fallback_deletes_upcoming_and_hides_deck_a_as_deck_b(hass: 
         assert snap["deck_b_default"] is None
     finally:
         await coordinator.async_stop()
+
+
+async def test_music_genres_filters_sorts_and_falls_back(hass: Any) -> None:
+    """music_genres excludes podcast/audiobook, sorts alphabetically, and falls back on older MA."""
+    fake = FakeMaClient(queues=[], players=[], queue_items={})
+    orig_send = fake.send_command
+    calls: list[dict[str, Any]] = []
+    fail_with_content_type = True
+
+    async def _send(cmd: str, **kwargs: Any) -> Any:
+        if cmd == "music/genres/library_items":
+            calls.append(kwargs)
+            if fail_with_content_type and "content_type" in kwargs:
+                raise TypeError("unexpected keyword argument 'content_type'")
+            return [
+                {"item_id": "2", "name": "Techno", "content_type": None, "genre_aliases": ["Dub Techno"]},
+                {"item_id": 1, "name": "House", "genre_aliases": ["Deep House"]},
+                {"item_id": "3", "name": "True Crime", "content_type": "podcast"},
+                {"item_id": "4", "name": "Sci-Fi", "content_type": "audiobook"},
+            ]
+        return await orig_send(cmd, **kwargs)
+
+    fake.send_command = _send  # type: ignore[method-assign]
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        res = await coordinator.async_queue_action("music_genres")
+        assert res["genres"] == [
+            {"id": 1, "name": "House", "aliases": ["Deep House"]},
+            {"id": 2, "name": "Techno", "aliases": ["Dub Techno"]},
+        ]
+        assert len(calls) == 2
+        assert calls[0]["content_type"] == "music"
+        assert "content_type" not in calls[1]
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_search_by_genre_and_year_library_radio_and_streaming(hass: Any) -> None:
+    """Filtered search supports library genres, paginated year ranges, radio tags, and streaming."""
+    from datetime import datetime
+
+    fake = FakeMaClient(queues=[], players=[], queue_items={})
+    orig_send = fake.send_command
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    page_0_tracks = [
+        {
+            "uri": f"library://track/old_{i}",
+            "name": f"Old Track {i}",
+            "provider": "library",
+            "item_id": f"old_{i}",
+            "media_type": "track",
+            "artists": [{"name": "Artist"}],
+            "album": {"name": "Album 1975", "year": 1975},
+            "metadata": {"genres": ["House", "Disco"]},
+        }
+        for i in range(500)
+    ]
+    page_1_tracks = [
+        {
+            "uri": "library://track/hit_album_year",
+            "name": "90s Anthem",
+            "provider": "library",
+            "item_id": "hit_album_year",
+            "media_type": "track",
+            "artists": [{"name": "DJ A"}],
+            "album": {"name": "Classic 90s", "year": 1994},
+            "metadata": {"genres": ["House", "Eurodance"]},
+        },
+        {
+            "uri": "library://track/hit_release_date",
+            "name": "Millennium Cut",
+            "provider": "library",
+            "item_id": "hit_release_date",
+            "media_type": "track",
+            "artists": [{"name": "DJ B"}],
+            "metadata": {
+                "release_date": datetime(1998, 6, 1),
+                "genres": ["House"],
+            },
+        },
+    ]
+
+    async def _send(cmd: str, **kwargs: Any) -> Any:
+        sent.append((cmd, kwargs))
+        if cmd == "providers":
+            return [
+                {
+                    "instance_id": "radiobrowser--1",
+                    "domain": "radiobrowser",
+                    "name": "RadioBrowser",
+                    "type": "music",
+                    "supported_features": ["search", "browse"],
+                    "available": True,
+                    "is_streaming_provider": False,
+                },
+                {
+                    "instance_id": "ytmusic_free--1",
+                    "domain": "ytmusic_free",
+                    "name": "YouTube Music",
+                    "type": "music",
+                    "supported_features": ["search", "browse"],
+                    "available": True,
+                    "is_streaming_provider": True,
+                },
+            ]
+        if cmd == "music/genres/library_items":
+            return [
+                {"item_id": 7, "name": "House", "genre_aliases": ["Deep House"]},
+            ]
+        if cmd == "music/tracks/library_items":
+            offset = int(kwargs.get("offset", 0))
+            if kwargs.get("limit") == 500:
+                return page_0_tracks if offset == 0 else page_1_tracks
+            return page_1_tracks
+        if cmd == "music/albums/library_items":
+            return [
+                {
+                    "uri": "library://album/al95",
+                    "name": "Club 95",
+                    "provider": "library",
+                    "item_id": "al95",
+                    "media_type": "album",
+                    "year": 1995,
+                    "artists": [{"name": "VA"}],
+                }
+            ]
+        if cmd == "music/browse" and kwargs.get("path") == "radiobrowser--1://category/tag/house":
+            return [
+                {
+                    "uri": "radiobrowser--1://radio/tag_house",
+                    "name": "House FM",
+                    "provider": "radiobrowser--1",
+                    "item_id": "tag_house",
+                    "media_type": "radio",
+                    "metadata": {"genres": ["house"]},
+                }
+            ]
+        if cmd == "music/search":
+            return {
+                "tracks": [
+                    {
+                        "uri": "ytmusic_free--1://track/good",
+                        "name": "Stream 1996",
+                        "provider": "ytmusic_free--1",
+                        "item_id": "good",
+                        "media_type": "track",
+                        "album": {"name": "Best 96", "year": 1996},
+                    },
+                    {
+                        "uri": "ytmusic_free--1://track/wrong_year",
+                        "name": "Stream 2022",
+                        "provider": "ytmusic_free--1",
+                        "item_id": "wrong_year",
+                        "media_type": "track",
+                        "album": {"name": "Modern", "year": 2022},
+                    },
+                ],
+                "playlists": [
+                    {
+                        "uri": "ytmusic_free--1://playlist/pl90s",
+                        "name": "90s House Mix",
+                        "provider": "ytmusic_free--1",
+                        "item_id": "pl90s",
+                        "media_type": "playlist",
+                        "owner": "YouTube Music",
+                    }
+                ],
+            }
+        return await orig_send(cmd, **kwargs)
+
+    fake.send_command = _send  # type: ignore[method-assign]
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        # 1. Genre-only search by ID (empty query) -> library tracks + radio tag hits
+        res_genre = await coordinator.async_queue_action(
+            "search",
+            query="",
+            genre_id=7,
+            media_types=["track", "radio"],
+            limit=20,
+        )
+        uris_genre = [t["uri"] for t in res_genre["tracks"]]
+        assert "library://track/hit_album_year" in uris_genre
+        assert "radiobrowser--1://radio/tag_house" in uris_genre
+        hit = next(t for t in res_genre["tracks"] if t["uri"] == "library://track/hit_album_year")
+        assert hit["year"] == 1994
+        assert hit["genres"] == ["House", "Eurodance"]
+
+        # 2. Decade range + genre alias (paginates past 500 items, excludes radio & 2022 track)
+        sent.clear()
+        res_decade = await coordinator.async_queue_action(
+            "search",
+            query="",
+            genre="deep house",
+            year_from=1999,
+            year_to=1990,  # reversed bounds normalized to 1990..1999
+            media_types=["track", "album", "radio", "playlist"],
+            limit=20,
+        )
+        uris_decade = [t["uri"] for t in res_decade["tracks"]]
+        assert "library://track/hit_album_year" in uris_decade
+        assert "library://track/hit_release_date" in uris_decade
+        assert "library://album/al95" in uris_decade
+        assert "ytmusic_free--1://track/good" in uris_decade
+        assert "ytmusic_free--1://playlist/pl90s" in uris_decade
+        assert "ytmusic_free--1://track/wrong_year" not in uris_decade
+        assert "radiobrowser--1://radio/tag_house" not in uris_decade
+        offsets = [kw.get("offset") for cmd, kw in sent if cmd == "music/tracks/library_items"]
+        assert offsets == [0, 500]
+        ext_call = next(kw for cmd, kw in sent if cmd == "music/search")
+        assert ext_call["search_query"] == "deep house 90s"
+        assert "radio" not in ext_call["media_types"]
+        assert ext_call["providers"] == ["ytmusic_free--1"]
+
+        # 3. Strict library-only filter never calls external music/search
+        sent.clear()
+        res_lib = await coordinator.async_queue_action(
+            "search",
+            query="",
+            year_from=1994,
+            year_to=1994,
+            media_types=["track"],
+            providers=["library"],
+            limit=10,
+        )
+        assert [t["uri"] for t in res_lib["tracks"]] == ["library://track/hit_album_year"]
+        assert not any(cmd == "music/search" for cmd, _ in sent)
+    finally:
+        await coordinator.async_stop()
+
