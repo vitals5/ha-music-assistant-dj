@@ -771,3 +771,40 @@ async def test_ws_search_music_genres_and_year_filters(hass: Any) -> None:
     finally:
         await coordinator.async_stop()
 
+
+async def test_ws_refresh_players_and_subscribe_reconciles_empty_players(hass: Any) -> None:
+    """ma_dj/subscribe_state and ma_dj/refresh_players reconcile empty/stale player lists."""
+    import asyncio
+
+    coordinator, fake, conn = await _setup_ws(hass)
+    try:
+        # Simulate initially empty queues/players on the coordinator cache
+        coordinator._players = {}
+        coordinator._queues = {}
+        coordinator._selected_queue_id = None
+        assert coordinator.get_eligible_players() == []
+
+        sub_handler = websocket_api._registered_commands["ma_dj/subscribe_state"]
+        sub_handler(hass, conn, {"id": 201, "type": "ma_dj/subscribe_state"})
+        for _ in range(20):
+            if coordinator.get_eligible_players():
+                break
+            await asyncio.sleep(0.01)
+        assert [p["queue_id"] for p in coordinator.get_eligible_players()] == ["living"]
+        assert 201 in conn.subscriptions
+        conn.subscriptions[201]()
+
+        # Explicit ma_dj/refresh_players forces live fetch and returns current players
+        fake.commands.clear()
+        refresh_handler = websocket_api._registered_commands["ma_dj/refresh_players"]
+        await refresh_handler(hass, conn, {"id": 202, "type": "ma_dj/refresh_players"})
+        res = dict(conn.results)[202]
+        assert res["ok"] is True
+        assert [p["queue_id"] for p in res["players"]] == ["living"]
+        cmd_names = [c[0] for c in fake.commands]
+        assert "players/all" in cmd_names
+        assert "player_queues/all" in cmd_names
+        assert conn.errors == []
+    finally:
+        await coordinator.async_stop()
+

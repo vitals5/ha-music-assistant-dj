@@ -6,7 +6,7 @@ import os
 from typing import Any, Final
 
 DOMAIN: Final = "ma_dj"
-VERSION: Final = "0.6.4"
+VERSION: Final = "0.6.6"
 
 # Frontend / sidebar panel registration
 FRONTEND_DIR: Final = os.path.join(os.path.dirname(__file__), "frontend")
@@ -138,6 +138,9 @@ ALLOWED_DJ_CONFIG_KEYS: Final[frozenset[str]] = frozenset(DEFAULT_DJ_CONFIG.keys
 # Reconnect backoff (seconds)
 RECONNECT_INITIAL_DELAY: Final = 1.0
 RECONNECT_MAX_DELAY: Final = 30.0
+PLAYERS_SYNC_INTERVAL_SECONDS: Final = 45.0
+PLAYERS_EMPTY_SYNC_INTERVAL_SECONDS: Final = 10.0
+PLAYERS_REFRESH_MIN_INTERVAL_SECONDS: Final = 5.0
 
 # Status indicators
 OUTRO_ARMED_WINDOW_SECONDS: Final = 25.0
@@ -165,6 +168,7 @@ WS_TRIGGER_TRANSITION: Final = "ma_dj/trigger_transition"
 WS_QUEUE_ACTION: Final = "ma_dj/queue_action"
 WS_SET_VOLUME: Final = "ma_dj/set_volume"
 WS_SELECT_PLAYER: Final = "ma_dj/select_player"
+WS_REFRESH_PLAYERS: Final = "ma_dj/refresh_players"
 WS_SET_CROSSFADE: Final = "ma_dj/set_crossfade"
 WS_TRANSPORT: Final = "ma_dj/transport"
 WS_SEEK: Final = "ma_dj/seek"

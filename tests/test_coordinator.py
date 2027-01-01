@@ -1440,3 +1440,266 @@ async def test_search_by_genre_and_year_library_radio_and_streaming(hass: Any) -
     finally:
         await coordinator.async_stop()
 
+
+async def test_player_stays_visible_when_queue_available_is_stale_false_but_player_is_available(
+    hass: Any,
+) -> None:
+    """Stale queue.available=False does not hide a player whose player.available is True."""
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "bose_1",
+                "display_name": "",
+                "available": False,
+                "active": False,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "state": "idle",
+            }
+        ],
+        players=[
+            {
+                "player_id": "bose_1",
+                "name": "Bose SoundTouch",
+                "available": False,
+                "enabled": True,
+                "hide_in_ui": False,
+                "type": "player",
+            }
+        ],
+    )
+    coordinator = MaDjCoordinator(
+        hass,
+        "http://ma.local:8095",
+        "tok",
+        default_player="bose_1",
+        client_factory=lambda *_: fake,
+    )
+    await coordinator.async_start()
+    try:
+        assert coordinator.get_eligible_players() == []
+        assert coordinator.build_state_snapshot()["selected_queue_id"] is None
+
+        # Simulate MA emitting PLAYER_UPDATED without a matching QUEUE_UPDATED
+        fake.emit_event(
+            "player_updated",
+            object_id="bose_1",
+            data={
+                "player_id": "bose_1",
+                "name": "Bose SoundTouch",
+                "available": True,
+                "enabled": True,
+                "hide_in_ui": False,
+                "type": "player",
+            },
+        )
+        await asyncio.sleep(0.02)
+        eligible = coordinator.get_eligible_players()
+        assert [p["queue_id"] for p in eligible] == ["bose_1"]
+        assert eligible[0]["display_name"] == "Bose SoundTouch"
+        assert coordinator.build_state_snapshot()["selected_queue_id"] == "bose_1"
+
+        # Disabled or hidden players remain filtered out even if queue.available is True
+        fake.emit_event(
+            "player_updated",
+            object_id="bose_1",
+            data={
+                "player_id": "bose_1",
+                "name": "Bose SoundTouch",
+                "available": True,
+                "enabled": True,
+                "hide_in_ui": True,
+                "type": "player",
+            },
+        )
+        await asyncio.sleep(0.02)
+        assert coordinator.get_eligible_players() == []
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_player_added_without_queue_triggers_refresh_and_player_removed_cleans_queue(
+    hass: Any,
+) -> None:
+    """player_added for a missing queue refreshes queues; player_removed drops ghost queue."""
+    fake = FakeMaClient(queues=[], players=[])
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        assert coordinator.get_eligible_players() == []
+        new_player = {
+            "player_id": "late_spk",
+            "name": "Late Speaker",
+            "available": True,
+            "enabled": True,
+            "hide_in_ui": False,
+            "type": "player",
+        }
+        new_queue = {
+            "queue_id": "late_spk",
+            "display_name": "Late Speaker",
+            "available": True,
+            "flow_mode": True,
+            "crossfade_available": True,
+            "state": "idle",
+        }
+        fake.players.append(new_player)
+        fake.queues.append(new_queue)
+        fake.emit_event("player_added", object_id="late_spk", data=new_player)
+        for _ in range(20):
+            if coordinator.get_eligible_players():
+                break
+            await asyncio.sleep(0.01)
+
+        assert [p["queue_id"] for p in coordinator.get_eligible_players()] == ["late_spk"]
+        assert coordinator.build_state_snapshot()["selected_queue_id"] == "late_spk"
+
+        fake.emit_event("player_removed", object_id="late_spk")
+        await asyncio.sleep(0.02)
+        assert "late_spk" not in coordinator._players
+        assert "late_spk" not in coordinator._queues
+        assert coordinator.get_eligible_players() == []
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_connect_starts_listening_before_refresh_and_ignores_unknown_event_type(
+    hass: Any,
+) -> None:
+    """Real clients start listening before initial commands and survive unknown EventType."""
+
+    class _ListeningFakeClient(FakeMaClient):
+        def __init__(self) -> None:
+            super().__init__(
+                queues=[
+                    {
+                        "queue_id": "living",
+                        "display_name": "Living",
+                        "available": True,
+                        "flow_mode": True,
+                        "crossfade_available": True,
+                        "state": "idle",
+                    }
+                ],
+                players=[
+                    {
+                        "player_id": "living",
+                        "name": "Living",
+                        "available": True,
+                        "type": "player",
+                    }
+                ],
+            )
+            self._listening = False
+            self.listening_when_queried: list[bool] = []
+            self.handled_non_event_error = False
+
+        async def start_listening(self) -> None:
+            self._listening = True
+            try:
+                await super().start_listening()
+            finally:
+                self._listening = False
+
+        async def send_command(self, command: str, **kwargs: Any) -> Any:
+            if command in ("players/all", "player_queues/all"):
+                self.listening_when_queried.append(self._listening)
+            return await super().send_command(command, **kwargs)
+
+        def _handle_incoming_message(self, raw: dict[str, Any]) -> None:
+            if isinstance(raw, dict) and raw.get("event") == "future_unknown_event":
+                raise ValueError("'future_unknown_event' is not a valid EventType")
+            raise ValueError("non-event parse error")
+
+    fake = _ListeningFakeClient()
+    coordinator = MaDjCoordinator(
+        hass, "http://ma.local:8095", "tok", client_factory=lambda *_: fake
+    )
+    await coordinator.async_start()
+    try:
+        assert fake.listening_when_queried == [True, True]
+        # Unknown EventType is swallowed without crashing the listener loop
+        fake._handle_incoming_message({"event": "future_unknown_event", "data": {}})
+        # Non-event ValueError still propagates
+        try:
+            fake._handle_incoming_message({"result": "bad"})
+        except ValueError as err:
+            assert "non-event parse error" in str(err)
+        else:
+            raise AssertionError("Expected non-event ValueError to propagate")
+    finally:
+        await coordinator.async_stop()
+
+
+async def test_selected_player_kept_when_crossfade_available_flips_false_and_missing_defaults_true(
+    hass: Any,
+) -> None:
+    """Missing crossfade_available defaults to True and selected player stays visible on flip."""
+    fake = FakeMaClient(
+        queues=[
+            {
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": False,
+                # crossfade_available intentionally omitted -> defaults to True
+                "state": "idle",
+            }
+        ],
+        players=[
+            {
+                "player_id": "living",
+                "name": "Living",
+                "available": True,
+                "type": "player",
+            }
+        ],
+    )
+    coordinator = MaDjCoordinator(
+        hass,
+        "http://ma.local:8095",
+        "tok",
+        default_player="living",
+        client_factory=lambda *_: fake,
+    )
+    await coordinator.async_start()
+    try:
+        assert [p["queue_id"] for p in coordinator.get_eligible_players()] == ["living"]
+        assert coordinator.get_eligible_players()[0]["crossfade_available"] is True
+
+        # Flip crossfade_available to False while selected -> stays visible
+        fake.emit_event(
+            "queue_updated",
+            object_id="living",
+            data={
+                "queue_id": "living",
+                "display_name": "Living",
+                "available": True,
+                "flow_mode": False,
+                "crossfade_available": False,
+                "state": "idle",
+            },
+        )
+        await asyncio.sleep(0.02)
+        assert [p["queue_id"] for p in coordinator.get_eligible_players()] == ["living"]
+
+        # Switching to another player allows dropping the old non-crossfade one
+        fake.emit_event(
+            "queue_updated",
+            object_id="other",
+            data={
+                "queue_id": "other",
+                "display_name": "Other",
+                "available": True,
+                "flow_mode": True,
+                "crossfade_available": True,
+                "state": "idle",
+            },
+        )
+        await coordinator.async_select_queue("other")
+        assert [p["queue_id"] for p in coordinator.get_eligible_players()] == ["other"]
+    finally:
+        await coordinator.async_stop()
+

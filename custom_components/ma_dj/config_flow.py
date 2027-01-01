@@ -89,11 +89,12 @@ async def async_validate_connection(
     for q in queues:
         available = q.get("available", True) if isinstance(q, dict) else getattr(q, "available", True)
         flow_mode = q.get("flow_mode", False) if isinstance(q, dict) else getattr(q, "flow_mode", False)
-        crossfade_avail = (
-            q.get("crossfade_available", False)
+        raw_cf_avail = (
+            q.get("crossfade_available")
             if isinstance(q, dict)
-            else getattr(q, "crossfade_available", False)
+            else getattr(q, "crossfade_available", None)
         )
+        crossfade_avail = True if raw_cf_avail is None else bool(raw_cf_avail)
         queue_id = q.get("queue_id") if isinstance(q, dict) else getattr(q, "queue_id", None)
         display_name = (
             q.get("display_name", queue_id)

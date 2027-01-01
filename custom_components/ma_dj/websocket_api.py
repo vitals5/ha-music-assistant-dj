@@ -45,6 +45,7 @@ from .const import (
     WS_GUEST_ROTATE_TOKEN,
     WS_QUEUE_ACTION,
     WS_QUEUE_PIN_ITEM,
+    WS_REFRESH_PLAYERS,
     WS_SEEK,
     WS_SELECT_PLAYER,
     WS_SET_CONFIG,
@@ -189,6 +190,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_queue_action)
     websocket_api.async_register_command(hass, ws_set_volume)
     websocket_api.async_register_command(hass, ws_select_player)
+    websocket_api.async_register_command(hass, ws_refresh_players)
     websocket_api.async_register_command(hass, ws_set_crossfade)
     websocket_api.async_register_command(hass, ws_transport)
     websocket_api.async_register_command(hass, ws_seek)
@@ -236,6 +238,7 @@ def ws_subscribe_state(
             _sign_payload_images(hass, connection, coordinator.build_state_snapshot()),
         )
     )
+    coordinator.request_players_refresh(force=not coordinator.get_eligible_players())
 
 
 @websocket_api.websocket_command(
@@ -730,4 +733,27 @@ def ws_set_deck_b(
     coordinator.set_selected_deck_b(msg["queue_item_id"])
     connection.send_result(
         msg["id"], {"ok": True, "selected_deck_b_id": coordinator.selected_deck_b_id}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_REFRESH_PLAYERS,
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_refresh_players(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Refresh player and queue availability directly from Music Assistant."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    if coordinator is None:
+        connection.send_error(msg["id"], "not_ready", "MA DJ Desk integration is not loaded")
+        return
+    await coordinator.async_refresh_players(force=True)
+    connection.send_result(
+        msg["id"], {"ok": True, "players": coordinator.get_eligible_players()}
     )

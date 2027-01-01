@@ -56,6 +56,9 @@ from .const import (
     MIN_SEARCH_YEAR,
     NON_SEEKABLE_MEDIA_TYPES,
     OUTRO_ARMED_WINDOW_SECONDS,
+    PLAYERS_EMPTY_SYNC_INTERVAL_SECONDS,
+    PLAYERS_REFRESH_MIN_INTERVAL_SECONDS,
+    PLAYERS_SYNC_INTERVAL_SECONDS,
     QUEUE_MAX_PAGES,
     QUEUE_PAGE_SIZE,
     RADIO_PROVIDER_DOMAINS,
@@ -619,6 +622,11 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._client: Any = None
         self._unsub_events: Callable[[], None] | None = None
         self._listener_task: asyncio.Task[None] | None = None
+        self._client_listen_task: asyncio.Task[None] | None = None
+        self._player_sync_task: asyncio.Task[None] | None = None
+        self._player_sync_stop = asyncio.Event()
+        self._players_refresh_task: asyncio.Task[None] | None = None
+        self._last_players_refresh: float = 0.0
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._stopping = False
 
@@ -637,6 +645,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._queue_items_offset: dict[str, int] = {}
         self._dj_config: dict[str, Any] = dict(DEFAULT_DJ_CONFIG)
         self._selected_queue_id: str | None = self.default_player
+        self._preferred_queue_id: str | None = self.default_player
         self._selected_deck_b_item_id: str | None = None
         self._active_transition: dict[str, Any] | None = None
         self._transition_watchdog_task: asyncio.Task[None] | None = None
@@ -821,6 +830,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_start(self) -> None:
         """Connect to Music Assistant and begin listening with reconnect backoff."""
         self._stopping = False
+        self._player_sync_stop.clear()
         await self.guest_manager.async_load()
         self.data = self.build_state_snapshot()
         try:
@@ -838,7 +848,18 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_stop(self) -> None:
         """Disconnect cleanly and cancel background tasks."""
         self._stopping = True
+        self._player_sync_stop.set()
         self._clear_active_transition()
+        if self._player_sync_task is not None:
+            self._player_sync_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._player_sync_task
+            self._player_sync_task = None
+        if self._players_refresh_task is not None:
+            self._players_refresh_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._players_refresh_task
+            self._players_refresh_task = None
         for task in list(self._volume_refresh_tasks.values()):
             if not task.done():
                 task.cancel()
@@ -861,6 +882,28 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _disconnect_client(self) -> None:
         """Unsubscribe and disconnect the current MA client."""
+        listen_task = self._client_listen_task
+        self._client_listen_task = None
+        if (
+            listen_task is not None
+            and listen_task is not asyncio.current_task()
+            and not listen_task.done()
+        ):
+            listen_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await listen_task
+
+        refresh_task = self._players_refresh_task
+        self._players_refresh_task = None
+        if (
+            refresh_task is not None
+            and refresh_task is not asyncio.current_task()
+            and not refresh_task.done()
+        ):
+            refresh_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await refresh_task
+
         if self._unsub_events is not None:
             with contextlib.suppress(Exception):
                 self._unsub_events()
@@ -877,15 +920,71 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._client = client
 
         await client.connect()
+        # Newer MA dev builds can emit EventType values not yet present in the
+        # installed music-assistant-client enum; ignore those instead of dropping WS.
+        orig_handle_msg = getattr(client, "_handle_incoming_message", None)
+        if callable(orig_handle_msg):
+
+            def _safe_handle_incoming_message(raw: dict[str, Any]) -> None:
+                try:
+                    orig_handle_msg(raw)
+                except (ValueError, KeyError) as err:
+                    if isinstance(raw, dict) and "event" in raw:
+                        _LOGGER.debug(
+                            "Ignoring unsupported MA event %r: %s",
+                            raw.get("event"),
+                            err,
+                        )
+                        return
+                    raise
+
+            client._handle_incoming_message = _safe_handle_incoming_message
+
         if hasattr(client, "subscribe"):
             self._unsub_events = client.subscribe(self._handle_ma_event)
+
+        # Start the client's listener loop before sending concurrent commands so
+        # background metadata/player refreshes never collide on ws.receive().
+        if hasattr(client, "_listening") and hasattr(client, "start_listening"):
+            listen_task = asyncio.create_task(client.start_listening())
+            self._client_listen_task = listen_task
+            for _ in range(50):
+                if getattr(client, "_listening", False) or listen_task.done():
+                    break
+                await asyncio.sleep(0.01)
+            if listen_task.done():
+                listen_task.result()
 
         await self._refresh_all_state()
         self._connected = True
         self._reconnecting = False
         self._reconnect_attempt = 0
         self._last_error = None
+        self._last_players_refresh = time.monotonic()
         self._emit_state()
+
+    def _ensure_player_sync_task(self) -> None:
+        """Ensure periodic player/queue reconciliation runs while connected."""
+        if self._stopping:
+            return
+        if self._player_sync_task is not None and not self._player_sync_task.done():
+            return
+
+        async def _run_player_sync_loop() -> None:
+            while not self._stopping:
+                interval = (
+                    PLAYERS_EMPTY_SYNC_INTERVAL_SECONDS
+                    if not self.get_eligible_players()
+                    else PLAYERS_SYNC_INTERVAL_SECONDS
+                )
+                try:
+                    await asyncio.wait_for(self._player_sync_stop.wait(), timeout=interval)
+                    return
+                except TimeoutError:
+                    if self._connected and not self._stopping:
+                        await self.async_refresh_players(force=False)
+
+        self._player_sync_task = asyncio.create_task(_run_player_sync_loop())
 
     async def _run_supervisor(self) -> None:
         """Maintain the MA event stream with exponential backoff on disconnect."""
@@ -914,8 +1013,20 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     delay = min(delay * 2, RECONNECT_MAX_DELAY)
                     continue
 
+            self._ensure_player_sync_task()
             try:
-                if self._client is not None and hasattr(self._client, "start_listening"):
+                if self._client_listen_task is not None:
+                    listen_task = self._client_listen_task
+                    self._client_listen_task = None
+                    try:
+                        await listen_task
+                    except asyncio.CancelledError:
+                        if not listen_task.done():
+                            listen_task.cancel()
+                            with contextlib.suppress(asyncio.CancelledError, Exception):
+                                await listen_task
+                        raise
+                elif self._client is not None and hasattr(self._client, "start_listening"):
                     await self._client.start_listening()
                 # If start_listening returned normally while not stopping, treat as disconnect.
                 if not self._stopping:
@@ -935,6 +1046,74 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._emit_state()
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, RECONNECT_MAX_DELAY)
+
+    async def async_refresh_players(self, *, force: bool = False) -> bool:
+        """Reconcile cached players and queues directly from Music Assistant."""
+        if self._client is None or self._stopping or not self._connected:
+            return False
+        now = time.monotonic()
+        if (
+            not force
+            and self.get_eligible_players()
+            and (now - self._last_players_refresh) < PLAYERS_REFRESH_MIN_INTERVAL_SECONDS
+        ):
+            return False
+        self._last_players_refresh = now
+        client = self._client
+        updated = False
+        try:
+            players = await client.send_command("players/all")
+            if self._client is not client or self._stopping:
+                return False
+            if isinstance(players, list):
+                self._players = {
+                    str(_get_field(p, "player_id")): p
+                    for p in players
+                    if _get_field(p, "player_id")
+                }
+                updated = True
+        except Exception as err:
+            _LOGGER.debug("Failed to refresh players list: %s", err)
+        try:
+            queues = await client.send_command("player_queues/all")
+            if self._client is not client or self._stopping:
+                return False
+            if isinstance(queues, list):
+                self._queues = {
+                    str(_get_field(q, "queue_id")): q
+                    for q in queues
+                    if _get_field(q, "queue_id")
+                }
+                updated = True
+        except Exception as err:
+            _LOGGER.debug("Failed to refresh player queues list: %s", err)
+        if not updated:
+            return False
+        prev_selected = self._selected_queue_id
+        self._ensure_selected_queue()
+        if self._selected_queue_id and (
+            self._selected_queue_id != prev_selected
+            or not self._queue_items.get(self._selected_queue_id)
+        ):
+            await self._refresh_queue_items(self._selected_queue_id)
+        self._emit_state()
+        return True
+
+    def request_players_refresh(self, *, force: bool = False) -> None:
+        """Schedule a background player/queue reconciliation if none is currently running."""
+        if self._stopping or not self._connected or self._client is None:
+            return
+        if self._players_refresh_task is not None and not self._players_refresh_task.done():
+            return
+
+        async def _run() -> None:
+            try:
+                await self.async_refresh_players(force=force)
+            finally:
+                if self._players_refresh_task is asyncio.current_task():
+                    self._players_refresh_task = None
+
+        self._players_refresh_task = asyncio.create_task(_run())
 
     async def _refresh_all_state(self) -> None:
         """Fetch players, queues, DJ core config, and active queue items."""
@@ -1218,6 +1397,9 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         eligible_ids = [p["queue_id"] for p in eligible]
         if self._selected_queue_id and self._selected_queue_id in eligible_ids:
             return
+        if self._preferred_queue_id and self._preferred_queue_id in eligible_ids:
+            self._selected_queue_id = self._preferred_queue_id
+            return
         if self.default_player and self.default_player in eligible_ids:
             self._selected_queue_id = self.default_player
             return
@@ -1287,9 +1469,23 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if data is not None:
                 pid = str(_get_field(data, "player_id") or object_id)
                 self._players[pid] = data
+                prev_selected = self._selected_queue_id
+                self._ensure_selected_queue()
+                if (
+                    pid not in self._queues
+                    and bool(_get_field(data, "available", False))
+                    and _get_field(data, "enabled", True) is not False
+                    and _get_field(data, "hide_in_ui", False) is not True
+                ):
+                    self.request_players_refresh(force=True)
+                if self._selected_queue_id and self._selected_queue_id != prev_selected:
+                    self._spawn_task(self._refresh_and_emit(self._selected_queue_id))
+                    return
                 self._emit_state()
         elif evt_type == "player_removed":
             self._players.pop(object_id, None)
+            self._queues.pop(object_id, None)
+            self._ensure_selected_queue()
             self._emit_state()
         elif evt_type == "core_state_updated":
             self._spawn_task(self._refresh_config_and_emit())
@@ -1306,7 +1502,11 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _schedule_metadata_fetches(self, items: list[Any]) -> None:
         """Fetch full Track `audio_metadata` (BPM/key/energy) in background for uncached items."""
-        if self._client is None or self._stopping:
+        if (
+            self._client is None
+            or self._stopping
+            or getattr(self._client, "_listening", True) is False
+        ):
             return
         for item in items:
             media_item = _get_field(item, "media_item")
@@ -1402,12 +1602,23 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return queues/players that are available and support Flow Mode or Crossfade."""
         result: list[dict[str, Any]] = []
         for queue_id, queue in self._queues.items():
-            available = bool(_get_field(queue, "available", False))
-            flow_mode = bool(_get_field(queue, "flow_mode", False))
-            crossfade_available = bool(_get_field(queue, "crossfade_available", False))
-            if not available or not (flow_mode or crossfade_available):
-                continue
             player = self._players.get(queue_id)
+            queue_available = bool(_get_field(queue, "available", False))
+            if player is not None:
+                if _get_field(player, "enabled", True) is False:
+                    continue
+                if _get_field(player, "hide_in_ui", False) is True:
+                    continue
+                player_avail = _get_field(player, "available")
+                available = bool(player_avail) if player_avail is not None else queue_available
+            else:
+                available = queue_available
+            flow_mode = bool(_get_field(queue, "flow_mode", False))
+            raw_cf_avail = _get_field(queue, "crossfade_available")
+            crossfade_available = True if raw_cf_avail is None else bool(raw_cf_avail)
+            is_selected = queue_id == self._selected_queue_id
+            if not available or (not is_selected and not (flow_mode or crossfade_available)):
+                continue
             p_type = _enum_str(_get_field(player, "type")).lower()
             is_group = p_type == "group" or bool(_get_field(player, "group_members"))
             volume_level = (
@@ -1429,11 +1640,15 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._last_known_volume[queue_id] = parsed_vol
             elif available:
                 parsed_vol = self._last_known_volume.get(queue_id)
+            raw_queue_name = str(_get_field(queue, "display_name") or "").strip()
+            display_name = raw_queue_name or str(
+                _get_field(player, "display_name") or _get_field(player, "name") or queue_id
+            )
             result.append(
                 {
                     "queue_id": queue_id,
                     "player_id": queue_id,
-                    "display_name": str(_get_field(queue, "display_name", queue_id)),
+                    "display_name": display_name,
                     "available": available,
                     "active": bool(_get_field(queue, "active", False)),
                     "state": _enum_str(_get_field(queue, "state"), "idle").lower(),
@@ -3118,6 +3333,7 @@ class MaDjCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_select_queue(self, queue_id: str) -> None:
         """Switch the active target player/queue shown in DJ Desk."""
         self._selected_queue_id = queue_id
+        self._preferred_queue_id = queue_id
         self._clear_active_transition()
         self._selected_deck_b_item_id = None
         if self._client is not None:

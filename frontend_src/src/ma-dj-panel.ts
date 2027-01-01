@@ -109,6 +109,7 @@ export class MaDjPanel extends LitElement {
 
   @query('ma-dj-deck-cue') private _deckCue?: MaDjDeckCue;
   @query('ma-dj-mixer-center') private _mixerCenter?: MaDjMixerCenter;
+  @query('.player-selector select') private _playerSelect?: HTMLSelectElement;
 
   private _unsubState: (() => void) | null = null;
   private _transitionObserver: IntersectionObserver | null = null;
@@ -123,6 +124,7 @@ export class MaDjPanel extends LitElement {
   private _seenGuestDeckBNoticeId: string | null = null;
   private _guestToastTimer: number | null = null;
   private _queueFeedbackTimer: number | null = null;
+  private _lastWakeRefreshMs = 0;
   private _savedSearchResults: MaDjSearchTrack[] | null = null;
 
   private get _lang(): DjLanguage {
@@ -151,6 +153,12 @@ export class MaDjPanel extends LitElement {
     if (document.hidden) return;
     if (this.hass?.connection && !this._unsubState && !this._subscribing) {
       void this._ensureSubscribed();
+    } else if (this._unsubState && this.hass?.callWS) {
+      const now = Date.now();
+      if (now - this._lastWakeRefreshMs >= 5000) {
+        this._lastWakeRefreshMs = now;
+        void this.hass.callWS({ type: 'ma_dj/refresh_players' }).catch(() => undefined);
+      }
     }
   };
 
@@ -256,6 +264,12 @@ export class MaDjPanel extends LitElement {
 
   updated(changed: Map<string, unknown>): void {
     this._attachTransitionObserver();
+    if (this._playerSelect && this._state) {
+      const want = this._state.selected_queue_id ?? '';
+      if (this._playerSelect.value !== want) {
+        this._playerSelect.value = want;
+      }
+    }
     if (changed.has('hass') && this.hass && !this._unsubState && !this._subscribing) {
       void this._ensureSubscribed();
     }
